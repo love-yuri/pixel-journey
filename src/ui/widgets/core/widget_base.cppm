@@ -628,8 +628,7 @@ void Widget::set_margin(const float margin) noexcept {
 }
 
 void Widget::set_margin(const Insets &insets) noexcept {
-  if (margin_.left == insets.left && margin_.top == insets.top
-      && margin_.right == insets.right && margin_.bottom == insets.bottom) {
+  if (margin_ == insets) {
     return;
   }
 

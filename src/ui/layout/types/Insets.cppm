@@ -4,11 +4,18 @@
 
 export module yuri.ui.layout.core:insets;
 
+import std;
+
 export namespace ui::layout {
 
 struct Insets {
   float left = 0, right = 0, top = 0, bottom = 0;
   constexpr Insets() = default;
+
+  /**
+   * 使用默认实现
+   */
+  auto operator<=>(const Insets &) const = default;
 
   /**
    * 创建insets
