@@ -105,17 +105,15 @@ protected:
   void on_mouse_left_pressed(const float x, const float y) override {
     if (std::abs(x - split_position_) <= handle_width_ / 2.f + kHitZone) {
       dragging_ = true;
-      is_dragging_ = true;
       handle_width_ = kActiveHandleWidth;
       window()->setCursor(CursorType::HResize);
     }
   }
 
-  void on_mouse_left_released(float, float) override {
+  void on_mouse_left_released(float x, float y) override {
     if (dragging_) {
       window()->setCursor(CursorType::Arrow);
       dragging_ = false;
-      is_dragging_ = false;
     }
     handle_width_ = kDefaultHandleWidth;
   }

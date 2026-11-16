@@ -110,7 +110,6 @@ protected:
 
 private:
   RenderText render_text_;  // 文字节点
-  bool is_pressed_ = false; // 是否在按钮内按下了鼠标左键
   bool enabled_ = true;     // 是否允许交互
 
   /** 根据启用、悬停和按下状态更新默认样式。 */
@@ -158,9 +157,6 @@ void Button::set_enabled(const bool enabled) {
   }
 
   enabled_ = enabled;
-  if (!enabled_) {
-    is_pressed_ = false;
-  }
   update_visual_state();
 }
 
@@ -169,7 +165,7 @@ void Button::update_visual_state() {
     render_bg.set_color(kDisabledBackgroundColor);
     render_border.setColor(kDisabledBorderColor);
     render_text_.set_color(kDisabledTextColor);
-  } else if (is_pressed_ && hovered_) {
+  } else if (pressed_ && hovered_) {
     render_bg.set_color(kPressedBackgroundColor);
     render_border.setColor(kPressedBorderColor);
     render_text_.set_color(kPressedTextColor);
@@ -182,26 +178,27 @@ void Button::update_visual_state() {
 
 void Button::on_mouse_enter(const float x, const float y) {
   update_visual_state();
+  yuri::info("鼠标进入");
 }
 
 void Button::on_mouse_leave(const float x, const float y) {
   update_visual_state();
+  yuri::info("鼠标离开");
 }
 
 void Button::on_mouse_left_pressed(const float x, const float y) {
+  yuri::info("鼠标按下");
   if (!enabled_) {
     return;
   }
 
-  is_pressed_ = true;
-  hovered_ = true;
   update_visual_state();
 }
 
 void Button::on_mouse_left_released(const float x, const float y) {
-  hovered_ = local_bounds().contains(x, y);
-  const bool should_click = enabled_ && is_pressed_ && hovered_;
-  is_pressed_ = false;
+  yuri::info("鼠标松开");
+  // 分发器只对匹配的按下派发松开，进入回调前已经清除了 pressed_。
+  const bool should_click = enabled_ && hovered_;
   update_visual_state();
 
   if (should_click) {

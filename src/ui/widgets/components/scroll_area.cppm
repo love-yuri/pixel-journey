@@ -42,17 +42,27 @@ public:
   }
 
 protected:
+  /**
+   * 分发视口内的移动事件，拖动滑块时只更新滚动位置。
+   * @param x 视口内的横坐标
+   * @param y 视口内的纵坐标
+   */
   void mouse_move(float x, float y) override;
+
+  /**
+   * 优先处理滚动滑块的按下，其余情况交给控件树分发。
+   * @param x 视口内的横坐标
+   * @param y 视口内的纵坐标
+   */
   void mouse_left_pressed(float x, float y) override;
-  void mouse_left_released(float x, float y) override;
 
-  /** 分发滚动内容区域内的鼠标右键事件 */
-  void mouse_right_pressed(float x, float y) override;
-
-  /** 分发滚动内容区域内的鼠标右键松开事件 */
-  void mouse_right_released(float x, float y) override;
-
-  void mouse_wheel(float x, float y, float delta_x, float delta_y) override;
+  /**
+   * 将视口坐标转换为滚动内容坐标，自身事件仍使用视口坐标。
+   * @param x 视口内的横坐标
+   * @param y 视口内的纵坐标
+   * @return 应用滚动偏移后的内容坐标
+   */
+  [[nodiscard]] SkPoint mouse_content_position(float x, float y) const override;
   void on_mouse_move(float x, float y) override;
   void on_mouse_left_released(float x, float y) override;
   void on_mouse_wheel(float delta_x, float delta_y) override;
@@ -94,10 +104,12 @@ void ScrollArea::mouse_move(const float x, const float y) {
     on_mouse_move(x, y);
     return;
   }
-  Widget::mouse_move(x, y + scroll_offset_);
+  Widget::mouse_move(x, y);
 }
 
 void ScrollArea::mouse_left_pressed(const float x, const float y) {
+  if (!hovered_ || pressed_) return;
+
   // 视口坐标下检测是否命中滑块
   const float view_h = height();
   const float max_scroll = std::max(0.f, content_height_ - view_h);
@@ -107,8 +119,8 @@ void ScrollArea::mouse_left_pressed(const float x, const float y) {
     const float thumb_y = scroll_pct * (view_h - thumb_h);
     const float bar_x = width() - kBarPadding - kBarWidth;
     if (y >= thumb_y && y <= thumb_y + thumb_h && x >= bar_x) {
+      pressed_ = true;
       thumb_dragging_ = true;
-      is_dragging_ = true;
       thumb_drag_start_y_ = y;
       drag_start_scroll_ = scroll_offset_;
       // 拖拽即时显示滚动条，并重置淡出计时
@@ -118,23 +130,11 @@ void ScrollArea::mouse_left_pressed(const float x, const float y) {
       return; // 不转发给子控件
     }
   }
-  Widget::mouse_left_pressed(x, y + scroll_offset_);
+  Widget::mouse_left_pressed(x, y);
 }
 
-void ScrollArea::mouse_left_released(const float x, const float y) {
-  Widget::mouse_left_released(x, y + scroll_offset_);
-}
-
-void ScrollArea::mouse_right_pressed(const float x, const float y) {
-  Widget::mouse_right_pressed(x, y + scroll_offset_);
-}
-
-void ScrollArea::mouse_right_released(const float x, const float y) {
-  Widget::mouse_right_released(x, y + scroll_offset_);
-}
-
-void ScrollArea::mouse_wheel(const float x, const float y, const float delta_x, const float delta_y) {
-  Widget::mouse_wheel(x, y + scroll_offset_, delta_x, delta_y);
+SkPoint ScrollArea::mouse_content_position(const float x, const float y) const {
+  return SkPoint::Make(x, y + scroll_offset_);
 }
 
 void ScrollArea::on_mouse_wheel(const float delta_x, float const delta_y) {
@@ -169,10 +169,9 @@ void ScrollArea::on_mouse_move(const float x, float y) {
   last_interaction_time_ = frame_clock.now;
 }
 
-void ScrollArea::on_mouse_left_released(float, float) {
+void ScrollArea::on_mouse_left_released(float x, float y) {
   if (thumb_dragging_) {
     thumb_dragging_ = false;
-    is_dragging_ = false;
     // 拖拽结束，进入延迟淡出阶段
     fading_out_ = false;
     last_interaction_time_ = frame_clock.now;

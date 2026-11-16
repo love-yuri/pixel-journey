@@ -68,6 +68,9 @@ public:
   void doSetCursor(CursorType type) override;
 
 protected:
+  /** 根据当前鼠标坐标更新窗口的 hover 路径，窗口外的捕获事件只清除 hover。 */
+  void update_mouse_hover();
+
   friend void onResizeStatic(GLFWwindow *window, int width, int height);
   friend void onMouseMoveStatic(GLFWwindow *window, double x, double y);
   friend void onMouseEnterStatic(GLFWwindow *window, int is_entered);
@@ -103,6 +106,7 @@ void onMouseMoveStatic(GLFWwindow *window, const double x, const double y) {
   self->cursor_x = static_cast<float>(x);
   self->cursor_y = static_cast<float>(y);
   if (self->visible_) {
+    self->update_mouse_hover();
     self->mouse_move(self->cursor_x, self->cursor_y);
   }
 }
@@ -112,8 +116,16 @@ void onMouseMoveStatic(GLFWwindow *window, const double x, const double y) {
  */
 void onMouseEnterStatic(GLFWwindow *window, const int is_entered) {
   const auto self = static_cast<Window *>(glfwGetWindowUserPointer(window));
-  if (self->visible_ && !is_entered) {
-    self->on_mouse_leave(self->cursor_x, self->cursor_y);
+  double x, y;
+  glfwGetCursorPos(window, &x, &y);
+  self->cursor_x = static_cast<float>(x);
+  self->cursor_y = static_cast<float>(y);
+  if (self->visible_) {
+    if (is_entered) {
+      self->update_mouse_hover();
+    } else {
+      self->clear_hover_state(self->cursor_x, self->cursor_y);
+    }
   }
 }
 
@@ -126,6 +138,13 @@ void onMouseButtonStatic(GLFWwindow *window, const int button, const int action,
     return;
   }
 
+  // 按下前可能没有发生 move，直接读取当前位置，避免使用过期坐标。
+  double x, y;
+  glfwGetCursorPos(window, &x, &y);
+  self->cursor_x = static_cast<float>(x);
+  self->cursor_y = static_cast<float>(y);
+
+  self->update_mouse_hover();
   if (button == left_mouse_button) {
     if (action == button_pressed) {
       self->mouse_left_pressed(self->cursor_x, self->cursor_y);
@@ -147,6 +166,11 @@ void onMouseButtonStatic(GLFWwindow *window, const int button, const int action,
 void onScrollStatic(GLFWwindow *window, const double xoffset, const double yoffset) {
   const auto self = static_cast<Window *>(glfwGetWindowUserPointer(window));
   if (self->visible_) {
+    double x, y;
+    glfwGetCursorPos(window, &x, &y);
+    self->cursor_x = static_cast<float>(x);
+    self->cursor_y = static_cast<float>(y);
+    self->update_mouse_hover();
     self->mouse_wheel(self->cursor_x, self->cursor_y, static_cast<float>(xoffset), static_cast<float>(yoffset));
   }
 }
@@ -154,6 +178,15 @@ void onScrollStatic(GLFWwindow *window, const double xoffset, const double yoffs
 void onSetWindowIconifyStatic(GLFWwindow *window, const int iconified) {
   const auto self = static_cast<Window *>(glfwGetWindowUserPointer(window));
   self->visible_ = !iconified;
+}
+
+void Window::update_mouse_hover() {
+  // GLFW 在按住鼠标拖出窗口后仍会送达捕获事件，不能据此让窗口重新进入 hover。
+  if (local_bounds().contains(cursor_x, cursor_y)) {
+    update_hover_state(cursor_x, cursor_y);
+  } else {
+    clear_hover_state(cursor_x, cursor_y);
+  }
 }
 
 Window::Window(const int width, const int height, const std::string_view title) :

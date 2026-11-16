@@ -171,13 +171,11 @@ void ContextMenu::popup(const float x, const float y) {
 
   move(menu_x - kOuterPadding, menu_y - kOuterPadding);
   set_visible(true);
-  hovered_ = true;
   active_menu_ = this;
 }
 
 void ContextMenu::hide() {
   set_visible(false);
-  hovered_ = false;
   hovered_item_ = -1;
   window()->setCursor(CursorType::Arrow);
   if (active_menu_ == this) {
