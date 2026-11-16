@@ -13,6 +13,12 @@ add_library(yuri_lib STATIC ${PROJECT_SOURCES})
 target_include_directories(yuri_lib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(yuri_lib ${THIRD_PARTY_LIBS})
 
+# 构建独立的控件展示应用
+option(BUILD_DEMO "Build the demo application." OFF)
+if (BUILD_DEMO)
+  add_subdirectory(examples)
+endif ()
+
 # 构建测试
 option(BUILD_TESTING "Build the testing tree." ON)
 if (BUILD_TESTING)

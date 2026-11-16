@@ -70,10 +70,13 @@ configuration (is_debug_mode, vulkan constants)
 - Each module subdirectory has an aggregator file (e.g. `ui.cppm`) that re-exports its sub-modules
 - clang-format: LLVM-based, 2-space indent, 100 column limit, pointer right-aligned, `BinPackParameters: false`
 
-### Test / Example Apps
+### Demo / Tests
 
-- `test/demo.cpp` — Minimal split-pane UI demo, built as `demo` (not registered as CTest)
+- `examples/main.cpp` — 独立控件展示应用入口，构建目标为 `yuri_demo`，后续扩展为控件 Gallery；由 `BUILD_DEMO` 控制，默认关闭，不注册为 CTest
+- `test/` — CTest 自动化测试，由 `BUILD_TESTING` 独立控制
 
 ### Project Roles
 
 - `src/` — 通用 UI 框架（yuri_lib），服务于上层应用
+- `examples/` — 控件展示应用及演示交互代码
+- `test/` — 自动化测试

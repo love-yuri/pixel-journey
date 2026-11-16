@@ -41,6 +41,9 @@ pixel-journey/
 │   ├── dependencies.cmake          # 第三方依赖 (Skia, GLFW, Vulkan, FreeType)
 │   ├── source_files.cmake          # 源文件收集
 │   └── toolchain.cmake             # 工具链配置 (vcpkg)
+├── examples/                       # 独立控件展示应用，后续扩展为控件 Gallery
+│   ├── CMakeLists.txt              # yuri_demo 构建目标
+│   └── main.cpp                    # 演示应用入口
 ├── docs/                           # 文档
 ├── script/                         # 构建脚本
 ├── src/                            # 框架源码
@@ -78,7 +81,7 @@ pixel-journey/
 │       │   ├── core/               #     Widget 基类 / WindowBase
 │       │   └── components/         #     Box, Button, Text, Splitter
 │       └── ui.cppm                 #   UI 模块入口 (聚合导出)
-├── test/                           # 测试与示例
+├── test/                           # CTest 自动化测试
 ├── CMakeLists.txt                  # 主构建配置
 ├── LICENSE                         # MIT 许可证
 └── README.md
@@ -117,11 +120,14 @@ python script/setup_skia.py
 
 # 构建项目
 mkdir build && cd build
-cmake .. -G Ninja
+cmake .. -G Ninja -DBUILD_DEMO=ON
 cmake --build .
 
 # 运行控件示例
-./test/demo
+./examples/yuri_demo
+
+# 运行自动化测试
+ctest --output-on-failure
 ```
 
 > **Windows**: 使用 Clang 构建需链接 libc++，使用 MSVC 可直接在 VS 开发者终端中构建。
@@ -131,7 +137,9 @@ Skia 默认下载到 Windows 的 `C:/skia` 或 Linux 的 `~/github/skia`；可�
 
 ## 控件示例
 
-[分栏示例](docs/demo.md) 展示左右分栏布局，左侧包含“首页”按钮，右侧预留内容区域。入口为 `test/demo.cpp`，构建目标为 `demo`。
+[控件展示应用](docs/demo.md) 位于独立的 `examples/` 目录，入口为 `examples/main.cpp`，构建目标为 `yuri_demo`。当前展示左右分栏布局，后续在此扩展控件分类、展示页面和交互示例。
+
+`BUILD_DEMO` 默认 `OFF`，`BUILD_TESTING` 默认 `ON`，可独立控制演示应用和自动化测试的构建。例如，只构建演示应用时使用 `-DBUILD_DEMO=ON -DBUILD_TESTING=OFF`。
 
 ## 项目特性
 
