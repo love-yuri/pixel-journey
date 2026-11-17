@@ -126,13 +126,13 @@ export namespace ui::render {
 class RenderText final : public RenderNode {
   using RenderNode::RenderNode;
 
-  float x_ = 0.0;                            // 文字绘制原点的 x 坐标
-  float y_ = 0.0;                            // 文字绘制原点的 y 坐标
-  SkFont font_ = SkFont{font::default_font}; // 使用的字体
-  std::string text_;                         // 原始文本
-  SkPaint paint_ = PaintDesc{};              // 绘制样式
-  sk_sp<SkTextBlob> blob_{};                 // 字形缓存
-  Alignment alignment_{};                    // 内容对齐方式
+  float x_ = 0.0;                               // 文字绘制原点的 x 坐标
+  float y_ = 0.0;                               // 文字绘制原点的 y 坐标
+  SkFont font_ = SkFont { font::default_font }; // 使用的字体
+  std::string text_;                            // 原始文本
+  SkPaint paint_ = PaintDesc {};                // 绘制样式
+  sk_sp<SkTextBlob> blob_;                      // 字形缓存
+  Alignment alignment_ {};                      // 内容对齐方式
 
 public:
   /**

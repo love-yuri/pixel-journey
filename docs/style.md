@@ -31,7 +31,7 @@ allowed-tools: Read, Edit, Write, Glob, Grep, Bash
 ### 类成员排列规范
 
 1. 类内的成员函数和成员变量统一按 `public` → `protected` → `private` 的访问权限顺序组织；没有成员的访问区块可省略。
-2. 各访问区块必须显式写出访问说明符，不依赖 `class` 或 `struct` 的默认访问权限；同一访问权限的成员集中声明，避免交替出现多个相同访问区块。
+2. `class` 的各访问区块必须显式写出访问说明符；`struct` 的默认 `public` 可省略，`protected` 和 `private` 仍需显式声明。同一访问权限的成员集中声明，避免交替出现多个相同访问区块。
 
 ### 注释规范
 
