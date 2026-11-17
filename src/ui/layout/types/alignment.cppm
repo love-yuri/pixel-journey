@@ -14,25 +14,28 @@ using namespace skia;
 export namespace ui::layout {
 
 /**
- * 水平对齐方式，单独选择左对齐、居中或右对齐，不使用位掩码。
+ * 水平对齐方式，单独选择左对齐、居中、右对齐或拉伸，不使用位掩码。
  */
 enum class HorizontalAlignment : unsigned char {
-  Left,   // 左对齐
-  Center, // 水平居中
-  Right,  // 右对齐
+  Left,    // 左对齐
+  Center,  // 水平居中
+  Right,   // 右对齐
+  Stretch, // 布局时水平拉伸，遵守尺寸约束
 };
 
 /**
- * 垂直对齐方式，单独选择顶部对齐、居中或底部对齐，不使用位掩码。
+ * 垂直对齐方式，单独选择顶部对齐、居中、底部对齐或拉伸，不使用位掩码。
  */
 enum class VerticalAlignment : unsigned char {
-  Top,    // 顶部对齐
-  Center, // 垂直居中
-  Bottom, // 底部对齐
+  Top,     // 顶部对齐
+  Center,  // 垂直居中
+  Bottom,  // 底部对齐
+  Stretch, // 布局时垂直拉伸，遵守尺寸约束
 };
 
 /**
  * 计算内容在可用宽度内的水平偏移，不缩放或裁剪内容。
+ * Stretch 返回零偏移，尺寸调整由布局负责。
  * @param alignment 水平对齐方式
  * @param available_width 已扣除内边距的可用宽度
  * @param content_width 内容宽度
@@ -44,6 +47,7 @@ enum class VerticalAlignment : unsigned char {
 
 /**
  * 计算内容在可用高度内的垂直偏移，不缩放或裁剪内容。
+ * Stretch 返回零偏移，尺寸调整由布局负责。
  * @param alignment 垂直对齐方式
  * @param available_height 已扣除内边距的可用高度
  * @param content_height 内容高度
@@ -81,6 +85,7 @@ struct Alignment {
   /**
    * 计算将内容边界对齐到目标区域所需的平移量，不缩放或裁剪内容。
    * 目标区域应由调用方预先扣除内边距；内容边界可具有非零原点，如字体边界。
+   * Stretch 在此仅按左侧或顶部对齐，不改变绘制内容的尺寸。
    * @param area 目标区域，坐标与返回的平移量使用相同单位
    * @param content 内容的本地边界，应用返回的平移量后与目标区域对齐
    * @return 应用于内容本地坐标的平移量，不一定等于平移后内容矩形的左上角
@@ -140,6 +145,7 @@ float ui::layout::calc_aligned_offset(const HorizontalAlignment alignment,
                                     const float content_width) noexcept {
   switch (alignment) {
     case HorizontalAlignment::Left:
+    case HorizontalAlignment::Stretch:
       return 0.f;
     case HorizontalAlignment::Center:
       return (available_width - content_width) * 0.5f;
@@ -154,6 +160,7 @@ float ui::layout::calc_aligned_offset(const VerticalAlignment alignment,
                                     const float content_height) noexcept {
   switch (alignment) {
     case VerticalAlignment::Top:
+    case VerticalAlignment::Stretch:
       return 0.f;
     case VerticalAlignment::Center:
       return (available_height - content_height) * 0.5f;
@@ -170,6 +177,7 @@ SkPoint ui::layout::Alignment::calc_aligned_position(const SkRect area,
   // 对齐对应边缘或中心，同时抵消内容边界自身的坐标偏移。
   switch (horizontal) {
     case HorizontalAlignment::Left:
+    case HorizontalAlignment::Stretch:
       x = area.fLeft - content.fLeft;
       break;
     case HorizontalAlignment::Center:
@@ -182,6 +190,7 @@ SkPoint ui::layout::Alignment::calc_aligned_position(const SkRect area,
 
   switch (vertical) {
     case VerticalAlignment::Top:
+    case VerticalAlignment::Stretch:
       y = area.fTop - content.fTop;
       break;
     case VerticalAlignment::Center:
