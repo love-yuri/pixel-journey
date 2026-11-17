@@ -152,7 +152,7 @@ public:
    * 获取原始文本。
    * @return 原始文本的只读引用
    */
-  [[nodiscard]] const std::string &text() const;
+  [[nodiscard]] std::string_view text() const noexcept;
 
   /**
    * 设置字号，并更新绘制缓存。
@@ -264,7 +264,7 @@ void RenderText::set_text_and_alignment(const std::string_view text, const Align
   update(self_box);
 }
 
-const std::string &RenderText::text() const {
+std::string_view RenderText::text() const noexcept {
   return text_;
 }
 

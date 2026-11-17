@@ -46,7 +46,8 @@ public:
 };
 
 void RenderBorder::draw(SkCanvas *canvas) {
-  if (!visible) {
+  // Skia 的零宽描边仍会绘制发丝线，零宽边框直接跳过绘制。
+  if (!visible || paint.getStrokeWidth() == 0.0f) {
     return;
   }
 

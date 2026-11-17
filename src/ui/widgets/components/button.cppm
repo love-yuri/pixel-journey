@@ -10,38 +10,78 @@ import yuri.ui.layout.core;
 import yuri.ui.render;
 import yuri.skia.resource;
 import :base;
-import :box;
 import yuri.core;
 
 using namespace ui::render;
 using namespace ui::layout;
 using namespace skia;
 
-namespace {
-
-constexpr SkColor kBackgroundColor = 0xfffbfbfb;         // 默认背景色
-constexpr SkColor kHoverBackgroundColor = 0xfff3f3f3;    // 悬停背景色
-constexpr SkColor kPressedBackgroundColor = 0xffeaeaea;  // 按下背景色
-constexpr SkColor kDisabledBackgroundColor = 0xfff5f5f5; // 禁用背景色
-constexpr SkColor kBorderColor = 0xffd1d1d1;             // 默认边框色
-constexpr SkColor kHoverBorderColor = 0xffb5b5b5;        // 悬停边框色
-constexpr SkColor kPressedBorderColor = 0xffc4c4c4;      // 按下边框色
-constexpr SkColor kDisabledBorderColor = 0xffe3e3e3;     // 禁用边框色
-constexpr SkColor kTextColor = 0xff1a1a1a;               // 默认文字色
-constexpr SkColor kPressedTextColor = 0xff606060;        // 按下文字色
-constexpr SkColor kDisabledTextColor = 0xffa0a0a0;       // 禁用文字色
-constexpr float kHorizontalPadding = 12.0f;              // 水平内边距
-constexpr float kVerticalPadding = 6.0f;                 // 垂直内边距
-constexpr float kBorderWidth = 1.0f;                     // 边框宽度
-constexpr float kMinWidth = 80.0f;                       // 默认最小宽度
-constexpr float kMinHeight = 32.0f;                      // 默认最小高度
-
-} // namespace
-
 export namespace ui::widgets {
 
-/** 具有 Fluent 浅色默认样式和鼠标交互状态的按钮。 */
-class Button : public Box {
+/** 按钮的交互状态。 */
+enum class ButtonState : unsigned char {
+  Normal,   // 默认状态
+  Hovered,  // 悬停状态
+  Pressed,  // 按下状态
+  Disabled, // 禁用状态
+};
+
+/** 一个状态下的完整按钮样式，颜色和内容度量具有相同的状态作用域。 */
+struct ButtonStyle {
+  constexpr static float kMinWidth = 80.0f;  // 默认最小宽度，属于布局约束
+  constexpr static float kMinHeight = 32.0f; // 默认最小高度，属于布局约束
+
+  SkColor background = 0xfffbfbfb; // 背景色
+  SkColor border = 0xffd1d1d1;     // 边框色
+  SkColor foreground = 0xff1a1a1a; // 前景色
+  Insets padding { 12.0f, 6.0f };  // 内容内边距
+  float border_width = 1.0f;       // 边框宽度，零表示不绘制边框
+  float radius = 4.0f;             // 圆角半径
+  float font_size = 14.0f;         // 文字字号
+};
+
+/** 按钮四种状态的完整样式，各状态独立保存所有属性。 */
+struct ButtonStyles {
+  // 默认样式
+  ButtonStyle normal {};
+
+  // 悬停样式
+  ButtonStyle hovered {
+    .background = 0xfff3f3f3,
+    .border = 0xffb5b5b5,
+  };
+
+  // 按下样式
+  ButtonStyle pressed {
+    .background = 0xffeaeaea,
+    .border = 0xffc4c4c4,
+    .foreground = 0xff606060,
+  };
+
+  // 禁用样式
+  ButtonStyle disabled {
+    .background = 0xfff5f5f5,
+    .border = 0xffe3e3e3,
+    .foreground = 0xffa0a0a0,
+  };
+
+  /**
+   * 取得指定状态的完整样式，不在状态之间级联。
+   * @param state 当前交互状态
+   * @return 对应状态的样式引用
+   */
+  [[nodiscard]] ButtonStyle &for_state(ButtonState state) noexcept;
+
+  /**
+   * 取得指定状态的只读样式。
+   * @param state 当前交互状态
+   * @return 对应状态的样式引用
+   */
+  [[nodiscard]] const ButtonStyle &for_state(ButtonState state) const noexcept;
+};
+
+/** 使用独立样式对象描述外观、保留鼠标交互职责的按钮。 */
+class Button : public Widget {
 public:
   Signal<> clicked; // 点击事件
 
@@ -51,6 +91,17 @@ public:
    * @param parent 父控件
    */
   explicit Button(std::string_view text, Widget *parent = nullptr);
+
+  /** 获取当前样式的只读引用；复制后修改，再通过 set_style 应用。 */
+  [[nodiscard]] const ButtonStyles &style() const noexcept {
+    return style_;
+  }
+
+  /**
+   * 应用样式并更新本地内容区域，保留当前几何和调用者设置的尺寸约束。
+   * @param style 四种状态的按钮样式
+   */
+  void set_style(const ButtonStyles &style);
 
   /**
    * 绘制按钮背景、边框和文字。
@@ -67,16 +118,27 @@ public:
   }
 
   /**
-   * 设置按钮是否允许交互，禁用时取消当前按下状态。
+   * 设置按钮是否允许交互，并立即应用对应状态的样式。
    * @param enabled 是否允许交互
    */
   void set_enabled(bool enabled);
 
+  /** 根据启用、悬停和按下标记取得当前状态。 */
+  [[nodiscard]] ButtonState state() const noexcept;
+
   /**
-   * 返回文字节点，可用于修改文字和字号。
+   * 返回按钮文本
    */
-  RenderText &text() noexcept {
-    return render_text_;
+  [[nodiscard]] std::string_view text() const noexcept {
+    return render_text_.text();
+  }
+
+  /**
+   * 设置按钮文本
+   * @param text 文本
+   */
+  void set_text(const std::string_view text) {
+    render_text_.set_text(text);
   }
 
 protected:
@@ -109,46 +171,82 @@ protected:
   void on_mouse_left_released(float x, float y) override;
 
 private:
-  RenderText render_text_;  // 文字节点
-  bool enabled_ = true;     // 是否允许交互
-
-  /** 根据启用、悬停和按下状态更新默认样式。 */
+  /** 应用当前状态的完整样式，并统一更新本地内容区域。 */
   void update_visual_state();
+
+  RenderText render_text_;        // 文字节点
+  RenderBorder render_border_ {}; // border节点
+  RenderBackground render_bg_ {}; // background节点
+  ButtonStyles style_;            // 四种状态的独立样式快照
+  bool enabled_ = true;           // 是否允许交互
 };
 
-Button::Button(const std::string_view text, Widget *parent) : Box(parent) {
-  render_text_.set_font_size(14.0f);
+ButtonStyle &ButtonStyles::for_state(const ButtonState state) noexcept {
+  switch (state) {
+    case ButtonState::Hovered: return hovered;
+    case ButtonState::Pressed: return pressed;
+    case ButtonState::Disabled: return disabled;
+    case ButtonState::Normal: return normal;
+  }
+  return normal;
+}
+
+const ButtonStyle &ButtonStyles::for_state(const ButtonState state) const noexcept {
+  switch (state) {
+    case ButtonState::Hovered: return hovered;
+    case ButtonState::Pressed: return pressed;
+    case ButtonState::Disabled: return disabled;
+    case ButtonState::Normal: return normal;
+  }
+  return normal;
+}
+
+Button::Button(const std::string_view text, Widget *parent) : Widget(parent) {
   render_text_.set_text_and_alignment(text, Alignment::Center);
-  render_border.setWidth(kBorderWidth);
-  radius = 4.0f;
+
+  // 更新初始样式
   update_visual_state();
 
   // 初始尺寸包含文字、内边距和边框，布局中也保留默认最小尺寸。
   const auto text_bound = render_text_.text_bound();
-  set_min_size(kMinWidth, kMinHeight);
+  set_min_size(ButtonStyle::kMinWidth, ButtonStyle::kMinHeight);
   resize(
-    std::max(kMinWidth, text_bound.width() + 2.0f * (kHorizontalPadding + kBorderWidth)),
-    std::max(kMinHeight, text_bound.height() + 2.0f * (kVerticalPadding + kBorderWidth))
+    std::max(
+      ButtonStyle::kMinWidth,
+      text_bound.width() + style_.normal.padding.left + style_.normal.padding.right
+        + 2.0f * style_.normal.border_width
+    ),
+    std::max(
+      ButtonStyle::kMinHeight,
+      text_bound.height() + style_.normal.padding.top + style_.normal.padding.bottom
+        + 2.0f * style_.normal.border_width
+    )
   );
 }
 
+void Button::set_style(const ButtonStyles &style) {
+  style_ = style;
+  update_visual_state();
+}
+
 void Button::paint(SkCanvas *canvas) {
-  render_bg.draw(canvas);
-  render_border.draw(canvas);
+  render_bg_.draw(canvas);
+  render_border_.draw(canvas);
   render_text_.draw(canvas);
 }
 
 void Button::layout_children() {
+  const auto &style = style_.for_state(state());
   render_text_.update(
     SkRect::MakeXYWH(
-      kHorizontalPadding + kBorderWidth,
-      kVerticalPadding + kBorderWidth,
-      std::max(0.0f, width_ - 2.0f * (kHorizontalPadding + kBorderWidth)),
-      std::max(0.0f, height_ - 2.0f * (kVerticalPadding + kBorderWidth))
+      style.padding.left + style.border_width,
+      style.padding.top + style.border_width,
+      std::max(0.0f, width_ - style.padding.left - style.padding.right - 2.0f * style.border_width),
+      std::max(0.0f, height_ - style.padding.top - style.padding.bottom - 2.0f * style.border_width)
     )
   );
-  render_bg.update(local_bounds());
-  render_border.update(local_bounds());
+  render_bg_.update(local_bounds());
+  render_border_.update(local_bounds());
 }
 
 void Button::set_enabled(const bool enabled) {
@@ -160,20 +258,35 @@ void Button::set_enabled(const bool enabled) {
   update_visual_state();
 }
 
-void Button::update_visual_state() {
+ButtonState Button::state() const noexcept {
   if (!enabled_) {
-    render_bg.set_color(kDisabledBackgroundColor);
-    render_border.setColor(kDisabledBorderColor);
-    render_text_.set_color(kDisabledTextColor);
-  } else if (pressed_ && hovered_) {
-    render_bg.set_color(kPressedBackgroundColor);
-    render_border.setColor(kPressedBorderColor);
-    render_text_.set_color(kPressedTextColor);
-  } else {
-    render_bg.set_color(hovered_ ? kHoverBackgroundColor : kBackgroundColor);
-    render_border.setColor(hovered_ ? kHoverBorderColor : kBorderColor);
-    render_text_.set_color(kTextColor);
+    return ButtonState::Disabled;
   }
+
+  if (pressed_ && hovered_) {
+    return ButtonState::Pressed;
+  }
+  return hovered_ ? ButtonState::Hovered : ButtonState::Normal;
+}
+
+void Button::update_visual_state() {
+  auto &next_style = style_.for_state(state());
+
+  // bg
+  render_bg_.set_color(next_style.background);
+  render_bg_.radius = &next_style.radius;
+
+  // border
+  render_border_.setColor(next_style.border);
+  render_border_.setWidth(next_style.border_width);
+  render_border_.radius = &next_style.radius;
+
+  // text
+  render_text_.set_color(next_style.foreground);
+  render_text_.set_font_size(next_style.font_size);
+
+  // 重新布局
+  layout_children();
 }
 
 void Button::on_mouse_enter(const float x, const float y) {
@@ -197,11 +310,9 @@ void Button::on_mouse_left_pressed(const float x, const float y) {
 
 void Button::on_mouse_left_released(const float x, const float y) {
   yuri::info("鼠标松开");
-  // 分发器只对匹配的按下派发松开，进入回调前已经清除了 pressed_。
-  const bool should_click = enabled_ && hovered_;
   update_visual_state();
 
-  if (should_click) {
+  if (enabled_ && hovered_) {
     clicked.emit();
   }
 }
