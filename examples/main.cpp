@@ -19,12 +19,12 @@ static void create_left_widget(Splitter* splitter) {
   layout->set_spacing(10);
 
   auto button = new Button("首页", widget);
-  button->set_max_size(200, 40);
+
+  button = new Button("-------- 首页 --------", widget);
+  button->set_vertical_alignment(VerticalAlignment::Center);
   button->set_horizontal_alignment(HorizontalAlignment::Center);
 
   button = new Button("首页", widget);
-  button->set_max_size(200, 40);
-  button->set_horizontal_alignment(HorizontalAlignment::Center);
 }
 
 static void create_right_widget(Splitter* splitter) {

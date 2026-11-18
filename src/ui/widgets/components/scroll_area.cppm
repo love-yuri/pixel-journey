@@ -8,18 +8,79 @@ import :base;
 import yuri.core;
 import yuri.skia.api;
 import yuri.ui.animation;
+import yuri.ui.layout.core;
 import std;
 
 using namespace skia;
 using namespace ui::animation;
 using namespace profiling;
+using namespace ui::layout;
+
+namespace {
+
+/** 按约束后的期望尺寸垂直堆叠滚动内容。 */
+class ScrollLayout final : public Layout<ui::widgets::Widget> {
+public:
+  /**
+   * 按期望尺寸、外边距和间距依次排列可见子控件。
+   * @param parent 滚动容器
+   */
+  void apply(ui::widgets::Widget &parent) const override;
+
+  /**
+   * 汇总可见内容的期望尺寸和外边距。
+   * @param parent 滚动容器
+   * @return 内容的自然尺寸
+   */
+  [[nodiscard]] SkSize measure(const ui::widgets::Widget &parent) const override;
+};
+
+void ScrollLayout::apply(ui::widgets::Widget &parent) const {
+  float y = 0.f;
+  bool first = true;
+  for (auto *const child : parent.children()) {
+    if (!child->visible()) continue;
+    if (!first) y += spacing_;
+    first = false;
+
+    const auto desired = child->desired_size();
+    const auto margin = child->margin();
+    const auto &constraints = child->size_constraints();
+    const auto width = constraints.clamp_width(desired.width());
+    const auto height = constraints.clamp_height(desired.height());
+    const auto available_width = std::max(0.f, parent.width() - margin.left - margin.right);
+    const auto x = margin.left + calc_aligned_offset(child->horizontal_alignment(), available_width, width);
+    child->apply_layout_geometry(SkRect::MakeXYWH(x, y + margin.top, width, height));
+    y += std::max(0.f, height + margin.top + margin.bottom);
+  }
+}
+
+SkSize ScrollLayout::measure(const ui::widgets::Widget &parent) const {
+  float width = 0.f;
+  float height = 0.f;
+  bool first = true;
+  for (const auto *const child : parent.children()) {
+    if (!child->visible()) continue;
+    if (!first) height += spacing_;
+    first = false;
+
+    const auto desired = child->desired_size();
+    const auto margin = child->margin();
+    const auto &constraints = child->size_constraints();
+    width = std::max(width, constraints.clamp_width(desired.width()) + margin.left + margin.right);
+    height += std::max(0.f, constraints.clamp_height(desired.height()) + margin.top + margin.bottom);
+  }
+  return SkSize::Make(width, height);
+}
+
+} // namespace
 
 export namespace ui::widgets {
 
 /**
  * 滚动区域控件
  * 将子控件垂直堆叠，超出可见区域时支持鼠标滚轮滚动并显示滚动条
- * 子控件通过 set_max_height/set_min_height 设置自身高度
+ * 子控件宽高由期望尺寸和尺寸约束决定
  */
 class ScrollArea : public Widget {
 
@@ -97,6 +158,7 @@ private:
 };
 
 ScrollArea::ScrollArea(Widget *parent) : Widget(parent) {
+  set_layout(new ScrollLayout());
 }
 
 void ScrollArea::mouse_move(const float x, const float y) {
@@ -275,37 +337,16 @@ void ScrollArea::render(SkCanvas *canvas) {
 }
 
 void ScrollArea::layout_children() {
-  float y = 0;
-  const float w = width();
-
-  for (auto *const child : children_) {
-    if (!child->visible()) continue;
-
-    const auto &sc = child->size_constraints();
-    const auto margin = child->margin();
-    const float child_w = sc.clampW(w - margin.left - margin.right);
-    const float child_h = std::isfinite(sc.max_h) ? sc.max_h : sc.clampH(50);
-
-    // 滚动范围包含外边距，子控件的绘制和命中区域仅包含自身尺寸。
-    const auto x = margin.left + calc_aligned_offset(
-      child->horizontal_alignment(), w - margin.left - margin.right, child_w
-    );
-    child->set_geometry(x, y + margin.top, child_w, child_h);
-    y += margin.top + child_h + margin.bottom;
-  }
+  Widget::layout_children();
 
   // 记录内容总高度并重新钳制滚动偏移（可能因窗口 resize 而变化）
-  content_height_ = y;
+  content_height_ = layout_ ? layout_->measure(*this).height() : 0.f;
   const float max_scroll = std::max(0.f, content_height_ - height());
   scroll_offset_ = std::clamp(scroll_offset_, 0.f, max_scroll);
   target_scroll_offset_ = std::clamp(target_scroll_offset_, 0.f, max_scroll);
 
   scroll_changed.emit(scroll_offset_);
 
-  // 递归更新子控件布局
-  for (const auto child : children_) {
-    child->update_layout();
-  }
 }
 
 void ScrollArea::set_scroll_offset(const float value) {

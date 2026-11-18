@@ -86,7 +86,7 @@ public:
   Signal<> clicked; // 点击事件
 
   /**
-   * 创建按钮，按文字大小设置初始尺寸。
+   * 创建按钮，按内容期望尺寸设置初始手动几何。
    * @param text 按钮文字
    * @param parent 父控件
    */
@@ -98,7 +98,7 @@ public:
   }
 
   /**
-   * 应用样式并更新本地内容区域，保留当前几何和调用者设置的尺寸约束。
+   * 应用样式并更新本地内容区域和期望尺寸，保留调用者设置的尺寸约束。
    * @param style 四种状态的按钮样式
    */
   void set_style(const ButtonStyles &style);
@@ -137,11 +137,12 @@ public:
    * 设置按钮文本
    * @param text 文本
    */
-  void set_text(const std::string_view text) {
-    render_text_.set_text(text);
-  }
+  void set_text(std::string_view text);
 
 protected:
+  /** 测量所有交互状态的最大内容尺寸，避免悬停和按下时引起布局跳动。 */
+  [[nodiscard]] SkSize measure_content() const override;
+
   /**
    * 鼠标进入时更新悬停样式。
    * @param x 鼠标本地横坐标
@@ -208,25 +209,47 @@ Button::Button(const std::string_view text, Widget *parent) : Widget(parent) {
   update_visual_state();
 
   // 初始尺寸包含文字、内边距和边框，布局中也保留默认最小尺寸。
-  const auto text_bound = render_text_.text_bound();
   set_min_size(ButtonStyle::kMinWidth, ButtonStyle::kMinHeight);
-  resize(
-    std::max(
-      ButtonStyle::kMinWidth,
-      text_bound.width() + style_.normal.padding.left + style_.normal.padding.right
-        + 2.0f * style_.normal.border_width
-    ),
-    std::max(
-      ButtonStyle::kMinHeight,
-      text_bound.height() + style_.normal.padding.top + style_.normal.padding.bottom
-        + 2.0f * style_.normal.border_width
-    )
-  );
+  const auto desired = desired_size();
+  resize(desired.width(), desired.height());
 }
 
 void Button::set_style(const ButtonStyles &style) {
   style_ = style;
+  mark_layout_dirty();
   update_visual_state();
+}
+
+void Button::set_text(const std::string_view text) {
+  if (render_text_.text() == text) return;
+  render_text_.set_text(text);
+  mark_layout_dirty();
+}
+
+SkSize Button::measure_content() const {
+  auto size = SkSize::MakeEmpty();
+  static constexpr auto state_list = {
+    ButtonState::Normal,
+    ButtonState::Hovered,
+    ButtonState::Pressed,
+    ButtonState::Disabled,
+  };
+
+  for (const auto state : state_list) {
+    const auto &style = style_.for_state(state);
+    const auto text = render_text_.measure_text(style.font_size);
+    size.set(
+      std::max(
+        size.width(),
+        text.width() + style.padding.left + style.padding.right + 2.f * style.border_width
+      ),
+      std::max(
+        size.height(),
+        text.height() + style.padding.top + style.padding.bottom + 2.f * style.border_width
+      )
+    );
+  }
+  return size;
 }
 
 void Button::paint(SkCanvas *canvas) {
@@ -247,6 +270,7 @@ void Button::layout_children() {
   );
   render_bg_.update(local_bounds());
   render_border_.update(local_bounds());
+  Widget::layout_children();
 }
 
 void Button::set_enabled(const bool enabled) {

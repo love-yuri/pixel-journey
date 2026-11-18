@@ -27,6 +27,13 @@ public:
    * @param parent 拥有当前布局的分割控件
    */
   void apply(Widget &parent) const override;
+
+  /**
+   * 汇总两个面板的期望尺寸和外边距。
+   * @param parent 分割容器
+   * @return 面板内容所需的自然尺寸
+   */
+  [[nodiscard]] SkSize measure(const Widget &parent) const override;
 };
 
 class Splitter : public Widget {
@@ -73,15 +80,6 @@ public:
     if (children_.size() >= 2) return;
     Widget::add_widget(widget);
     mark_layout_dirty();
-  }
-
-  void layout_children() override {
-    if (layout_) {
-      layout_->apply(*this);
-    }
-    for (const auto child : children_) {
-      child->update_layout();
-    }
   }
 
 protected:
@@ -149,20 +147,56 @@ private:
 
 void SplitterLayout::apply(Widget &parent) const {
   const auto &children = parent.children();
-  const auto n = children.size();
-  if (n == 0) return;
+  const auto count = std::min(children.size(), std::size_t{2});
+  if (count == 0) return;
 
-  const auto w = parent.width();
-  const auto h = parent.height();
+  const auto parent_width = std::max(0.f, parent.width());
   const auto &splitter = static_cast<const Splitter &>(parent);
-  const auto split = splitter.split_position();
+  // 单个面板占满容器，容器缩小时两个面板的区域宽度仍为非负值。
+  const auto split = count == 1 ? parent_width :
+                                  std::clamp(splitter.split_position(), 0.f, parent_width);
+  for (std::size_t index = 0; index < count; ++index) {
+    auto &child = *children[index];
+    if (!child.visible()) continue;
 
-  if (n == 1) {
-    arrange(*children[0], SkRect::MakeXYWH(0.f, 0.f, w, h));
-  } else {
-    arrange(*children[0], SkRect::MakeXYWH(0.f, 0.f, split, h));
-    arrange(*children[1], SkRect::MakeXYWH(split, 0.f, w - split, h));
+    const auto panel_x = index == 0 ? 0.f : split;
+    const auto panel_width = index == 0 ? split : parent_width - split;
+    const auto margin = child.margin();
+    const auto desired = child.desired_size();
+    const auto &constraints = child.size_constraints();
+    const auto available_width = std::max(0.f, panel_width - margin.left - margin.right);
+    const auto available_height = std::max(0.f, parent.height() - margin.top - margin.bottom);
+    const auto horizontal = child.horizontal_alignment();
+    const auto vertical = child.vertical_alignment();
+    const auto width = constraints.clamp_width(
+      horizontal == HorizontalAlignment::Stretch ? available_width :
+                                                   std::min(available_width, desired.width())
+    );
+    const auto height = constraints.clamp_height(
+      vertical == VerticalAlignment::Stretch ? available_height :
+                                               std::min(available_height, desired.height())
+    );
+    const auto x = panel_x + margin.left + calc_aligned_offset(horizontal, available_width, width);
+    const auto y = margin.top + calc_aligned_offset(vertical, available_height, height);
+    child.apply_layout_geometry(SkRect::MakeXYWH(x, y, width, height));
   }
+}
+
+SkSize SplitterLayout::measure(const Widget &parent) const {
+  float width = 0.f;
+  float height = 0.f;
+  const auto &children = parent.children();
+  const auto count = std::min(children.size(), std::size_t{2});
+  for (std::size_t index = 0; index < count; ++index) {
+    const auto &child = *children[index];
+    if (!child.visible()) continue;
+    const auto desired = child.desired_size();
+    const auto margin = child.margin();
+    const auto &constraints = child.size_constraints();
+    width += std::max(0.f, constraints.clamp_width(desired.width()) + margin.left + margin.right);
+    height = std::max(height, constraints.clamp_height(desired.height()) + margin.top + margin.bottom);
+  }
+  return SkSize::Make(width, height);
 }
 
 } // namespace ui::widgets

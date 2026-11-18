@@ -16,10 +16,17 @@ namespace {
 class BorderLayout final : public Layout<ui::widgets::Widget> {
 public:
   /**
-   * 根据内边距、子控件外边距、尺寸约束和对齐方式提交布局结果。
+   * 从内容区域左上角排列子控件，扣除外边距后应用尺寸约束。
    * @param parent 拥有此布局的 Border 控件
    */
   void apply(ui::widgets::Widget &parent) const override;
+
+  /**
+   * 测量唯一可见子控件的占用尺寸。
+   * @param parent 拥有此布局的 Border 控件
+   * @return 包含子控件外边距的期望尺寸
+   */
+  [[nodiscard]] SkSize measure(const ui::widgets::Widget &parent) const override;
 };
 
 } // namespace
@@ -98,11 +105,15 @@ public:
   /** 更新背景区域，并通过内部布局排列和更新子控件。 */
   void layout_children() override;
 
+protected:
+  /** 测量唯一子控件的期望尺寸和外边距，并加上容器内边距。 */
+  [[nodiscard]] SkSize measure_content() const override;
+
 private:
   SkColor bg_ = skia_colors::transparent; // 背景颜色
   float radius_ = 0.0f;                   // 统一圆角半径
   Insets padding_;                        // 四边内边距
-  RenderBackground render_bg_{};          // 背景绘制节点
+  RenderBackground render_bg_ {};         // 背景绘制节点
 };
 
 Border::Border(Widget *parent) : Widget(parent) {
@@ -164,6 +175,14 @@ void Border::layout_children() {
   Widget::layout_children();
 }
 
+SkSize Border::measure_content() const {
+  const auto content = Widget::measure_content();
+  return SkSize::Make(
+    content.width() + padding_.left + padding_.right,
+    content.height() + padding_.top + padding_.bottom
+  );
+}
+
 } // namespace ui::widgets
 
 namespace {
@@ -171,23 +190,29 @@ namespace {
 void BorderLayout::apply(ui::widgets::Widget &parent) const {
   const auto &border = static_cast<const ui::widgets::Border &>(parent);
   auto *const child = border.child();
-  if (child == nullptr) return;
+  if (child == nullptr || !child->visible()) return;
 
   const auto area = border.content_bounds();
   const auto margin = child->margin();
   const auto &constraints = child->size_constraints();
-  const auto width = constraints.clampW(std::max(0.0f, area.width() - margin.left - margin.right));
-  const auto height =
-    constraints.clampH(std::max(0.0f, area.height() - margin.top - margin.bottom));
-  const auto slot_width = width + margin.left + margin.right;
-  const auto slot_height = height + margin.top + margin.bottom;
-  const auto x =
-    area.x() + calc_aligned_offset(child->horizontal_alignment(), area.width(), slot_width);
-  const auto y =
-    area.y() + calc_aligned_offset(child->vertical_alignment(), area.height(), slot_height);
+  const auto x = area.x() + margin.left;
+  const auto y = area.y() + margin.top;
+  const auto width = constraints.clamp_width(area.width() - margin.left - margin.right);
+  const auto height = constraints.clamp_height(area.height() - margin.top - margin.bottom);
+  child->apply_layout_geometry(SkRect::MakeXYWH(x, y, width, height));
+}
 
-  // padding 只在布局时扣除；arrange 再扣除 margin，绘制和命中检测共用最终坐标。
-  arrange(*child, SkRect::MakeXYWH(x, y, slot_width, slot_height));
+SkSize BorderLayout::measure(const ui::widgets::Widget &parent) const {
+  const auto *const child = static_cast<const ui::widgets::Border &>(parent).child();
+  if (child == nullptr || !child->visible()) return SkSize::MakeEmpty();
+
+  const auto desired = child->desired_size();
+  const auto margin = child->margin();
+  const auto &constraints = child->size_constraints();
+  return SkSize::Make(
+    std::max(0.f, constraints.clamp_width(desired.width()) + margin.left + margin.right),
+    std::max(0.f, constraints.clamp_height(desired.height()) + margin.top + margin.bottom)
+  );
 }
 
 } // namespace

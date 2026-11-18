@@ -148,6 +148,16 @@ public:
    */
   [[nodiscard]] SkRect text_bound() const;
 
+  /** 测量原始单行文本，包含字符推进宽度和行高，不受绘制区域和省略号影响。 */
+  [[nodiscard]] SkSize measure_text() const;
+
+  /**
+   * 使用指定字号测量原始文本，保留当前字体的其他配置。
+   * @param font_size 测量字号
+   * @return 不受绘制区域限制的文本尺寸
+   */
+  [[nodiscard]] SkSize measure_text(float font_size) const;
+
   /**
    * 获取原始文本。
    * @return 原始文本的只读引用
@@ -226,6 +236,18 @@ void RenderText::set_font_size(const float size) {
 
   font_.setSize(size);
   update(self_box);
+}
+
+SkSize RenderText::measure_text() const {
+  return measure_text(font_.getSize());
+}
+
+SkSize RenderText::measure_text(const float font_size) const {
+  auto font = font_;
+  font.setSize(font_size);
+  auto bounds = SkRect::MakeEmpty();
+  const auto advance = font.measureText(text_.data(), text_.size(), SkTextEncoding::kUTF8, &bounds);
+  return SkSize::Make(std::max(advance, bounds.width()), std::max(font.getSpacing(), bounds.height()));
 }
 
 void RenderText::set_font(const SkFont &font) {

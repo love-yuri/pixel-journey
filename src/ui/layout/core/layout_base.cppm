@@ -10,21 +10,11 @@ import std;
 export namespace ui::layout {
 
 /**
- * 布局策略基类，仅通过受控入口向控件提交布局结果。
+ * 布局策略基类，定义控件的排列、测量和间距接口。
  * @tparam T 参与布局的控件类型
  */
 template <typename T>
 class Layout {
-protected:
-  float spacing_ = 0.f; // 子控件间距
-
-  /**
-   * 从布局槽中扣除子控件外边距，再提交控件几何信息和脏标记。
-   * @param child 接收布局结果的子控件
-   * @param rect 相对于父控件内容区域的布局槽，包含子控件外边距
-   */
-  static void arrange(T &child, const skia::SkRect &rect) noexcept;
-
 public:
   /** 析构布局策略。 */
   virtual ~Layout() = default;
@@ -36,6 +26,13 @@ public:
   virtual void apply(T &parent) const = 0;
 
   /**
+   * 测量容器的内容期望尺寸；默认按重叠容器取所有可见子控件的最大占用尺寸。
+   * @param parent 待测量的父控件
+   * @return 包含子控件外边距、不包含父控件外边距的尺寸
+   */
+  [[nodiscard]] virtual skia::SkSize measure(const T &parent) const;
+
+  /**
    * 设置子控件间距。
    * @param spacing 子控件之间的间距
    */
@@ -45,23 +42,40 @@ public:
   [[nodiscard]] float spacing() const noexcept {
     return spacing_;
   }
+
+protected:
+  float spacing_ = 0.f; // 子控件间距
+
+private:
+  friend T;            // 拥有布局的控件负责建立关联
+  T *owner_ = nullptr; // 布局所属控件，用于间距变化时标记失效
 };
 
 template <typename T>
-void Layout<T>::arrange(T &child, const skia::SkRect &rect) noexcept {
-  const auto margin = child.margin();
-  // 外边距只影响布局槽，绘制和事件始终使用扣除外边距后的控件边界。
-  child.apply_layout_geometry(skia::SkRect::MakeXYWH(
-    rect.x() + margin.left,
-    rect.y() + margin.top,
-    std::max(0.f, rect.width() - margin.left - margin.right),
-    std::max(0.f, rect.height() - margin.top - margin.bottom)
-  ));
+skia::SkSize Layout<T>::measure(const T &parent) const {
+  auto size = skia::SkSize::MakeEmpty();
+  for (const auto *const child : parent.children()) {
+    if (!child->visible()) continue;
+    const auto desired = child->desired_size();
+    const auto margin = child->margin();
+    size.set(
+      std::max(size.width(), desired.width() + margin.left + margin.right),
+      std::max(size.height(), desired.height() + margin.top + margin.bottom)
+    );
+  }
+  return size;
 }
 
 template <typename T>
 void Layout<T>::set_spacing(const float spacing) noexcept {
+  if (spacing_ == spacing || !std::isfinite(spacing) || spacing < 0.f) {
+    return;
+  }
+
   spacing_ = spacing;
+  if (owner_) {
+    owner_->mark_layout_dirty();
+  }
 }
 
 } // namespace ui::layout

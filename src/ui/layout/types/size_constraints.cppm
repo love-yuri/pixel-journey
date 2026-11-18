@@ -18,18 +18,26 @@ struct SizeConstraints {
   float max_h = std::numeric_limits<float>::infinity(); // 最大高度
 
   /**
-   * 将尺寸约束到合法范围 [min, max]
+   * 将宽度约束到非负的合法范围 [min_w, max_w]。
+   * @param width 待约束的宽度
+   * @return 约束后的宽度
    */
-  [[nodiscard]] float clampW(const float w) const noexcept {
-    return std::clamp(w, min_w, max_w);
-  }
+  [[nodiscard]] float clamp_width(float width) const noexcept;
 
   /**
-   * 将尺寸约束到合法范围 [min, max]
+   * 将高度约束到非负的合法范围 [min_h, max_h]。
+   * @param height 待约束的高度
+   * @return 约束后的高度
    */
-  [[nodiscard]] float clampH(const float h) const noexcept {
-    return std::clamp(h, min_h, max_h);
-  }
+  [[nodiscard]] float clamp_height(float height) const noexcept;
 };
 
 } // namespace ui::layout
+
+float ui::layout::SizeConstraints::clamp_width(const float width) const noexcept {
+  return std::clamp(std::max(0.f, width), min_w, max_w);
+}
+
+float ui::layout::SizeConstraints::clamp_height(const float height) const noexcept {
+  return std::clamp(std::max(0.f, height), min_h, max_h);
+}

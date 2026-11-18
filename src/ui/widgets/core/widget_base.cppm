@@ -79,6 +79,11 @@ public:
     return children_;
   }
 
+  /** 获取子控件列表的只读视图。 */
+  [[nodiscard]] const std::vector<Widget *> &children() const noexcept {
+    return children_;
+  }
+
   /**
    * 获取控件树的根控件
    * @return 根控件
@@ -101,24 +106,66 @@ public:
     return size_constraints_;
   }
 
-  /** 获取控件在 VBox 布局中的水平对齐方式。 */
+  /** 获取经过尺寸约束的期望尺寸，不包含外边距，不依赖上一次排列结果。 */
+  [[nodiscard]] SkSize desired_size() const;
+
+  /** 获取显式期望宽度，空值表示根据内容自动测量。 */
+  [[nodiscard]] std::optional<float> preferred_width() const noexcept {
+    return preferred_width_;
+  }
+
+  /** 获取显式期望高度，空值表示根据内容自动测量。 */
+  [[nodiscard]] std::optional<float> preferred_height() const noexcept {
+    return preferred_height_;
+  }
+
+  /**
+   * 设置显式期望尺寸，并触发自身及祖先重新测量和布局；实际尺寸由父布局分配。
+   * @param width 期望宽度，负值和非有限值按零处理
+   * @param height 期望高度，负值和非有限值按零处理
+   */
+  void set_preferred_size(float width, float height) noexcept;
+
+  /**
+   * 设置显式期望宽度，并触发重新布局。
+   * @param width 期望宽度，空值恢复自动测量，负值和非有限值按零处理
+   */
+  void set_preferred_width(std::optional<float> width) noexcept;
+
+  /**
+   * 设置显式期望高度，并触发重新布局。
+   * @param height 期望高度，空值恢复自动测量，负值和非有限值按零处理
+   */
+  void set_preferred_height(std::optional<float> height) noexcept;
+
+  /**
+   * 控件的水平对齐方式，默认 Stretch。
+   * 在交叉轴为水平的布局（如 VBox）中决定控件在槽位内的水平摆放；
+   * 主轴为水平的布局（如 HBox）中该属性通常不起作用。
+   */
   [[nodiscard]] HorizontalAlignment horizontal_alignment() const noexcept {
     return horizontal_;
   }
 
-  /** 获取控件在 HBox 布局中的垂直对齐方式。 */
+  /**
+   * 控件的垂直对齐方式，默认 Stretch。
+   * 在交叉轴为垂直的布局（如 HBox）中决定控件在槽位内的垂直摆放；
+   * 主轴为垂直的布局（如 VBox）中该属性通常不起作用。
+   */
   [[nodiscard]] VerticalAlignment vertical_alignment() const noexcept {
     return vertical_;
   }
 
   /**
    * 设置控件在 VBox 布局中的水平对齐方式，并触发重新布局。
+   * Stretch 填满可用宽度，其他对齐使用期望宽度；均遵守尺寸约束。
    * @param alignment 水平对齐方式
    */
   void set_horizontal_alignment(HorizontalAlignment alignment) noexcept;
 
   /**
    * 设置控件在 HBox 布局中的垂直对齐方式，并触发重新布局。
+   * Stretch 填满可用高度，其他对齐使用期望高度；均遵守尺寸约束。
    * @param alignment 垂直对齐方式
    */
   void set_vertical_alignment(VerticalAlignment alignment) noexcept;
@@ -134,7 +181,9 @@ public:
    * 设置控件可见性
    */
   void set_visible(const bool v) noexcept {
+    if (visible_ == v) return;
     visible_ = v;
+    mark_layout_dirty();
   }
 
   /**
@@ -167,7 +216,7 @@ public:
   void remove_layout();
 
   /**
-   * 设置控件几何状态
+   * 设置手动几何状态，不改变期望尺寸；父控件有布局时由布局管理几何状态。
    * @param rect 控件所占rect，基于父控件
    */
   void set_geometry(const SkRect &rect) noexcept;
@@ -182,6 +231,12 @@ public:
   void set_geometry(float x, float y, float width, float height) noexcept;
 
   /**
+   * 提交布局策略已计算完成的几何，并在几何变化时标记布局失效。
+   * @param rect 相对于父控件内容区域的几何信息
+   */
+  void apply_layout_geometry(const SkRect &rect) noexcept;
+
+  /**
    * 设置四边相同的外边距，并触发父控件重新布局；手动几何不应用外边距。
    * @param margin 四边外边距，可为负值
    */
@@ -194,11 +249,10 @@ public:
   void set_margin(const Insets &insets) noexcept;
 
   /**
-   * 设置布局
+   * 接管布局所有权，替换时销毁旧布局并使期望尺寸失效。
+   * @param layout 新布局，空指针不执行操作；布局不可在多个控件间共享
    */
-  template <typename LayoutType>
-    requires std::derived_from<LayoutType, Layout<Widget>>
-  void set_layout(LayoutType *layout) noexcept;
+  void set_layout(Layout<Widget> *layout) noexcept;
 
   /**
    * 设置最大尺寸
@@ -235,7 +289,7 @@ public:
   void set_min_height(float h) noexcept;
 
   /**
-   * 修改控件的宽高
+   * 修改手动几何宽高，不改变期望尺寸；布局内请使用 set_preferred_size。
    * @param width 控件宽度
    * @param height 控件高度
    */
@@ -329,41 +383,46 @@ public:
   }
 
 protected:
-  Widget *parent_ = nullptr;         // 父控件
-  std::vector<Widget *> children_;   // 子控件列表
-  LayoutDirty layout_dirty_{};       // 脏布局类型
-  Layout<Widget> *layout_ = nullptr; // 布局
-
-  /* 控件几何信息 */
-  float x_ = 0.f;                                              // 控件x 坐标
-  float y_ = 0.f;                                              // 控件y 坐标
-  float width_ = 0.f;                                          // 控件宽度
-  float height_ = 0.f;                                         // 控件高度
-  Insets margin_;                                              // 外边距，由父布局预留
-  SizeConstraints size_constraints_;                           // 布局约束信息
-  HorizontalAlignment horizontal_ = HorizontalAlignment::Left; // 水平对齐
-  VerticalAlignment vertical_ = VerticalAlignment::Top;        // 垂直对齐
+  Widget *parent_ = nullptr;                                      // 父控件
+  std::vector<Widget *> children_;                                // 子控件列表
+  LayoutDirty layout_dirty_ {};                                   // 脏布局类型
+  Layout<Widget> *layout_ = nullptr;                              // 布局
+  float x_ = 0.f;                                                 // 控件x 坐标
+  float y_ = 0.f;                                                 // 控件y 坐标
+  float width_ = 0.f;                                             // 控件宽度
+  float height_ = 0.f;                                            // 控件高度
+  Insets margin_;                                                 // 外边距，由父布局预留
+  SizeConstraints size_constraints_;                              // 布局约束信息
+  HorizontalAlignment horizontal_ = HorizontalAlignment::Stretch; // 水平对齐
+  VerticalAlignment vertical_ = VerticalAlignment::Stretch;       // 垂直对齐
 
   /**
    * 是否位于当前 hover 路径上
    */
-  bool visible_ : 1 = 1;
+  bool visible_ = true;
 
   /**
    * 是否正在被hover - 自动修改
    * 判断鼠标是否在控件内，该属性自动修改，无需手动赋值
    */
-  bool hovered_ : 1 = 0;
+  bool hovered_ = false;
 
   /**
    * 是否正在被鼠标左键按下，由分发逻辑自动维护
    */
-  bool pressed_ : 1 = 0;
+  bool pressed_ = false;
 
   /**
    * 当前控件是否收到尚未松开的右键按下事件
    */
-  bool right_pressed_ : 1 = false;
+  bool right_pressed_ = false;
+
+  /**
+   * 测量内容的自然尺寸；默认委托布局测量，没有布局时取可见子控件占用尺寸的最大值。
+   * 自定义控件可重写此函数，内容变化后应调用 mark_layout_dirty 使测量缓存失效。
+   * @return 不包含自身外边距、未应用自身尺寸约束的内容尺寸
+   */
+  [[nodiscard]] virtual SkSize measure_content() const;
 
   /**
    * 鼠标移动事件分发
@@ -503,13 +562,14 @@ protected:
   void clear_hover_state(float x = 0.f, float y = 0.f);
 
 private:
-  friend class Layout<Widget>; // 仅布局基类可提交布局结果
-
-  /**
-   * 应用布局结果，绕过手动几何修改限制，并在几何变化时标记布局失效。
-   * @param rect 相对于父控件内容区域的几何信息
-   */
-  void apply_layout_geometry(const SkRect &rect) noexcept;
+  friend class Layout<Widget>;                 // 允许布局基类访问控件内部状态
+  WindowBase *window_ = nullptr;               // 窗口指针
+  Widget *hovered_child_ = nullptr;            // hover 路径上的唯一直接子控件
+  Widget *mouse_capture_ = nullptr;            // 左键按下时捕获的直接子控件
+  Widget *right_mouse_capture_ = nullptr;      // 右键按下时捕获的直接子控件
+  std::optional<float> preferred_width_;       // 显式期望宽度，空值时自动测量
+  std::optional<float> preferred_height_;      // 显式期望高度，空值时自动测量
+  mutable std::optional<SkSize> desired_size_; // 经约束的测量缓存，几何变化不影响此值
 
   /**
    * 按绘制顺序从上到下查找唯一命中的直接子控件。
@@ -518,11 +578,6 @@ private:
    * @return 命中的子控件，无命中时返回空指针
    */
   [[nodiscard]] Widget *hit_test_child(float x, float y) const;
-
-  WindowBase *window_ = nullptr;          // 窗口指针
-  Widget *hovered_child_ = nullptr;       // hover 路径上的唯一直接子控件
-  Widget *mouse_capture_ = nullptr;       // 左键按下时捕获的直接子控件
-  Widget *right_mouse_capture_ = nullptr; // 右键按下时捕获的直接子控件
 };
 
 void Widget::add_widget(Widget *widget) {
@@ -531,6 +586,7 @@ void Widget::add_widget(Widget *widget) {
   }
   widget->parent_ = this;
   children_.push_back(widget);
+  mark_layout_dirty(LayoutDirty::Children);
 }
 
 void Widget::render(SkCanvas *canvas) {
@@ -552,11 +608,8 @@ void Widget::render(SkCanvas *canvas) {
 }
 
 void Widget::mark_layout_dirty(const LayoutDirty reason) {
-  if (layout_dirty_ != LayoutDirty::None) {
-    // 已经标记过，不重复传播
-    return;
-  }
-
+  // 内容可能在已标记布局失效后再次被测量，因此每次变化都需要清除整条祖先链的缓存。
+  desired_size_.reset();
   layout_dirty_ |= reason;
 
   // 传播标记
@@ -609,6 +662,7 @@ Widget::~Widget() {
     auto &v = parent_->children_;
     if (const auto it = std::ranges::find(v, this); it != v.end()) {
       v.erase(it);
+      parent_->mark_layout_dirty(LayoutDirty::Children);
     }
   }
   if (layout_) {
@@ -673,7 +727,67 @@ void Widget::apply_layout_geometry(const SkRect &rect) noexcept {
   y_ = rect.y();
   width_ = rect.width();
   height_ = rect.height();
+
+  // 标记self更新
   mark_layout_dirty(LayoutDirty::Self);
+}
+
+SkSize Widget::desired_size() const {
+  if (!desired_size_) {
+    // 有期望尺寸直接返回
+    if (preferred_width_ && preferred_height_) {
+      desired_size_ = { *preferred_width_, *preferred_height_ };
+    } else {
+      const auto content = measure_content();
+      const auto width = preferred_width_.value_or(content.width());
+      const auto height = preferred_height_.value_or(content.height());
+      desired_size_ = { width, height };
+    }
+  }
+  return *desired_size_;
+}
+
+/**
+ * 如果自身存在布局则通过布局计算期望值 比如 vbox等
+ * 如果自身不存在则找到所有child里期望最高的
+ */
+SkSize Widget::measure_content() const {
+  if (layout_) {
+    return layout_->measure(*this);
+  }
+
+  float width = 0.f, height = 0.f;
+  for (const auto *const child : children_) {
+    if (!child->visible()) continue;
+    const auto desired = child->desired_size();
+    const auto margin = child->margin();
+    width = std::max(width, desired.width() + margin.left + margin.right);
+    height = std::max(height, desired.height() + margin.top + margin.bottom);
+  }
+  return { width, height };
+}
+
+void Widget::set_preferred_size(const float width, const float height) noexcept {
+  set_preferred_width(width);
+  set_preferred_height(height);
+}
+
+void Widget::set_preferred_width(std::optional<float> width) noexcept {
+  if (width) {
+    width = std::isfinite(*width) ? std::max(0.f, *width) : 0.f;
+  }
+  if (preferred_width_ == width) return;
+  preferred_width_ = width;
+  mark_layout_dirty();
+}
+
+void Widget::set_preferred_height(std::optional<float> height) noexcept {
+  if (height) {
+    height = std::isfinite(*height) ? std::max(0.f, *height) : 0.f;
+  }
+  if (preferred_height_ == height) return;
+  preferred_height_ = height;
+  mark_layout_dirty();
 }
 
 void Widget::set_margin(const float margin) noexcept {
@@ -703,51 +817,51 @@ void Widget::set_vertical_alignment(const VerticalAlignment alignment) noexcept 
   mark_layout_dirty();
 }
 
-template <typename LayoutType>
-  requires std::derived_from<LayoutType, Layout<Widget>>
-void Widget::set_layout(LayoutType *layout) noexcept {
-  if (layout == nullptr) {
+void Widget::set_layout(Layout<Widget> *layout) noexcept {
+  if (layout == nullptr || layout_ == layout) {
     return;
   }
-
+  delete layout_;
   layout_ = layout;
+  layout_->owner_ = this;
   mark_layout_dirty();
 }
 
 void Widget::remove_layout() {
+  delete layout_;
   layout_ = nullptr;
   mark_layout_dirty();
 }
 
 void Widget::set_max_size(const float w, const float h) noexcept {
-  size_constraints_.max_w = std::max(w, size_constraints_.min_w);
-  size_constraints_.max_h = std::max(h, size_constraints_.min_h);
+  size_constraints_.max_w = std::max(size_constraints_.min_w, w);
+  size_constraints_.max_h = std::max(size_constraints_.min_h, h);
   mark_layout_dirty();
 }
 
 void Widget::set_min_size(const float w, const float h) noexcept {
-  size_constraints_.min_w = std::min(w, size_constraints_.max_w);
-  size_constraints_.min_h = std::min(h, size_constraints_.max_h);
+  size_constraints_.min_w = std::clamp(std::isfinite(w) ? w : 0.f, 0.f, size_constraints_.max_w);
+  size_constraints_.min_h = std::clamp(std::isfinite(h) ? h : 0.f, 0.f, size_constraints_.max_h);
   mark_layout_dirty();
 }
 
 void Widget::set_max_width(const float w) noexcept {
-  size_constraints_.max_w = std::max(w, size_constraints_.min_w);
+  size_constraints_.max_w = std::max(size_constraints_.min_w, w);
   mark_layout_dirty();
 }
 
 void Widget::set_min_width(const float w) noexcept {
-  size_constraints_.min_w = std::min(w, size_constraints_.max_w);
+  size_constraints_.min_w = std::clamp(std::isfinite(w) ? w : 0.f, 0.f, size_constraints_.max_w);
   mark_layout_dirty();
 }
 
 void Widget::set_max_height(const float h) noexcept {
-  size_constraints_.max_h = std::max(h, size_constraints_.min_h);
+  size_constraints_.max_h = std::max(size_constraints_.min_h, h);
   mark_layout_dirty();
 }
 
 void Widget::set_min_height(const float h) noexcept {
-  size_constraints_.min_h = std::min(h, size_constraints_.max_h);
+  size_constraints_.min_h = std::clamp(std::isfinite(h) ? h : 0.f, 0.f, size_constraints_.max_h);
   mark_layout_dirty();
 }
 
@@ -825,7 +939,7 @@ void Widget::mouse_move(const float x, const float y) {
 
   const auto position = mouse_content_position(x, y);
   // hover 和捕获独立：拖出边界后仍能移动，但不会占用其他控件的 hover。
-  const std::array targets{ hovered_child_, mouse_capture_, right_mouse_capture_ };
+  const std::array targets { hovered_child_, mouse_capture_, right_mouse_capture_ };
   for (std::size_t index = 0; index < targets.size(); ++index) {
     auto *const child = targets[index];
     if (child == nullptr || !child->visible_) continue;
