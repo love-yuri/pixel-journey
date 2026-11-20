@@ -4,6 +4,8 @@ import yuri.skia.api;
 import yuri.log;
 import yuri.core;
 import yuri.ui.layout;
+import yuri.ui.render;
+import yuri.skia.resource;
 import yuri.ui.animation;
 
 using namespace ui::widgets;
@@ -1205,6 +1207,98 @@ void test_vbox_constrained_desired_height() {
   require_near(button->height(), 50.0f, "显式期望高度仍遵循最大高度约束");
 }
 
+/** 验证界面字体与直接使用全 hinting、设备像素对齐的参考绘制一致。 */
+void test_text_pixel_alignment() {
+  constexpr std::string_view kText = "音乐库 Music 123";
+  const auto info = SkImageInfo::MakeN32Premul(180, 40);
+  const SkSurfaceProps props(0, kRGB_H_SkPixelGeometry);
+  const auto actual = SkSurfaces::Raster(info, &props);
+  const auto expected = SkSurfaces::Raster(info, &props);
+  actual->getCanvas()->clear(skia_colors::white);
+  expected->getCanvas()->clear(skia_colors::white);
+
+  const auto rect = SkRect::MakeXYWH(10.4f, 9.4f, 160.0f, 30.0f);
+  auto font = font::bold_font;
+  if (!font.getTypeface()) {
+    font.setTypeface(skia::font::defaultFontMgr->legacyMakeTypeface(nullptr, {}));
+  }
+  font.setSize(13.0f);
+  ui::render::RenderText text(kText);
+  text.set_font(font);
+  text.update(rect);
+  actual->getCanvas()->translate(0.4f, 0.4f);
+  text.draw(actual->getCanvas());
+
+  font.setEdging(SkFont::Edging::kSubpixelAntiAlias);
+  font.setHinting(SkFontHinting::kFull);
+  font.setSubpixel(false);
+  font.setLinearMetrics(false);
+  auto bounds = SkRect::MakeEmpty();
+  font.measureText(kText.data(), kText.size(), SkTextEncoding::kUTF8, &bounds);
+  const auto blob =
+    SkTextBlob::MakeFromText(kText.data(), kText.size(), font, SkTextEncoding::kUTF8);
+  SkPaint paint;
+  paint.setAntiAlias(true);
+  const auto x = std::round(rect.x() - bounds.x() + 0.4f);
+  const auto y = std::round(rect.y() - bounds.y() + 0.4f);
+  expected->getCanvas()->drawTextBlob(blob, x, y, paint);
+
+  std::vector<std::uint32_t> actual_pixels(info.width() * info.height());
+  auto expected_pixels = actual_pixels;
+  const auto row_bytes = info.width() * sizeof(std::uint32_t);
+  require(actual->readPixels(info, actual_pixels.data(), row_bytes, 0, 0), "读取文字的栅格像素");
+  require(expected->readPixels(info, expected_pixels.data(), row_bytes, 0, 0), "读取参考文字像素");
+  require(
+    std::ranges::any_of(actual_pixels, [](const auto pixel) { return pixel != 0xffffffff; }),
+    "文字实际绘制到表面"
+  );
+  require(actual_pixels == expected_pixels, "小字号使用全 hinting 并对齐到最终设备像素");
+}
+
+/** 验证 SVG 在静止时贴合设备像素，并按目标缩放比例绘制路径。 */
+void test_svg_device_rendering() {
+  using namespace ui::render;
+  const auto path = std::filesystem::temp_directory_path()
+                    / std::format("pixel-journey-{}.svg", utils::uuid::generate());
+  std::ofstream(path) << R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
+    <path d="M2.4 9.2 L14.4 2" stroke="black" stroke-width="1.5"/>
+  </svg>)";
+  auto svg = RenderSvg(path.string());
+  const auto document = load_svg(path.string());
+  std::filesystem::remove(path);
+  require(document && svg.width() == 16.0f, "加载测试图标及其原始尺寸");
+  svg.move(2.4f, 3.4f);
+
+  const auto info = SkImageInfo::MakeN32Premul(50, 50);
+  for (const auto scale : { 1.0f, 2.5f }) {
+    const auto actual = SkSurfaces::Raster(info);
+    const auto expected = SkSurfaces::Raster(info);
+    auto *const canvas = actual->getCanvas();
+    canvas->clear(skia_colors::white);
+    canvas->translate(0.4f, 0.4f);
+    canvas->scale(scale, scale);
+    svg.draw(canvas);
+
+    auto *const reference = expected->getCanvas();
+    reference->clear(skia_colors::white);
+    if (scale == 1.0f) {
+      reference->translate(3.0f, 4.0f);
+    } else {
+      reference->translate(0.4f, 0.4f);
+      reference->scale(scale, scale);
+      reference->translate(2.4f, 3.4f);
+    }
+    document->render(reference);
+
+    std::vector<std::uint32_t> pixels(info.width() * info.height());
+    auto expected_pixels = pixels;
+    const auto stride = info.width() * sizeof(std::uint32_t);
+    require(actual->readPixels(info, pixels.data(), stride, 0, 0), "读取实际 SVG 像素");
+    require(expected->readPixels(info, expected_pixels.data(), stride, 0, 0), "读取参考 SVG 像素");
+    require(pixels == expected_pixels, "静止和缩放时的 SVG 与参考矢量绘制一致");
+  }
+}
+
 struct TestCase {
 public:
   std::string_view id;   // 命令行选择用例时使用的稳定标识
@@ -1245,6 +1339,8 @@ constexpr std::array kTestCases{
   TestCase { "vbox_constrained_desired_height",
              "顶部对齐布局的尺寸约束",
              test_vbox_constrained_desired_height },
+  TestCase { "text_pixel_alignment", "界面字体 hinting 和设备像素对齐", test_text_pixel_alignment },
+  TestCase { "svg_device_rendering", "SVG 设备像素对齐和矢量缩放", test_svg_device_rendering },
 }; // 不依赖窗口或 GPU 的鼠标与滚轮回归用例
 
 } // namespace

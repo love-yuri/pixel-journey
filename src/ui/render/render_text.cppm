@@ -12,6 +12,12 @@ using namespace skia;
 namespace {
 
 /**
+ * 配置适用于界面小字号的字形抗锯齿与网格拟合。
+ * @param font 待配置字体
+ */
+void configure_ui_font(SkFont &font) noexcept;
+
+/**
  * 测量 UTF-8 文本的可见边界宽度。
  * @param font 用于测量的字体
  * @param text 待测量文本
@@ -46,6 +52,13 @@ std::string ellipsize_text(const SkFont &font, std::string_view text, float max_
 } // namespace
 
 namespace {
+
+void configure_ui_font(SkFont &font) noexcept {
+  font.setEdging(SkFont::Edging::kSubpixelAntiAlias);
+  font.setHinting(SkFontHinting::kFull);
+  font.setSubpixel(false);
+  font.setLinearMetrics(false);
+}
 
 float measure_text_width(const SkFont &font, const std::string_view text) {
   SkRect bounds{};
@@ -171,7 +184,7 @@ public:
   void set_font_size(float size);
 
   /**
-   * 替换字体，并使用传入的字体配置更新绘制缓存。
+   * 替换字体，按界面文字的栅格化配置更新绘制缓存。
    * @param font 新字体
    */
   void set_font(const SkFont &font);
@@ -216,10 +229,7 @@ public:
 
 RenderText::RenderText(const std::string_view text, const SkRect rect)
     : RenderNode(rect), text_(text) {
-  font_.setEdging(SkFont::Edging::kAntiAlias);
-  font_.setHinting(SkFontHinting::kNone);
-  font_.setSubpixel(true);
-  font_.setLinearMetrics(true);
+  configure_ui_font(font_);
 }
 
 SkRect RenderText::text_bound() const {
@@ -252,6 +262,7 @@ SkSize RenderText::measure_text(const float font_size) const {
 
 void RenderText::set_font(const SkFont &font) {
   font_ = font;
+  configure_ui_font(font_);
   update(self_box);
 }
 
@@ -291,9 +302,19 @@ std::string_view RenderText::text() const noexcept {
 }
 
 void RenderText::draw(SkCanvas *canvas) {
-  if (visible) {
-    canvas->drawTextBlob(blob_, x_, y_, paint_);
+  if (!visible || !blob_) return;
+
+  const auto matrix = canvas->getLocalToDeviceAs3x3();
+  auto x = x_;
+  auto y = y_;
+  if (matrix.isTranslate()) {
+    // 合入父控件的小数偏移后吸附到设备像素，缩放动画则保留连续坐标。
+    const auto dx = matrix.getTranslateX();
+    const auto dy = matrix.getTranslateY();
+    x = std::round(x + dx) - dx;
+    y = std::round(y + dy) - dy;
   }
+  canvas->drawTextBlob(blob_, x, y, paint_);
 }
 
 void RenderText::update(const SkRect rect) {

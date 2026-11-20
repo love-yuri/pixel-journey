@@ -1,4 +1,6 @@
 module;
+#include <include/core/SkPicture.h>
+#include <include/core/SkPictureRecorder.h>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -80,27 +82,17 @@ export namespace ui::render {
  */
 [[nodiscard]] sk_sp<SkSVGDOM> load_svg(std::string_view path);
 
-/** 将 SVG 光栅化为图片缓存，并在指定区域内按原始尺寸对齐绘制的节点。 */
+/** 缓存 SVG 绘制指令，并在指定区域内按原始尺寸对齐绘制的节点。 */
 class RenderSvg final : public RenderNode {
-  std::string file_path;                      // SVG 资源路径
-  sk_sp<SkSVGDOM> svg_dom = nullptr;          // 光栅化前使用的 SVG 文档
-  sk_sp<SkImage> cache_ = nullptr;            // CPU 光栅化生成的图片缓存
-  SkSize size_ = SkSize::MakeEmpty();         // SVG 原始尺寸
-  SkPoint offset_ = { .fX = 0.f, .fY = 0.f }; // 图片绘制原点
-  Alignment alignment_{};                     // 内容对齐方式
-
-  /** 按 SVG 原始尺寸生成 CPU 图片缓存。 */
-  void rasterize();
-
 public:
   /**
-   * 加载 SVG 并生成绘制缓存。
+   * 加载 SVG 并记录绘制指令。
    * @param path SVG 资源路径
    */
   explicit RenderSvg(std::string_view path);
 
   /**
-   * 绘制已有图片缓存，不重新加载或光栅化 SVG。
+   * 在目标画布上重放绘制指令，按其设备变换栅格化。
    * @param canvas 目标画布
    */
   void draw(SkCanvas *canvas) override;
@@ -139,13 +131,25 @@ public:
    * @param y 绘制原点的 y 坐标
    */
   void move(float x, float y);
+
+private:
+  sk_sp<SkPicture> picture_;                 // 与设备像素尺寸无关的绘制指令
+  SkSize size_ = SkSize::MakeEmpty();        // SVG 原始尺寸
+  SkPoint offset_ = SkPoint::Make(0.f, 0.f); // SVG 绘制原点
+  Alignment alignment_ {};                   // 内容对齐方式
 };
 
-RenderSvg::RenderSvg(const std::string_view path) : file_path(path), svg_dom(load_svg(path)) {
-  if (svg_dom) {
+RenderSvg::RenderSvg(const std::string_view path) {
+  if (const auto svg_dom = load_svg(path)) {
     size_ = svg_dom->containerSize();
-    rasterize();
-    svg_dom.reset();
+    if (!size_.isEmpty()) {
+      SkPictureRecorder recorder;
+      const auto bounds = SkRect::MakeSize(size_);
+      auto *const recording = recorder.beginRecording(bounds);
+      recording->clipRect(bounds);
+      svg_dom->render(recording);
+      picture_ = recorder.finishRecordingAsPicture();
+    }
   }
   update(self_box);
 }
@@ -191,30 +195,20 @@ void RenderSvg::update(const SkRect rect) {
   offset_ = alignment_.calc_aligned_position(self_box, SkRect::MakeSize(size_));
 }
 
-void RenderSvg::rasterize() {
-  const int width = static_cast<int>(std::ceil(size_.width()));
-  const int height = static_cast<int>(std::ceil(size_.height()));
-  if (width <= 0 || height <= 0) {
-    return;
-  }
-
-  // 使用 CPU 光栅化，避免后台线程与主线程争用 GPU context。
-  const auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(width, height));
-  if (!surface) {
-    return;
-  }
-
-  SkCanvas *canvas = surface->getCanvas();
-  canvas->clear(skia_colors::transparent);
-  svg_dom->render(canvas);
-  cache_ = surface->makeImageSnapshot();
-}
-
 void RenderSvg::draw(SkCanvas *canvas) {
-  if (!visible || !cache_) {
-    return;
+  if (!visible || !picture_) return;
+
+  const auto matrix = canvas->getLocalToDeviceAs3x3();
+  auto origin = offset_;
+  if (matrix.isTranslate()) {
+    // 静止图标按设备像素落位，缩放动画使用画布的实际比例。
+    const auto dx = matrix.getTranslateX();
+    const auto dy = matrix.getTranslateY();
+    origin.set(std::round(origin.x() + dx) - dx, std::round(origin.y() + dy) - dy);
   }
-  canvas->drawImage(cache_, offset_.x(), offset_.y(), SkSamplingOptions{}, nullptr);
+
+  const auto translation = SkMatrix::Translate(origin.x(), origin.y());
+  canvas->drawPicture(picture_, &translation, nullptr);
 }
 
 } // namespace ui::render
