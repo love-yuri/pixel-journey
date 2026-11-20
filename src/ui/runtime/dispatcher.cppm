@@ -10,7 +10,7 @@ import yuri.glfw.api;
 /**
  * UI 线程任务队列。
  *
- * 后台线程只负责投递任务，窗口渲染循环负责在 UI 线程执行任务。
+ * 后台线程只负责投递任务，窗口事件循环负责在 UI 线程执行任务。
  */
 class Dispatcher {
 public:

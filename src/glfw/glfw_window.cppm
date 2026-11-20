@@ -236,6 +236,11 @@ render_frame *Window::acquireNextFrame() {
 
 void Window::run() {
   while (!shouldClose()) {
+    profiling::frame_clock.update();
+
+    // 最小化时也要处理后台线程投递的任务。
+    ui::dispatcher.processPending();
+
     if (!visible_) {
       // 不可见时阻塞等待事件
       glfwWaitEvents();
@@ -244,12 +249,6 @@ void Window::run() {
 
     // 获取下一帧图像
     const auto frame = acquireNextFrame();
-
-    // 更新clock
-    profiling::frame_clock.update();
-
-    // 处理 UI 线程待执行任务
-    ui::dispatcher.processPending();
 
     // 更新动画
     const bool update_animation_success = animation_manager->update();
