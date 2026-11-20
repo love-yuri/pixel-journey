@@ -46,10 +46,13 @@ void ScrollLayout::apply(ui::widgets::Widget &parent) const {
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     const auto &constraints = child->size_constraints();
-    const auto width = constraints.clamp_width(desired.width());
     const auto height = constraints.clamp_height(desired.height());
     const auto available_width = std::max(0.f, parent.width() - margin.left - margin.right);
-    const auto x = margin.left + calc_aligned_offset(child->horizontal_alignment(), available_width, width);
+    const auto alignment = child->horizontal_alignment();
+    const auto width = constraints.clamp_width(
+      alignment == HorizontalAlignment::Stretch ? available_width : desired.width()
+    );
+    const auto x = margin.left + calc_aligned_offset(alignment, available_width, width);
     child->apply_layout_geometry(SkRect::MakeXYWH(x, y + margin.top, width, height));
     y += std::max(0.f, height + margin.top + margin.bottom);
   }
@@ -80,7 +83,7 @@ export namespace ui::widgets {
 /**
  * 滚动区域控件
  * 将子控件垂直堆叠，超出可见区域时支持鼠标滚轮滚动并显示滚动条
- * 子控件宽高由期望尺寸和尺寸约束决定
+ * 子控件按期望高度排列，水平拉伸的子控件使用视口宽度。
  */
 class ScrollArea : public Widget {
 

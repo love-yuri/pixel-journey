@@ -3,6 +3,7 @@ import yuri.ui.widgets;
 import yuri.skia.api;
 import yuri.log;
 import yuri.core;
+import yuri.ui.layout;
 import yuri.ui.animation;
 
 using namespace ui::widgets;
@@ -1170,6 +1171,40 @@ void test_button_click_lifecycle() {
   require(clicks == 2, "重新启用后恢复正常点击");
 }
 
+/** 验证滚动列表中的条目随视口拉伸，并保留外边距。 */
+void test_scroll_area_stretch_width() {
+  ScrollArea area;
+  auto *const row = new Widget(&area);
+  row->set_preferred_height(68.0f);
+  row->set_margin(ui::layout::Insets(8.0f, 0.0f, 12.0f, 0.0f));
+  area.resize(200.0f, 80.0f);
+  area.update_layout();
+  require_near(row->x(), 8.0f, "列表条目保留左侧外边距");
+  require_near(row->width(), 180.0f, "列表条目按视口扣除外边距后的宽度拉伸");
+  area.resize(140.0f, 80.0f);
+  area.update_layout();
+  require_near(row->width(), 120.0f, "视口缩小时同步调整条目宽度");
+  require_near(row->height(), 68.0f, "列表条目保留期望高度");
+}
+
+/** 验证顶部对齐的布局按尺寸约束排列，即使无需分配多余空间。 */
+void test_vbox_constrained_desired_height() {
+  using namespace ui::layout;
+  Widget container;
+  container.resize(200.0f, 200.0f);
+  container.set_layout(new VBoxLayout(VerticalAlignment::Top));
+  auto *const profile = new Widget(&container);
+  profile->set_min_height(54.0f);
+  auto *const button = new Widget(&container);
+  button->set_preferred_size(100.0f, 70.0f);
+  button->set_max_height(50.0f);
+
+  container.update_layout();
+  require_near(profile->height(), 54.0f, "没有固有内容的资料卡仍占用最小高度");
+  require_near(button->y(), 54.0f, "第二个控件排在资料卡之后");
+  require_near(button->height(), 50.0f, "显式期望高度仍遵循最大高度约束");
+}
+
 struct TestCase {
 public:
   std::string_view id;   // 命令行选择用例时使用的稳定标识
@@ -1206,6 +1241,10 @@ constexpr std::array kTestCases{
   TestCase{ "scroll_area_wheel_limits", "真实滚动方向、边界与连续输入", test_scroll_area_wheel_limits },
   TestCase{ "scroll_area_without_overflow", "无溢出内容的滚轮处理", test_scroll_area_without_overflow },
   TestCase{ "button_click_lifecycle", "真实按钮点击、移回和禁用行为", test_button_click_lifecycle },
+  TestCase { "scroll_area_stretch_width", "滚动内容随视口拉伸", test_scroll_area_stretch_width },
+  TestCase { "vbox_constrained_desired_height",
+             "顶部对齐布局的尺寸约束",
+             test_vbox_constrained_desired_height },
 }; // 不依赖窗口或 GPU 的鼠标与滚轮回归用例
 
 } // namespace
