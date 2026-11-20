@@ -31,6 +31,12 @@ public:
   bool update();
 
   /**
+   * 移除指定地址上的动画，停止向该属性或对象写入。
+   * @param target 动画使用的属性地址或 setter 对象地址
+   */
+  void cancel(void *target) noexcept;
+
+  /**
    * 开启动画
    * @tparam T 参数类型
    * @param from 起始参数
@@ -141,7 +147,15 @@ bool AnimationManager::update() {
   return !this->animations_.empty();
 }
 
+void AnimationManager::cancel(void *target) noexcept {
+  std::erase_if(animations_, [target](const auto &animation) {
+    return animation->target().first == target;
+  });
+}
+
 } // namespace ui::animation
 
+// 不要使用static 和 匿名空间，模块保证唯一 移植头文件需特殊处理 odr直接报错就行
+// ReSharper disable once CppUseInternalLinkage
 auto animation_manager_instance = std::make_shared<AnimationManager>(); // 动画管理器实例
 export AnimationManager *animation_manager = animation_manager_instance.get(); // 全局动画管理器
