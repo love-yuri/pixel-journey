@@ -734,15 +734,12 @@ void Widget::apply_layout_geometry(const SkRect &rect) noexcept {
 
 SkSize Widget::desired_size() const {
   if (!desired_size_) {
-    // 有期望尺寸直接返回
-    if (preferred_width_ && preferred_height_) {
-      desired_size_ = { *preferred_width_, *preferred_height_ };
-    } else {
-      const auto content = measure_content();
-      const auto width = preferred_width_.value_or(content.width());
-      const auto height = preferred_height_.value_or(content.height());
-      desired_size_ = { width, height };
-    }
+    const auto content =
+      preferred_width_ && preferred_height_ ? SkSize::MakeEmpty() : measure_content();
+    desired_size_ = SkSize::Make(
+      size_constraints_.clamp_width(preferred_width_.value_or(content.width())),
+      size_constraints_.clamp_height(preferred_height_.value_or(content.height()))
+    );
   }
   return *desired_size_;
 }
