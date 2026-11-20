@@ -17,7 +17,7 @@ export namespace glfw {
 class Window : public Widget, public WindowBase {
 
 protected:
-  std::string title_{};                                      // 窗口标题
+  std::string title_;                                        // 窗口标题
   GLFWwindow *window_ = nullptr;                             // 窗口指针
   WindowContext context_;                                    // context
   float cursor_x = 0.0f;                                     // 鼠标位置—x
@@ -267,10 +267,10 @@ void Window::run() {
     frame->submit();
     frame->present();
 
-    glfwPollEvents();
-
-    // 等待新事件-避免一直刷新
-    if (!update_animation_success) {
+    // 空闲时交由等待函数分发事件，让输入启动的动画在下一帧继续。
+    if (update_animation_success) {
+      glfwPollEvents();
+    } else {
       glfwWaitEvents();
     }
   }
