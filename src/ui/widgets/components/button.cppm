@@ -118,7 +118,7 @@ public:
   }
 
   /**
-   * 设置按钮是否允许交互，并立即应用对应状态的样式。
+   * 设置按钮是否允许交互，并更新对应状态的样式。
    * @param enabled 是否允许交互
    */
   void set_enabled(bool enabled);
@@ -139,7 +139,22 @@ public:
    */
   void set_text(std::string_view text);
 
+  /**
+   * 设置文字在内容区域内的对齐方式。
+   * @param alignment 文字的水平和垂直对齐方式
+   */
+  void set_text_alignment(Alignment alignment);
+
 protected:
+  RenderText render_text_;        // 文字节点
+  RenderBorder render_border_ {}; // border节点
+  RenderBackground render_bg_ {}; // background节点
+  ButtonStyles style_;            // 四种状态的独立样式快照
+  bool enabled_ = true;           // 是否允许交互
+
+  /** 应用当前状态的完整样式，并统一更新本地内容区域。 */
+  void update_visual_state();
+
   /** 测量所有交互状态的最大内容尺寸，避免悬停和按下时引起布局跳动。 */
   [[nodiscard]] SkSize measure_content() const override;
 
@@ -170,16 +185,6 @@ protected:
    * @param y 鼠标本地纵坐标
    */
   void on_mouse_left_released(float x, float y) override;
-
-private:
-  /** 应用当前状态的完整样式，并统一更新本地内容区域。 */
-  void update_visual_state();
-
-  RenderText render_text_;        // 文字节点
-  RenderBorder render_border_ {}; // border节点
-  RenderBackground render_bg_ {}; // background节点
-  ButtonStyles style_;            // 四种状态的独立样式快照
-  bool enabled_ = true;           // 是否允许交互
 };
 
 ButtonStyle &ButtonStyles::for_state(const ButtonState state) noexcept {
@@ -226,6 +231,10 @@ void Button::set_text(const std::string_view text) {
   mark_layout_dirty();
 }
 
+void Button::set_text_alignment(const Alignment alignment) {
+  render_text_.set_alignment(alignment);
+}
+
 SkSize Button::measure_content() const {
   auto size = SkSize::MakeEmpty();
   static constexpr auto state_list = {
@@ -270,7 +279,6 @@ void Button::layout_children() {
   );
   render_bg_.update(local_bounds());
   render_border_.update(local_bounds());
-  Widget::layout_children();
 }
 
 void Button::set_enabled(const bool enabled) {
@@ -315,16 +323,13 @@ void Button::update_visual_state() {
 
 void Button::on_mouse_enter(const float x, const float y) {
   update_visual_state();
-  yuri::info("鼠标进入");
 }
 
 void Button::on_mouse_leave(const float x, const float y) {
   update_visual_state();
-  yuri::info("鼠标离开");
 }
 
 void Button::on_mouse_left_pressed(const float x, const float y) {
-  yuri::info("鼠标按下");
   if (!enabled_) {
     return;
   }
@@ -333,7 +338,6 @@ void Button::on_mouse_left_pressed(const float x, const float y) {
 }
 
 void Button::on_mouse_left_released(const float x, const float y) {
-  yuri::info("鼠标松开");
   update_visual_state();
 
   if (enabled_ && hovered_) {

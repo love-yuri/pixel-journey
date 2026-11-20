@@ -5,6 +5,7 @@
 export module yuri.ui.widgets;
 
 export import :button;
+export import :icon_button;
 export import :base;
 export import :window_base;
 export import :box;
@@ -13,3 +14,5 @@ export import :text;
 export import :splitter;
 export import :scroll_area;
 export import :context_menu;
+export import :page_view;
+export import :navigation_view;

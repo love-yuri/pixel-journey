@@ -45,20 +45,34 @@ public:
 
   // 设置分割位置
   void set_split_position(const float pos) {
-    split_position_ = std::clamp(pos, effective_min_left(), effective_max_left());
+    split_position_ = std::clamp(pos, min_left_width_, configured_max_left());
     mark_layout_dirty();
   }
 
-  // 设置左侧面板最小宽度
-  void set_min_left_width(const float w) {
-    min_left_width_ = w;
-    split_position_ = std::max(split_position_, w);
+  /**
+   * 设置是否绘制分隔线，拖拽区域保持可用。
+   * @param visible 是否绘制分隔线
+   */
+  void set_handle_visible(const bool visible) noexcept {
+    handle_visible_ = visible;
   }
 
-  // 设置左侧面板最大宽度
+  /**
+   * 设置左侧面板最小宽度。
+   * @param w 非负且有限的宽度，有上限时不大于最大宽度
+   */
+  void set_min_left_width(const float w) {
+    min_left_width_ = w;
+    set_split_position(split_position_);
+  }
+
+  /**
+   * 设置左侧面板最大宽度。
+   * @param w 非负且有限的宽度，0 表示无限制，其余值不小于最小宽度
+   */
   void set_max_left_width(const float w) {
     max_left_width_ = w;
-    split_position_ = std::min(split_position_, w);
+    set_split_position(split_position_);
   }
 
   // split的位置
@@ -83,54 +97,102 @@ public:
   }
 
 protected:
-  void on_mouse_move(const float x, const float y) override {
+  /**
+   * 拖动时更新分隔位置，其余移动事件照常分发并刷新光标。
+   * @param x 鼠标本地横坐标
+   * @param y 鼠标本地纵坐标
+   */
+  void mouse_move(const float x, const float y) override {
     if (dragging_) {
-      split_position_ = std::clamp(x, effective_min_left(), effective_max_left());
-      mark_layout_dirty();
-    } else {
-      const bool near = std::abs(x - split_position_) <= handle_width_ / 2.f + kHitZone;
-      handle_width_ = near ? kActiveHandleWidth : kDefaultHandleWidth;
-      if (near) {
-        window()->setCursor(CursorType::HResize);
-        has_near_set_ = true;
-      } else if (has_near_set_) {
-        window()->setCursor(CursorType::Arrow);
-        has_near_set_ = false;
-      }
+      const auto max_left = std::min(configured_max_left(), width());
+      set_split_position(std::min(x, max_left));
+      Widget::mouse_move(x, y);
+      window()->setCursor(CursorType::HResize);
+      return;
     }
-  }
 
-  void on_mouse_left_pressed(const float x, const float y) override {
-    if (std::abs(x - split_position_) <= handle_width_ / 2.f + kHitZone) {
-      dragging_ = true;
-      handle_width_ = kActiveHandleWidth;
+    const bool near = hovered_ && near_handle(x);
+    handle_width_ = near ? kActiveHandleWidth : kDefaultHandleWidth;
+    if (has_near_set_ && !near) {
+      window()->setCursor(CursorType::Arrow);
+    }
+    has_near_set_ = near;
+    Widget::mouse_move(x, y);
+    if (near) {
       window()->setCursor(CursorType::HResize);
     }
   }
 
-  void on_mouse_left_released(float x, float y) override {
-    if (dragging_) {
-      window()->setCursor(CursorType::Arrow);
-      dragging_ = false;
+  /**
+   * 分隔条捕获左键，避免同时按下其下方的面板控件。
+   * @param x 鼠标本地横坐标
+   * @param y 鼠标本地纵坐标
+   */
+  void mouse_left_pressed(const float x, const float y) override {
+    if (!hovered_ || pressed_ || !near_handle(x)) {
+      Widget::mouse_left_pressed(x, y);
+      return;
     }
-    handle_width_ = kDefaultHandleWidth;
+    // 分隔条单独捕获按下，普通面板点击仍由基类向子控件分发。
+    pressed_ = true;
+    dragging_ = true;
+    handle_width_ = kActiveHandleWidth;
+    window()->setCursor(CursorType::HResize);
+  }
+
+  /**
+   * 鼠标移出时恢复光标，已有的拖拽捕获继续生效。
+   * @param x 鼠标本地横坐标
+   * @param y 鼠标本地纵坐标
+   */
+  void on_mouse_leave(float x, float y) override {
+    if (has_near_set_ && !dragging_) {
+      window()->setCursor(CursorType::Arrow);
+    }
+
+    if (!dragging_) {
+      handle_width_ = kDefaultHandleWidth;
+    }
+    has_near_set_ = false;
+  }
+
+  /**
+   * 结束拖动，按松开的位置更新分隔条和鼠标光标。
+   * @param x 鼠标本地横坐标
+   * @param y 鼠标本地纵坐标
+   */
+  void on_mouse_left_released(const float x, float y) override {
+    if (!dragging_) return;
+    dragging_ = false;
+    has_near_set_ = hovered_ && near_handle(x);
+    handle_width_ = has_near_set_ ? kActiveHandleWidth : kDefaultHandleWidth;
+    window()->setCursor(has_near_set_ ? CursorType::HResize : CursorType::Arrow);
   }
 
 public:
   void paint(SkCanvas *canvas) override {
-    if (children_.size() < 2) return;
-    canvas->drawRect(SkRect::MakeXYWH(split_position_ - handle_width_ / 2.f, 0, handle_width_, height()),
-                     paint_);
+    if (!handle_visible_ || children_.size() < 2) return;
+    canvas->drawRect(
+      SkRect::MakeXYWH(
+        std::min(split_position_, width()) - handle_width_ / 2.f, 0, handle_width_, height()
+      ),
+      paint_
+    );
   }
 
 private:
-  // 计算有效的左侧最小宽度
-  [[nodiscard]] float effective_min_left() const {
-    return min_left_width_ > 0.f ? min_left_width_ : 0.f;
+  /**
+   * 判断鼠标是否靠近容器内的实际分隔位置。
+   * @param x 鼠标本地横坐标
+   */
+  [[nodiscard]] bool near_handle(const float x) const noexcept {
+    return children_.size() == 2
+           && std::abs(x - std::min(split_position_, width())) <= handle_width_ / 2.f + kHitZone;
   }
-  // 计算有效的左侧最大宽度
-  [[nodiscard]] float effective_max_left() const {
-    return max_left_width_ > 0.f ? std::min(max_left_width_, width()) : width();
+
+  /** 获取配置的左侧上限，未限制时返回正无穷。 */
+  [[nodiscard]] float configured_max_left() const noexcept {
+    return max_left_width_ > 0.0f ? max_left_width_ : std::numeric_limits<float>::infinity();
   }
 
   float split_position_ = 220.f;                    // 分割位置
@@ -140,21 +202,22 @@ private:
   static constexpr float kActiveHandleWidth = 5.f;  // 激活后的分割条宽度
   static constexpr float kHitZone = 3.f;            // 分割条额外命中范围
   float handle_width_ = kDefaultHandleWidth;        // 当前分割条宽度
-  bool dragging_ = false;                           // 是否正在拖动
+  bool dragging_ = false;                           // 是否从分隔条开始拖动
   bool has_near_set_ = false;                       // 是否因靠近分割条而设置鼠标样式
+  bool handle_visible_ = true;                      // 是否绘制分隔条
   SkPaint paint_;                                   // 分割条画笔
 };
 
 void SplitterLayout::apply(Widget &parent) const {
   const auto &children = parent.children();
-  const auto count = std::min(children.size(), std::size_t{2});
+  const auto count = std::min(children.size(), std::size_t { 2 });
   if (count == 0) return;
 
   const auto parent_width = std::max(0.f, parent.width());
   const auto &splitter = static_cast<const Splitter &>(parent);
   // 单个面板占满容器，容器缩小时两个面板的区域宽度仍为非负值。
-  const auto split = count == 1 ? parent_width :
-                                  std::clamp(splitter.split_position(), 0.f, parent_width);
+  const auto split =
+    count == 1 ? parent_width : std::clamp(splitter.split_position(), 0.f, parent_width);
   for (std::size_t index = 0; index < count; ++index) {
     auto &child = *children[index];
     if (!child.visible()) continue;
@@ -186,7 +249,7 @@ SkSize SplitterLayout::measure(const Widget &parent) const {
   float width = 0.f;
   float height = 0.f;
   const auto &children = parent.children();
-  const auto count = std::min(children.size(), std::size_t{2});
+  const auto count = std::min(children.size(), std::size_t { 2 });
   for (std::size_t index = 0; index < count; ++index) {
     const auto &child = *children[index];
     if (!child.visible()) continue;
@@ -194,7 +257,8 @@ SkSize SplitterLayout::measure(const Widget &parent) const {
     const auto margin = child.margin();
     const auto &constraints = child.size_constraints();
     width += std::max(0.f, constraints.clamp_width(desired.width()) + margin.left + margin.right);
-    height = std::max(height, constraints.clamp_height(desired.height()) + margin.top + margin.bottom);
+    height =
+      std::max(height, constraints.clamp_height(desired.height()) + margin.top + margin.bottom);
   }
   return SkSize::Make(width, height);
 }

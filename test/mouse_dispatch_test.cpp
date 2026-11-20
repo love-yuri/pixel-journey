@@ -3,10 +3,11 @@ import yuri.ui.widgets;
 import yuri.skia.api;
 import yuri.log;
 import yuri.core;
+import yuri.ui.animation;
 import yuri.ui.layout;
 import yuri.ui.render;
 import yuri.skia.resource;
-import yuri.ui.animation;
+import yuri.glfw.api;
 
 using namespace ui::widgets;
 using namespace skia;
@@ -1169,8 +1170,97 @@ void test_button_click_lifecycle() {
   require(clicks == 1, "禁用按钮不会触发点击信号");
   button->set_enabled(true);
   root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
+  button->set_enabled(false);
+  button->set_enabled(true);
   root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
-  require(clicks == 2, "重新启用后恢复正常点击");
+  require(clicks == 2, "松开时已重新启用且仍悬停，按当前状态触发点击");
+  root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
+  root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
+  require(clicks == 3, "重新启用后下一次按下和松开仍可点击");
+}
+
+/** 验证导航按钮绑定、页面布局、可见性和分隔拖拽。 */
+void test_navigation_view() {
+  class FakeWindow final : public InputHost, public WindowBase {
+  public:
+    using InputHost::InputHost;
+
+    /** 测试不读取窗口光标位置。 */
+    [[nodiscard]] SkPoint cursorPosition() const override {
+      return SkPoint::Make(0, 0);
+    }
+
+    /**
+     * 由 WindowBase 保存当前光标类型，无需平台操作。
+     * @param type 请求的光标类型
+     */
+    void doSetCursor(glfw::CursorType type) override {
+    }
+  };
+
+  std::vector<Event> events;
+  FakeWindow root("root", events);
+  root.set_geometry(0, 0, 360, 220);
+  auto *const navigation = new NavigationView(&root);
+  navigation->set_min_left_width(100.0f);
+  navigation->set_max_left_width(180.0f);
+  navigation->set_split_position(140.0f);
+  navigation->set_handle_visible(false);
+  navigation->set_geometry(0, 0, 360, 220);
+
+  auto &pages = navigation->pages();
+  auto *const first = new Probe("first", events, &pages);
+  auto *const second = new Probe("second", events, &pages);
+  auto *const first_button = new Button("First", &navigation->navigation());
+  auto *const second_button = new Button("Second", &navigation->navigation());
+  first_button->set_geometry(0, 0, 140, 32);
+  second_button->set_geometry(0, 32, 140, 32);
+  require(!first->visible() && !second->visible(), "未选中的页面默认隐藏");
+  require(navigation->add_page("first", *first, *first_button), "绑定第一个页面");
+  require(navigation->add_page("second", *second, *second_button), "绑定第二个页面");
+  require(!pages.add_page("duplicate", *first), "同一页面只注册一次");
+
+  std::vector<std::string> selections;
+  auto on_page_changed = [&](const std::string_view id) { selections.emplace_back(id); };
+  pages.page_changed.connect(on_page_changed);
+  require(pages.show_page("first", false), "初始页面可直接显示");
+  root.update_layout();
+  require_near(pages.x(), 140, "布局采用设置的初始侧栏宽度");
+  require_near(first->width(), 220, "当前页面使用内容面板的宽度");
+  require_near(first->height(), 220, "当前页面使用内容面板的高度");
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 130, 48);
+  root.send_mouse_event(MouseEventType::LeftReleased, 155, 48);
+  require(pages.current_page() == "first", "拖出导航按钮后松开不会切换页面");
+  root.send_mouse_event(MouseEventType::LeftPressed, 130, 48);
+  root.send_mouse_event(MouseEventType::Move, 160, 48);
+  require_near(navigation->split_position(), 140, "普通面板按下后移过分隔条不会调整侧栏宽度");
+  root.send_mouse_event(MouseEventType::Move, 130, 48);
+  root.send_mouse_event(MouseEventType::LeftReleased, 130, 48);
+  require(pages.current_page() == "second", "导航按钮切换到关联页面");
+  require(!first->visible() && second->visible(), "切换后仅当前页面可见");
+  require(!pages.show_page("missing"), "未知页面不改变选中状态");
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 139, 16);
+  root.send_mouse_event(MouseEventType::LeftReleased, 139, 16);
+  require(selections == std::vector<std::string> { "first", "second" }, "分隔条优先捕获左键");
+  root.send_mouse_event(MouseEventType::LeftPressed, 140, 20);
+  root.send_mouse_event(MouseEventType::Move, 195, 20);
+  root.update_layout();
+  require_near(pages.x(), 180, "拖拽分隔条时遵循最大侧栏宽度");
+  require_near(second->width(), 180, "页面随分隔条调整宽度");
+  root.send_mouse_event(MouseEventType::LeftReleased, 195, 20);
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 180, 20);
+  root.send_mouse_event(MouseEventType::Move, -20, 20);
+  root.update_layout();
+  require_near(pages.x(), 100, "拖出窗口后仍保持分隔条捕获并遵循最小侧栏宽度");
+  root.send_mouse_event(MouseEventType::LeftReleased, -20, 20);
+  root.send_mouse_event(MouseEventType::Move, 160, 20);
+  require_near(navigation->split_position(), 100, "窗口外松开后停止调整侧栏宽度");
+  root.send_mouse_event(MouseEventType::LeftPressed, 20, 16);
+  root.send_mouse_event(MouseEventType::LeftReleased, 20, 16);
+  require(pages.current_page() == "first", "分隔拖拽结束后导航按钮仍可正常点击");
 }
 
 /** 验证滚动列表中的条目随视口拉伸，并保留外边距。 */
@@ -1206,6 +1296,7 @@ void test_vbox_constrained_desired_height() {
   require_near(button->y(), 54.0f, "第二个控件排在资料卡之后");
   require_near(button->height(), 50.0f, "显式期望高度仍遵循最大高度约束");
 }
+
 
 /** 验证界面字体与直接使用全 hinting、设备像素对齐的参考绘制一致。 */
 void test_text_pixel_alignment() {
@@ -1306,41 +1397,62 @@ public:
   void (*run)();         // 用例入口
 };
 
-constexpr std::array kTestCases{
-  TestCase{ "press_without_move", "无移动直接按下及嵌套坐标", test_press_without_move },
-  TestCase{ "overlap_and_visibility", "重叠层级与隐藏后的命中", test_overlap_and_visibility },
-  TestCase{ "independent_capture", "不同目标的左右键独立捕获", test_independent_capture },
-  TestCase{ "unmatched_and_outside", "未配对松开及入口边界", test_unmatched_and_outside_events },
-  TestCase{ "content_coordinates", "内容偏移与视口裁剪", test_content_coordinates },
-  TestCase{ "clear_hover_tree", "清理隐藏后代及重新进入", test_clear_hover_tree },
-  TestCase{ "destroyed_capture", "销毁单个捕获目标", test_destroyed_capture },
-  TestCase{ "scroll_area_drag", "滑块拖动、上下限和移出后松开", test_scroll_area_drag },
-  TestCase{ "covered_button_release", "按钮按下后被覆盖时取消点击", test_covered_button_release },
-  TestCase{ "input_entry_with_parent", "有父节点的控件作为输入入口", test_input_entry_with_parent },
-  TestCase{ "hover_lifecycle", "进入、移动、离开及重复通知", test_hover_lifecycle },
-  TestCase{ "nested_branch_transition", "嵌套兄弟分支的切换顺序", test_nested_branch_transition },
-  TestCase{ "hit_boundaries", "矩形边界、小数坐标、外边距和零尺寸", test_hit_boundaries },
-  TestCase{ "hidden_branch_and_host", "隐藏父分支和隐藏入口的过滤", test_hidden_branch_and_host },
-  TestCase{ "geometry_and_stacking", "静止鼠标下几何与绘制顺序变化", test_geometry_and_stacking_changes },
-  TestCase{ "button_lifecycles", "左右键配对、重复按下和窗口外松开", test_button_lifecycles },
-  TestCase{ "shared_capture_orders", "同目标捕获去重及两种松开顺序", test_shared_capture_release_orders },
-  TestCase{ "window_leave_capture", "窗口离开和重新进入时保持捕获", test_window_leave_preserves_capture },
-  TestCase{ "hidden_capture_release", "隐藏捕获分支仍能配对松开", test_hidden_capture_release },
-  TestCase{ "capture_coordinate_changes", "捕获后的几何及内容坐标变化", test_capture_coordinate_changes },
-  TestCase{ "destroyed_capture_subtree", "销毁整段捕获子树后继续交互", test_destroyed_capture_subtree },
-  TestCase{ "wheel_deltas_and_order", "滚轮双轴、符号、小数及回调顺序", test_wheel_deltas_and_order },
-  TestCase{ "wheel_during_capture", "按键捕获期间按 hover 路由滚轮", test_wheel_during_capture },
-  TestCase{ "wheel_gaps_and_outside", "空白区域和窗口外的滚轮", test_wheel_gaps_and_outside },
-  TestCase{ "nested_content_wheel", "多层内容偏移下的滚轮分发", test_nested_content_wheel },
-  TestCase{ "scroll_area_wheel_limits", "真实滚动方向、边界与连续输入", test_scroll_area_wheel_limits },
-  TestCase{ "scroll_area_without_overflow", "无溢出内容的滚轮处理", test_scroll_area_without_overflow },
-  TestCase{ "button_click_lifecycle", "真实按钮点击、移回和禁用行为", test_button_click_lifecycle },
+constexpr std::array kTestCases {
+  TestCase { "press_without_move", "无移动直接按下及嵌套坐标", test_press_without_move },
+  TestCase { "overlap_and_visibility", "重叠层级与隐藏后的命中", test_overlap_and_visibility },
+  TestCase { "independent_capture", "不同目标的左右键独立捕获", test_independent_capture },
+  TestCase { "unmatched_and_outside", "未配对松开及入口边界", test_unmatched_and_outside_events },
+  TestCase { "content_coordinates", "内容偏移与视口裁剪", test_content_coordinates },
+  TestCase { "clear_hover_tree", "清理隐藏后代及重新进入", test_clear_hover_tree },
+  TestCase { "destroyed_capture", "销毁单个捕获目标", test_destroyed_capture },
+  TestCase { "scroll_area_drag", "滑块拖动、上下限和移出后松开", test_scroll_area_drag },
+  TestCase { "covered_button_release", "按钮按下后被覆盖时取消点击", test_covered_button_release },
+  TestCase { "input_entry_with_parent",
+             "有父节点的控件作为输入入口",
+             test_input_entry_with_parent },
+  TestCase { "hover_lifecycle", "进入、移动、离开及重复通知", test_hover_lifecycle },
+  TestCase { "nested_branch_transition", "嵌套兄弟分支的切换顺序", test_nested_branch_transition },
+  TestCase { "hit_boundaries", "矩形边界、小数坐标、外边距和零尺寸", test_hit_boundaries },
+  TestCase { "hidden_branch_and_host", "隐藏父分支和隐藏入口的过滤", test_hidden_branch_and_host },
+  TestCase { "geometry_and_stacking",
+             "静止鼠标下几何与绘制顺序变化",
+             test_geometry_and_stacking_changes },
+  TestCase { "button_lifecycles", "左右键配对、重复按下和窗口外松开", test_button_lifecycles },
+  TestCase { "shared_capture_orders",
+             "同目标捕获去重及两种松开顺序",
+             test_shared_capture_release_orders },
+  TestCase { "window_leave_capture",
+             "窗口离开和重新进入时保持捕获",
+             test_window_leave_preserves_capture },
+  TestCase { "hidden_capture_release", "隐藏捕获分支仍能配对松开", test_hidden_capture_release },
+  TestCase { "capture_coordinate_changes",
+             "捕获后的几何及内容坐标变化",
+             test_capture_coordinate_changes },
+  TestCase { "destroyed_capture_subtree",
+             "销毁整段捕获子树后继续交互",
+             test_destroyed_capture_subtree },
+  TestCase { "wheel_deltas_and_order",
+             "滚轮双轴、符号、小数及回调顺序",
+             test_wheel_deltas_and_order },
+  TestCase { "wheel_during_capture", "按键捕获期间按 hover 路由滚轮", test_wheel_during_capture },
+  TestCase { "wheel_gaps_and_outside", "空白区域和窗口外的滚轮", test_wheel_gaps_and_outside },
+  TestCase { "nested_content_wheel", "多层内容偏移下的滚轮分发", test_nested_content_wheel },
+  TestCase { "scroll_area_wheel_limits",
+             "真实滚动方向、边界与连续输入",
+             test_scroll_area_wheel_limits },
+  TestCase { "scroll_area_without_overflow",
+             "无溢出内容的滚轮处理",
+             test_scroll_area_without_overflow },
+  TestCase { "button_click_lifecycle",
+             "真实按钮点击、移回和禁用行为",
+             test_button_click_lifecycle },
+  TestCase { "navigation_view", "侧栏导航、页面切换和分隔条捕获", test_navigation_view },
+  TestCase { "text_pixel_alignment", "界面字体 hinting 和设备像素对齐", test_text_pixel_alignment },
+  TestCase { "svg_device_rendering", "SVG 设备像素对齐和矢量缩放", test_svg_device_rendering },
   TestCase { "scroll_area_stretch_width", "滚动内容随视口拉伸", test_scroll_area_stretch_width },
   TestCase { "vbox_constrained_desired_height",
              "顶部对齐布局的尺寸约束",
              test_vbox_constrained_desired_height },
-  TestCase { "text_pixel_alignment", "界面字体 hinting 和设备像素对齐", test_text_pixel_alignment },
-  TestCase { "svg_device_rendering", "SVG 设备像素对齐和矢量缩放", test_svg_device_rendering },
 }; // 不依赖窗口或 GPU 的鼠标与滚轮回归用例
 
 } // namespace
