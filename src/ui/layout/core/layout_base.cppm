@@ -34,7 +34,7 @@ public:
 
   /**
    * 设置子控件间距。
-   * @param spacing 子控件之间的间距
+   * @param spacing 非负且有限的子控件间距
    */
   void set_spacing(float spacing) noexcept;
 
@@ -68,7 +68,7 @@ skia::SkSize Layout<T>::measure(const T &parent) const {
 
 template <typename T>
 void Layout<T>::set_spacing(const float spacing) noexcept {
-  if (spacing_ == spacing || !std::isfinite(spacing) || spacing < 0.f) {
+  if (spacing_ == spacing) {
     return;
   }
 

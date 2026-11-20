@@ -224,7 +224,7 @@ RenderText::RenderText(const std::string_view text, const SkRect rect)
 
 SkRect RenderText::text_bound() const {
   auto font_rect = SkRect::MakeEmpty();
-  const auto display_text = ellipsize_text(font_, text_, std::max(0.0f, self_box.width()));
+  const auto display_text = ellipsize_text(font_, text_, self_box.width());
   font_.measureText(display_text.data(), display_text.size(), SkTextEncoding::kUTF8, &font_rect);
   return font_rect;
 }
@@ -299,7 +299,7 @@ void RenderText::draw(SkCanvas *canvas) {
 void RenderText::update(const SkRect rect) {
   self_box = rect;
   auto font_rect = SkRect::MakeEmpty();
-  const auto display_text = ellipsize_text(font_, text_, std::max(0.0f, self_box.width()));
+  const auto display_text = ellipsize_text(font_, text_, self_box.width());
   font_.measureText(display_text.data(), display_text.size(), SkTextEncoding::kUTF8, &font_rect);
   const auto pos = alignment_.calc_aligned_position(self_box, font_rect);
   x_ = pos.x();

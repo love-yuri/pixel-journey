@@ -121,20 +121,20 @@ public:
 
   /**
    * 设置显式期望尺寸，并触发自身及祖先重新测量和布局；实际尺寸由父布局分配。
-   * @param width 期望宽度，负值和非有限值按零处理
-   * @param height 期望高度，负值和非有限值按零处理
+   * @param width 非负且有限的期望宽度
+   * @param height 非负且有限的期望高度
    */
   void set_preferred_size(float width, float height) noexcept;
 
   /**
    * 设置显式期望宽度，并触发重新布局。
-   * @param width 期望宽度，空值恢复自动测量，负值和非有限值按零处理
+   * @param width 非负且有限的期望宽度，空值恢复自动测量
    */
   void set_preferred_width(std::optional<float> width) noexcept;
 
   /**
    * 设置显式期望高度，并触发重新布局。
-   * @param height 期望高度，空值恢复自动测量，负值和非有限值按零处理
+   * @param height 非负且有限的期望高度，空值恢复自动测量
    */
   void set_preferred_height(std::optional<float> height) noexcept;
 
@@ -250,43 +250,66 @@ public:
 
   /**
    * 接管布局所有权，替换时销毁旧布局并使期望尺寸失效。
-   * @param layout 新布局，空指针不执行操作；布局不可在多个控件间共享
+   * @param layout 非空的新布局，布局不可在多个控件间共享
    */
   void set_layout(Layout<Widget> *layout) noexcept;
 
   /**
    * 设置最大尺寸
-   * @param w 最大宽度
-   * @param h 最大高度
+   * @param w 不小于最小宽度的上限，可为正无穷
+   * @param h 不小于最小高度的上限，可为正无穷
    */
   void set_max_size(float w, float h) noexcept;
 
   /**
    * 设置最小尺寸
-   * @param w 最小宽度
-   * @param h 最小高度
+   * @param w 非负且有限的最小宽度，不大于最大宽度
+   * @param h 非负且有限的最小高度，不大于最大高度
    */
   void set_min_size(float w, float h) noexcept;
 
   /**
    * 设置最大宽度
+   * @param w 不小于最小宽度的上限，可为正无穷
    */
   void set_max_width(float w) noexcept;
 
   /**
    * 设置最小宽度
+   * @param w 非负且有限的最小宽度，不大于最大宽度
    */
   void set_min_width(float w) noexcept;
 
   /**
    * 设置最大高度
+   * @param h 不小于最小高度的上限，可为正无穷
    */
   void set_max_height(float h) noexcept;
 
   /**
    * 设置最小高度
+   * @param h 非负且有限的最小高度，不大于最大高度
    */
   void set_min_height(float h) noexcept;
+
+  /**
+   * 固定布局宽度，同时覆盖最小和最大宽度并触发重新布局。
+   * @param width 非负且有限的固定宽度
+   */
+  void set_fixed_width(float width) noexcept;
+
+  /**
+   * 固定布局高度，同时覆盖最小和最大高度并触发重新布局。
+   * @param height 非负且有限的固定高度
+   */
+  void set_fixed_height(float height) noexcept;
+
+  /**
+   * 固定布局尺寸，同时覆盖最小和最大宽高并触发重新布局。
+   * @param width 非负且有限的固定宽度
+   * @param height 非负且有限的固定高度
+   */
+  void set_fixed_size(float width, float height) noexcept;
 
   /**
    * 修改手动几何宽高，不改变期望尺寸；布局内请使用 set_preferred_size。
@@ -331,7 +354,7 @@ public:
 
   /**
    * 添加控件
-   * @param widget 控件指针-可为空
+   * @param widget 非空的子控件指针
    */
   virtual void add_widget(Widget *widget);
 
@@ -581,9 +604,6 @@ private:
 };
 
 void Widget::add_widget(Widget *widget) {
-  if (widget == nullptr) {
-    return;
-  }
   widget->parent_ = this;
   children_.push_back(widget);
   mark_layout_dirty(LayoutDirty::Children);
@@ -769,19 +789,13 @@ void Widget::set_preferred_size(const float width, const float height) noexcept 
   set_preferred_height(height);
 }
 
-void Widget::set_preferred_width(std::optional<float> width) noexcept {
-  if (width) {
-    width = std::isfinite(*width) ? std::max(0.f, *width) : 0.f;
-  }
+void Widget::set_preferred_width(const std::optional<float> width) noexcept {
   if (preferred_width_ == width) return;
   preferred_width_ = width;
   mark_layout_dirty();
 }
 
-void Widget::set_preferred_height(std::optional<float> height) noexcept {
-  if (height) {
-    height = std::isfinite(*height) ? std::max(0.f, *height) : 0.f;
-  }
+void Widget::set_preferred_height(const std::optional<float> height) noexcept {
   if (preferred_height_ == height) return;
   preferred_height_ = height;
   mark_layout_dirty();
@@ -815,7 +829,7 @@ void Widget::set_vertical_alignment(const VerticalAlignment alignment) noexcept 
 }
 
 void Widget::set_layout(Layout<Widget> *layout) noexcept {
-  if (layout == nullptr || layout_ == layout) {
+  if (layout_ == layout) {
     return;
   }
   delete layout_;
@@ -831,35 +845,50 @@ void Widget::remove_layout() {
 }
 
 void Widget::set_max_size(const float w, const float h) noexcept {
-  size_constraints_.max_w = std::max(size_constraints_.min_w, w);
-  size_constraints_.max_h = std::max(size_constraints_.min_h, h);
+  size_constraints_.max_w = w;
+  size_constraints_.max_h = h;
   mark_layout_dirty();
 }
 
 void Widget::set_min_size(const float w, const float h) noexcept {
-  size_constraints_.min_w = std::clamp(std::isfinite(w) ? w : 0.f, 0.f, size_constraints_.max_w);
-  size_constraints_.min_h = std::clamp(std::isfinite(h) ? h : 0.f, 0.f, size_constraints_.max_h);
+  size_constraints_.min_w = w;
+  size_constraints_.min_h = h;
   mark_layout_dirty();
 }
 
 void Widget::set_max_width(const float w) noexcept {
-  size_constraints_.max_w = std::max(size_constraints_.min_w, w);
+  size_constraints_.max_w = w;
   mark_layout_dirty();
 }
 
 void Widget::set_min_width(const float w) noexcept {
-  size_constraints_.min_w = std::clamp(std::isfinite(w) ? w : 0.f, 0.f, size_constraints_.max_w);
+  size_constraints_.min_w = w;
   mark_layout_dirty();
 }
 
 void Widget::set_max_height(const float h) noexcept {
-  size_constraints_.max_h = std::max(size_constraints_.min_h, h);
+  size_constraints_.max_h = h;
   mark_layout_dirty();
 }
 
 void Widget::set_min_height(const float h) noexcept {
-  size_constraints_.min_h = std::clamp(std::isfinite(h) ? h : 0.f, 0.f, size_constraints_.max_h);
+  size_constraints_.min_h = h;
   mark_layout_dirty();
+}
+
+void Widget::set_fixed_width(const float width) noexcept {
+  size_constraints_.min_w = size_constraints_.max_w = width;
+  mark_layout_dirty();
+}
+
+void Widget::set_fixed_height(const float height) noexcept {
+  size_constraints_.min_h = size_constraints_.max_h = height;
+  mark_layout_dirty();
+}
+
+void Widget::set_fixed_size(const float width, const float height) noexcept {
+  set_fixed_width(width);
+  set_fixed_height(height);
 }
 
 void Widget::resize(const float width, const float height) noexcept {

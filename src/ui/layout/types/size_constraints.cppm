@@ -9,7 +9,7 @@ import std;
 export namespace ui::layout {
 
 /**
- * 尺寸约束
+ * 尺寸约束，由调用方保证 0 <= min <= max，最小值有限，上限可为正无穷。
  */
 struct SizeConstraints {
   float min_w = 0.f;                                    // 最小宽度
@@ -35,9 +35,9 @@ struct SizeConstraints {
 } // namespace ui::layout
 
 float ui::layout::SizeConstraints::clamp_width(const float width) const noexcept {
-  return std::clamp(std::max(0.f, width), min_w, max_w);
+  return std::clamp(width, min_w, max_w);
 }
 
 float ui::layout::SizeConstraints::clamp_height(const float height) const noexcept {
-  return std::clamp(std::max(0.f, height), min_h, max_h);
+  return std::clamp(height, min_h, max_h);
 }

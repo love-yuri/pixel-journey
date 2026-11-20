@@ -60,7 +60,7 @@ public:
 
   /**
    * 设置背景的圆角半径，不裁剪子控件。
-   * @param radius 圆角半径，负值按零处理
+   * @param radius 非负且有限的圆角半径
    */
   void set_radius(float radius) noexcept;
 
@@ -71,13 +71,13 @@ public:
 
   /**
    * 设置四边相同的内边距，并触发重新布局。
-   * @param padding 四边内边距，负值按零处理
+   * @param padding 非负且有限的四边内边距
    */
   void set_padding(float padding) noexcept;
 
   /**
    * 设置各边内边距，并触发重新布局。
-   * @param padding 各边内边距，负值按零处理
+   * @param padding 各边均非负且有限的内边距
    */
   void set_padding(const Insets &padding) noexcept;
 
@@ -91,7 +91,7 @@ public:
 
   /**
    * 添加唯一的子控件，沿用 Widget 的子控件所有权规则。
-   * @param widget 子控件，空指针不执行操作
+   * @param widget 非空的子控件指针
    * @throws std::logic_error 已有子控件时拒绝添加第二个子控件
    */
   void add_widget(Widget *widget) override;
@@ -127,7 +127,7 @@ void Border::set_background(const SkColor color) noexcept {
 }
 
 void Border::set_radius(const float radius) noexcept {
-  radius_ = std::max(0.0f, radius);
+  radius_ = radius;
 }
 
 void Border::set_padding(const float padding) noexcept {
@@ -135,12 +135,7 @@ void Border::set_padding(const float padding) noexcept {
 }
 
 void Border::set_padding(const Insets &padding) noexcept {
-  padding_ = Insets(
-    std::max(0.0f, padding.left),
-    std::max(0.0f, padding.top),
-    std::max(0.0f, padding.right),
-    std::max(0.0f, padding.bottom)
-  );
+  padding_ = padding;
   mark_layout_dirty();
 }
 
