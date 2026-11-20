@@ -1297,7 +1297,6 @@ void test_vbox_constrained_desired_height() {
   require_near(button->height(), 50.0f, "显式期望高度仍遵循最大高度约束");
 }
 
-
 /** 验证界面字体与直接使用全 hinting、设备像素对齐的参考绘制一致。 */
 void test_text_pixel_alignment() {
   constexpr std::string_view kText = "音乐库 Music 123";

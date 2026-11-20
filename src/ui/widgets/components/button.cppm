@@ -8,12 +8,14 @@ export module yuri.ui.widgets:button;
 import std;
 import yuri.ui.layout.core;
 import yuri.ui.render;
+import yuri.ui.animation;
 import yuri.skia.resource;
 import :base;
 import yuri.core;
 
 using namespace ui::render;
 using namespace ui::layout;
+using namespace ui::animation;
 using namespace skia;
 
 export namespace ui::widgets {
@@ -38,6 +40,9 @@ struct ButtonStyle {
   float border_width = 1.0f;       // 边框宽度，零表示不绘制边框
   float radius = 4.0f;             // 圆角半径
   float font_size = 14.0f;         // 文字字号
+
+  /** 比较完整样式，避免重复请求同一动画目标。 */
+  bool operator==(const ButtonStyle &) const = default;
 };
 
 /** 按钮四种状态的完整样式，各状态独立保存所有属性。 */
