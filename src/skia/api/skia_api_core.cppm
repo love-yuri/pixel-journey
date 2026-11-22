@@ -114,7 +114,7 @@ using ::SkImageFilter;
 using ::SkTileMode;
 
 /* 字体相关 */
-#if defined(_WIN32)
+#ifdef _WIN32
 using ::SkFontMgr_New_DirectWrite;
 #else
 using ::SkFontMgr_New_FontConfig;
