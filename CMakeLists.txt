@@ -9,7 +9,7 @@ include(cmake/source_files.cmake) # 包含源文件配置
 include(cmake/dependencies.cmake) # 包含第三方依赖
 
 # 生成lib
-add_library(yuri_lib STATIC ${PROJECT_SOURCES})
+add_library(yuri_lib STATIC)
 target_include_directories(yuri_lib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(yuri_lib ${THIRD_PARTY_LIBS})
 
