@@ -11,7 +11,8 @@ include(cmake/dependencies.cmake) # 包含第三方依赖
 # 生成lib
 add_library(yuri_lib STATIC)
 target_include_directories(yuri_lib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(yuri_lib ${THIRD_PARTY_LIBS})
+target_link_libraries(yuri_lib PUBLIC ${THIRD_PARTY_LIBS})
+include(cmake/wayland.cmake)
 
 # 构建独立的控件展示应用
 option(BUILD_DEMO "Build the demo application." OFF)

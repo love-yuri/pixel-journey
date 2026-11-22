@@ -9,6 +9,9 @@ import yuri.core;
 import yuri.skia;
 import std;
 import yuri.ui;
+#ifdef __linux__
+import yuri.glfw.wayland_cursor;
+#endif
 
 using namespace ui::widgets;
 
@@ -77,6 +80,11 @@ protected:
   friend void onMouseButtonStatic(GLFWwindow *window, int button, int action, int mods);
   friend void onScrollStatic(GLFWwindow *window, double xoffset, double yoffset);
   friend void onSetWindowIconifyStatic(GLFWwindow *window, int iconified);
+
+#ifdef __linux__
+private:
+  std::optional<WaylandCursor> wayland_cursor_; // 当前窗口的合成器光标设备
+#endif
 };
 
 /**
@@ -198,9 +206,13 @@ Window::Window(const int width, const int height, const std::string_view title) 
   // 更新几何信息
   set_geometry(0, 0, width, height); // NOLINT(*-narrowing-conversions)
 
+#ifdef __linux__
+  wayland_cursor_.emplace(window_);
+#else
   // 窗口居中
   auto [w, h] = getPrimaryMonitorSize();
   glfwSetWindowPos(window_, (w - width_) / 2, (h - height_) / 2);  // NOLINT(*-narrowing-conversions)
+#endif
 
   // GLFW 窗口大小回调
   glfwSetWindowUserPointer(window_, this);
@@ -218,6 +230,9 @@ Window::Window(const int width, const int height, const std::string_view title) 
 }
 
 Window::~Window() {
+#ifdef __linux__
+  wayland_cursor_.reset();
+#endif
   destroy_window(window_);
 }
 
@@ -292,6 +307,11 @@ void Window::showDebugInfo() const { // NOLINT(*-convert-member-functions-to-sta
 }
 
 void Window::doSetCursor(const CursorType type) {
+#ifdef __linux__
+  if (wayland_cursor_->set_cursor(type)) {
+    return;
+  }
+#endif
   setStandardCursor(window_, type);
 }
 

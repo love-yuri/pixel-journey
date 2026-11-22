@@ -1,6 +1,8 @@
 module;
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#include <cstdio>
+#include <cstdlib>
 export module yuri.glfw.api;
 
 import std;
@@ -66,30 +68,50 @@ enum class CursorType {
   Move = GLFW_RESIZE_ALL_CURSOR,
 
   // 禁止光标（圆圈斜杠）
-  NotAllowed = GLFW_NOT_ALLOWED_CURSOR
+  NotAllowed = GLFW_NOT_ALLOWED_CURSOR,
 };
 
 class Application final {
 public:
-  explicit Application() {
+  /** 初始化 GLFW 并设置窗口创建选项。 */
+  explicit Application();
+
+  /** 关闭 GLFW 并释放平台资源。 */
+  ~Application();
+};
+
+Application::Application() {
+#ifdef __linux__
+  glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_WAYLAND);
+#endif
 #ifdef GLFW_WAYLAND_LIBDECOR
-    // 禁用 Wayland 下基于 GTK 的 libdecor 装饰插件：它会把 GTK 拉进进程并在主线程里驱动 GTK
-    // 主循环，与应用内其它 GTK 使用者（如网页登录窗口的 WebKitGTK）冲突
-    glfwInitHint(GLFW_WAYLAND_LIBDECOR, GLFW_WAYLAND_DISABLE_LIBDECOR);
+  // 禁用基于 GTK 的 libdecor 装饰插件，避免与应用的 GTK 事件循环冲突。
+  glfwInitHint(GLFW_WAYLAND_LIBDECOR, GLFW_WAYLAND_DISABLE_LIBDECOR);
 #endif
 
-    if (glfwInit() == GLFW_FALSE) {
-      throw std::runtime_error("glfw: 初始化失败!");
-    }
-
-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+  if (glfwInit() == GLFW_FALSE) {
+#ifdef __linux__
+    const char *description = nullptr;
+    glfwGetError(&description);
+    std::fprintf(
+      stderr,
+      "Pixel Journey 需要可用的 Wayland 会话。%s%s\n",
+      description ? " " : "",
+      description ? description : ""
+    );
+    std::exit(EXIT_FAILURE);
+#else
+    throw std::runtime_error("glfw: 初始化失败!");
+#endif
   }
 
-  ~Application() {
-    glfwTerminate();
-  }
-};
+  glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+  glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+}
+
+Application::~Application() {
+  glfwTerminate();
+}
 
 /**
  * 设置标准指针

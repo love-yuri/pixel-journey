@@ -110,6 +110,11 @@ UI 框架采用分层设计，从底向上依次为：
 
 ## 快速开始
 
+Linux 版需要原生 Wayland 会话。构建需要启用 Wayland 后端的 GLFW 3.4+、
+Wayland 客户端开发库、`wayland-scanner` 和 `wayland-protocols` 1.32+
+（Arch 安装 `wayland` 和 `wayland-protocols`，Debian/Ubuntu 安装
+`libwayland-dev`、`libwayland-bin` 和 `wayland-protocols`）。
+
 ```bash
 # 克隆项目
 git clone https://github.com/love-yuri/pixel-journey.git
