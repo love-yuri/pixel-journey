@@ -165,13 +165,13 @@ sk_sp<SkSVGDOM> load_svg(const std::string_view path) {
   constexpr auto kDecodeType = resources::ImageDecodeStrategy::kLazyDecode; // 图片解码策略
   const auto file_res = resources::FileResourceProvider::Make(SkString{svg_path}, kDecodeType);
   auto data_res =
-    resources::DataURIResourceProviderProxy::Make(file_res, kDecodeType, font::defaultFontMgr);
+    resources::DataURIResourceProviderProxy::Make(file_res, kDecodeType, font::load_default_mgr());
 
   auto svg = SkSVGDOM::Builder()
-    .setFontManager(font::defaultFontMgr)
-    .setResourceProvider(std::move(data_res))
-    .setTextShapingFactory(shapers::BestAvailable())
-    .make(stream);
+               .setFontManager(font::load_default_mgr())
+               .setResourceProvider(std::move(data_res))
+               .setTextShapingFactory(shapers::BestAvailable())
+               .make(stream);
   if (!svg) {
     yuri::error("解析SVG失败: {}", svg_path);
   }

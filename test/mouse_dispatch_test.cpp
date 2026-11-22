@@ -1310,7 +1310,7 @@ void test_text_pixel_alignment() {
   const auto rect = SkRect::MakeXYWH(10.4f, 9.4f, 160.0f, 30.0f);
   auto font = font::bold_font;
   if (!font.getTypeface()) {
-    font.setTypeface(skia::font::defaultFontMgr->legacyMakeTypeface(nullptr, {}));
+    font.setTypeface(skia::font::load_default_mgr()->legacyMakeTypeface(nullptr, {}));
   }
   font.setSize(13.0f);
   ui::render::RenderText text(kText);
