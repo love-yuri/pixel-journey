@@ -107,9 +107,9 @@ void Timer::timeout(const std::uint64_t timeout_ms, Fun &&function, Args &&...ar
       id_++,
       current_time + timeout_ms,
       [callable = std::forward<Fun>(function),
-       ... arguments = std::forward<Args>(args)]() mutable {
+       ... arguments = std::forward<Args>(args)] mutable {
         std::invoke(callable, arguments...);
-      }
+      },
     };
     // clang-format on
     std::lock_guard lock(mutex_);
