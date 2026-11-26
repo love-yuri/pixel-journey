@@ -89,7 +89,7 @@ public:
    * @param obj this
    */
   template <auto ptr, typename T>
-  inline void connect(T *obj) noexcept {
+  void connect(T *obj) noexcept {
     slots.emplace_back(SignalType::template from<ptr, T>(obj));
   }
 
@@ -98,7 +98,7 @@ public:
    */
   template <typename F>
     requires std::invocable<F &, Args...>
-  inline void connect(F &f) noexcept {
+  void connect(F &f) noexcept {
     slots.emplace_back(SignalType::from(f));
   }
 
@@ -106,7 +106,7 @@ public:
    * 断开链接
    */
   template <typename T>
-  inline void disconnect(T *obj) noexcept {
+  void disconnect(T *obj) noexcept {
     slots.erase(
       std::remove_if(
         slots.begin(), slots.end(), [obj](auto slot) { return slot.target_object() == obj; }
@@ -121,7 +121,7 @@ public:
    */
   template <typename F>
     requires std::invocable<F &, Args...>
-  inline void connect(F &&f) noexcept {
+  void connect(F &&f) noexcept {
     slots.emplace_back(SignalType::from(f));
   }
 
@@ -129,7 +129,7 @@ public:
    * 发送信号
    * @param args 参数
    */
-  inline void emit(Args... args) {
+  void emit(Args... args) {
     for (auto &slot : slots) {
       // 不使用std::forward
       slot(args...);
@@ -138,5 +138,5 @@ public:
 
 private:
   using SignalType = function_ref<void(Args...)>; // 信号类型
-  std::vector<SignalType> slots{};                // 信号列表
+  std::vector<SignalType> slots {};               // 信号列表
 };
