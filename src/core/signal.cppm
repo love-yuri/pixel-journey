@@ -129,9 +129,8 @@ public:
    * 发送信号
    * @param args 参数
    */
-  void emit(Args... args) {
+  void emit(const Args&... args) {
     for (auto &slot : slots) {
-      // 不使用std::forward
       slot(args...);
     }
   }
