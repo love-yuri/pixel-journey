@@ -67,7 +67,7 @@ public:
 
     {
       std::lock_guard lock(mutex);
-      tasks.emplace([task = std::move(task)]() mutable {
+      tasks.emplace([task = std::move(task)] mutable {
         task();
       });
     }
