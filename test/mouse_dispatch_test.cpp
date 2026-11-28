@@ -1357,6 +1357,39 @@ void test_vbox_constrained_desired_height() {
   require_near(button->height(), 50.0f, "显式期望高度仍遵循最大高度约束");
 }
 
+/** 验证长滚动内容优先让出高度，直到触及视口的最小高度。 */
+void test_vbox_stretch_yields_height() {
+  using namespace ui::layout;
+  Widget container;
+  auto *const layout = new VBoxLayout();
+  layout->set_spacing(5.0f);
+  container.set_layout(layout);
+  auto *const title = new Widget(&container);
+  title->set_vertical_alignment(VerticalAlignment::Top);
+  title->set_preferred_height(20.0f);
+  auto *const subtitle = new Widget(&container);
+  subtitle->set_vertical_alignment(VerticalAlignment::Top);
+  subtitle->set_preferred_height(30.0f);
+  auto *const list = new ScrollArea(&container);
+  list->set_margin(Insets(0.0f, 2.0f, 0.0f, 3.0f));
+  auto *const row = new Widget(list);
+  row->set_fixed_height(300.0f);
+
+  container.resize(200.0f, 100.0f);
+  container.update_layout();
+  require_near(title->height(), 20.0f, "长滚动内容不压缩标题");
+  require_near(subtitle->height(), 30.0f, "长滚动内容不压缩副标题");
+  require_near(list->y(), 62.0f, "视口排在标题之后，保留间距和外边距");
+  require_near(list->height(), 35.0f, "视口占用标题之后的剩余高度");
+  require_near(list->max_scroll(), 265.0f, "超出视口的内容仍可滚动");
+
+  list->set_min_height(45.0f);
+  container.update_layout();
+  require_near(list->height(), 45.0f, "视口保留显式设置的最小高度");
+  require_near(title->height(), 15.0f, "视口触及最小高度后才压缩标题");
+  require_near(subtitle->height(), 25.0f, "标题与副标题均摊剩余的压缩量");
+}
+
 /** 验证界面字体与直接使用全 hinting、设备像素对齐的参考绘制一致。 */
 void test_text_pixel_alignment() {
   constexpr std::string_view kText = "音乐库 Music 123";
@@ -1515,6 +1548,9 @@ constexpr std::array kTestCases {
   TestCase { "vbox_constrained_desired_height",
              "顶部对齐布局的尺寸约束",
              test_vbox_constrained_desired_height },
+  TestCase { "vbox_stretch_yields_height",
+             "滚动视口优先让出高度",
+             test_vbox_stretch_yields_height },
 }; // 不依赖窗口或 GPU 的鼠标与滚轮回归用例
 
 } // namespace
