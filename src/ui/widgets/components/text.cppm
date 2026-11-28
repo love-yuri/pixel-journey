@@ -17,14 +17,14 @@ using namespace ui::render;
 export namespace ui::widgets {
 
 /** 提供单行文本绘制和内容尺寸测量的控件。 */
-class Text : public Widget {
+class Label : public Widget {
 public:
   /**
    * 创建文本控件。
    * @param text 原始文本
    * @param parent 父控件
    */
-  explicit Text(std::string_view text, Widget *parent = nullptr);
+  explicit Label(std::string_view text, Widget *parent = nullptr);
 
   /**
    * 绘制文本。
@@ -39,7 +39,7 @@ public:
    * 设置绘制内容的对齐方式。
    * @param alignment 内容对齐方式，不改变控件在父布局中的对齐
    */
-  void set_alignment(Alignment alignment);
+  void set_context_alignment(Alignment alignment);
 
   /**
    * 设置字号，并使期望尺寸失效。
@@ -74,43 +74,42 @@ private:
   RenderText render_text_; // 字体节点
 };
 
-Text::Text(const std::string_view text, Widget *parent) : Widget(parent), render_text_(text) {
+Label::Label(const std::string_view text, Widget *parent) : Widget(parent), render_text_(text) {
 }
 
-void Text::paint(SkCanvas *canvas) {
+void Label::paint(SkCanvas *canvas) {
   render_text_.draw(canvas);
 }
 
-void Text::layout_children() {
+void Label::layout_children() {
   render_text_.update(local_bounds());
-  Widget::layout_children();
 }
 
-void Text::set_alignment(const Alignment alignment) {
+void Label::set_context_alignment(const Alignment alignment) {
   render_text_.set_alignment(alignment);
 }
 
-void Text::set_font_size(const float size) {
+void Label::set_font_size(const float size) {
   render_text_.set_font_size(size);
   mark_layout_dirty();
 }
 
-void Text::set_color(const SkColor color) {
+void Label::set_color(const SkColor color) {
   render_text_.set_color(color);
 }
 
-void Text::set_text(const std::string_view text) {
+void Label::set_text(const std::string_view text) {
   if (render_text_.text() == text) return;
   render_text_.set_text(text);
   mark_layout_dirty();
 }
 
-void Text::set_text_and_alignment(const std::string_view text, const Alignment alignment) {
+void Label::set_text_and_alignment(const std::string_view text, const Alignment alignment) {
   render_text_.set_text_and_alignment(text, alignment);
   mark_layout_dirty();
 }
 
-SkSize Text::measure_content() const {
+SkSize Label::measure_content() const {
   return render_text_.measure_text();
 }
 
