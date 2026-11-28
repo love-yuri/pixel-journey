@@ -562,14 +562,6 @@ protected:
   void mark_layout_dirty(LayoutDirty reason = LayoutDirty::Self);
 
   /**
-   * 将控件本地坐标转换为子控件所在的内容坐标，滚动容器可重写此函数。
-   * @param x 相对于控件左上角的横坐标
-   * @param y 相对于控件左上角的纵坐标
-   * @return 子控件所在内容区域中的坐标
-   */
-  [[nodiscard]] virtual SkPoint mouse_content_position(float x, float y) const;
-
-  /**
    * 按实际命中结果更新整条 hover 路径，仅产生 enter / leave，不产生 move。
    * 调用方应先确认当前控件已命中；平台入口负责在事件分发前调用。
    * @param x 相对于控件左上角的横坐标
@@ -924,10 +916,6 @@ void Widget::set_y(const float y) noexcept {
   y_ = y;
 }
 
-SkPoint Widget::mouse_content_position(const float x, const float y) const {
-  return SkPoint::Make(x, y);
-}
-
 Widget *Widget::hit_test_child(const float x, const float y) const {
   for (auto *const child : std::views::reverse(children_)) {
     if (child->visible_ && child->contains(x, y)) {
@@ -943,27 +931,22 @@ void Widget::update_hover_state(const float x, const float y) {
     on_mouse_enter(x, y);
   }
 
-  const auto position = mouse_content_position(x, y);
-  auto *const target = hit_test_child(position.x(), position.y());
-  if (hovered_child_ != target) {
+  if (auto *const target = hit_test_child(x, y); hovered_child_ != target) {
     // 只清理旧 hover 分支，不受其当前可见性影响。
     if (auto *const previous = std::exchange(hovered_child_, nullptr)) {
-      previous->clear_hover_state(position.x() - previous->x_, position.y() - previous->y_);
+      previous->clear_hover_state(x - previous->x_, y - previous->y_);
     }
     hovered_child_ = target;
   }
 
   if (hovered_child_ != nullptr) {
-    hovered_child_->update_hover_state(
-      position.x() - hovered_child_->x_, position.y() - hovered_child_->y_
-    );
+    hovered_child_->update_hover_state(x - hovered_child_->x_, y - hovered_child_->y_);
   }
 }
 
 void Widget::mouse_move(const float x, const float y) {
   on_mouse_move(x, y);
 
-  const auto position = mouse_content_position(x, y);
   // hover 和捕获独立：拖出边界后仍能移动，但不会占用其他控件的 hover。
   const std::array targets { hovered_child_, mouse_capture_, right_mouse_capture_ };
   for (std::size_t index = 0; index < targets.size(); ++index) {
@@ -972,7 +955,7 @@ void Widget::mouse_move(const float x, const float y) {
     if (std::find(targets.begin(), targets.begin() + index, child) != targets.begin() + index) {
       continue;
     }
-    child->mouse_move(position.x() - child->x_, position.y() - child->y_);
+    child->mouse_move(x - child->x_, y - child->y_);
   }
 }
 
@@ -983,10 +966,7 @@ void Widget::mouse_left_pressed(const float x, const float y) {
   pressed_ = true;
   mouse_capture_ = hovered_child_;
   if (mouse_capture_ != nullptr) {
-    const auto position = mouse_content_position(x, y);
-    mouse_capture_->mouse_left_pressed(
-      position.x() - mouse_capture_->x_, position.y() - mouse_capture_->y_
-    );
+    mouse_capture_->mouse_left_pressed(x - mouse_capture_->x_, y - mouse_capture_->y_);
   }
   on_mouse_left_pressed(x, y);
 }
@@ -997,8 +977,7 @@ void Widget::mouse_left_released(const float x, const float y) {
   const bool was_pressed = pressed_;
   pressed_ = false;
   if (captured != nullptr) {
-    const auto position = mouse_content_position(x, y);
-    captured->mouse_left_released(position.x() - captured->x_, position.y() - captured->y_);
+    captured->mouse_left_released(x - captured->x_, y - captured->y_);
   }
   if (was_pressed) {
     on_mouse_left_released(x, y);
@@ -1013,9 +992,8 @@ void Widget::mouse_right_pressed(const float x, const float y) {
   right_pressed_ = true;
   right_mouse_capture_ = hovered_child_;
   if (right_mouse_capture_ != nullptr) {
-    const auto position = mouse_content_position(x, y);
     right_mouse_capture_->mouse_right_pressed(
-      position.x() - right_mouse_capture_->x_, position.y() - right_mouse_capture_->y_
+      x - right_mouse_capture_->x_, y - right_mouse_capture_->y_
     );
   }
   on_mouse_right_pressed(x, y);
@@ -1026,8 +1004,7 @@ void Widget::mouse_right_released(const float x, const float y) {
   const bool was_pressed = right_pressed_;
   right_pressed_ = false;
   if (captured != nullptr) {
-    const auto position = mouse_content_position(x, y);
-    captured->mouse_right_released(position.x() - captured->x_, position.y() - captured->y_);
+    captured->mouse_right_released(x - captured->x_, y - captured->y_);
   }
   if (was_pressed) {
     on_mouse_right_released(x, y);
@@ -1039,17 +1016,13 @@ void Widget::mouse_wheel(const float x, const float y, const float delta_x, cons
 
   on_mouse_wheel(delta_x, delta_y);
   if (hovered_child_ != nullptr) {
-    const auto position = mouse_content_position(x, y);
-    hovered_child_->mouse_wheel(
-      position.x() - hovered_child_->x_, position.y() - hovered_child_->y_, delta_x, delta_y
-    );
+    hovered_child_->mouse_wheel(x - hovered_child_->x_, y - hovered_child_->y_, delta_x, delta_y);
   }
 }
 
 void Widget::clear_hover_state(const float x, const float y) {
   if (auto *const child = std::exchange(hovered_child_, nullptr)) {
-    const auto position = mouse_content_position(x, y);
-    child->clear_hover_state(position.x() - child->x_, position.y() - child->y_);
+    child->clear_hover_state(x - child->x_, y - child->y_);
   }
   if (hovered_) {
     hovered_ = false;

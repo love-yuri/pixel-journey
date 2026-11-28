@@ -66,21 +66,7 @@ public:
   /** 获取当前左键按下状态。 */
   [[nodiscard]] bool pressed() const { return pressed_; }
 
-  /**
-   * 模拟滚动容器的内容偏移。
-   * @param offset 内容的垂直偏移量
-   */
-  void set_content_offset(const float offset) { content_offset_ = offset; }
-
 protected:
-  /**
-   * 转换内容坐标，验证分发器对滚动容器的支持。
-   * @param x 控件本地横坐标
-   * @param y 控件本地纵坐标
-   * @return 内容坐标
-   */
-  SkPoint mouse_content_position(float x, float y) const override;
-
   /**
    * 记录鼠标进入事件。
    * @param x 控件本地横坐标
@@ -148,7 +134,6 @@ private:
 
   std::string name_;           // 控件名称
   std::vector<Event> &events_; // 共享事件记录
-  float content_offset_ = 0.f; // 模拟的内容偏移量
 };
 
 enum class MouseEventType {
@@ -233,10 +218,6 @@ void Probe::record_event(const std::string_view type, const float x, const float
               name_, type, type == "wheel" ? "滚动量" : "本地坐标", x, y,
               static_cast<bool>(hovered_), static_cast<bool>(pressed_));
   events_.push_back({ name_, std::string(type), SkPoint::Make(x, y) });
-}
-
-SkPoint Probe::mouse_content_position(const float x, const float y) const {
-  return SkPoint::Make(x, y + content_offset_);
 }
 
 void Probe::on_mouse_enter(const float x, const float y) {
@@ -475,13 +456,12 @@ void test_content_coordinates() {
   root.set_geometry(0, 0, 200, 200);
   auto *const viewport = new Probe("viewport", events, &root);
   viewport->set_geometry(10, 10, 80, 80);
-  viewport->set_content_offset(100);
   auto *const content = new Probe("content", events, viewport);
-  content->set_geometry(0, 100, 80, 100);
+  content->set_geometry(0, -10, 80, 100);
 
   root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
   require(content->hovered(), "offset content must be hittable inside viewport");
-  require(events.at(3).name == "content" && events.at(3).position == SkPoint::Make(10, 10),
+  require(events.at(3).name == "content" && events.at(3).position == SkPoint::Make(10, 20),
           "content press must use transformed local coordinates");
   require(events.at(4).name == "viewport" && events.at(4).position == SkPoint::Make(10, 10),
           "viewport press must retain viewport coordinates");
@@ -918,7 +898,7 @@ void test_capture_coordinate_changes() {
   root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
   root.send_mouse_event(MouseEventType::RightPressed, 20, 20);
   viewport->move(20, 30);
-  viewport->set_content_offset(100);
+  child->set_y(-100);
   events.clear();
   root.send_mouse_event(MouseEventType::LeftReleased, 150, 160);
   require_events(events, {
@@ -1057,12 +1037,10 @@ void test_nested_content_wheel() {
   root.set_geometry(0, 0, 300, 300);
   auto *const outer = new Probe("outer", events, &root);
   outer->set_geometry(10, 20, 120, 100);
-  outer->set_content_offset(50);
   auto *const inner = new Probe("inner", events, outer);
-  inner->set_geometry(5, 60, 80, 60);
-  inner->set_content_offset(30);
+  inner->set_geometry(5, 10, 80, 60);
   auto *const leaf = new Probe("leaf", events, inner);
-  leaf->set_geometry(2, 35, 60, 40);
+  leaf->set_geometry(2, 5, 60, 40);
   root.send_mouse_event(MouseEventType::Wheel, 20, 40, -0.25f, 0.75f);
   require_events(events, {
     { "root", "enter", SkPoint::Make(20, 40) },
@@ -1339,6 +1317,95 @@ void test_scroll_area_stretch_width() {
   require_near(row->height(), 68.0f, "列表条目保留期望高度");
 }
 
+/** 验证内边距和间距参与测量，滚动条槽仅在内容溢出时占宽。 */
+void test_scroll_area_padding_and_spacing() {
+  using ui::layout::Insets;
+  ScrollArea area;
+  area.resize(120.0f, 100.0f);
+  auto *const first = new Widget(&area);
+  first->set_preferred_size(50.0f, 38.0f);
+  first->set_margin(Insets(2.0f, 3.0f, 4.0f, 5.0f));
+  auto *const hidden = new Widget(&area);
+  hidden->set_preferred_height(500.0f);
+  hidden->set_visible(false);
+  auto *const second = new Widget(&area);
+  second->set_preferred_size(70.0f, 45.0f);
+
+  area.update_layout();
+  require_near(area.desired_size().height(), 91.0f, "默认没有内边距和间距");
+  require_near(first->width(), 114.0f, "未溢出时不预留滚动条槽");
+  area.set_padding(Insets(6.0f, 8.0f, 10.0f, 12.0f));
+  area.set_spacing(7.0f);
+  area.update_layout();
+
+  require_near(area.desired_size().width(), 86.0f, "期望宽度包含内边距但不包含滚动条槽");
+  require_near(area.desired_size().height(), 118.0f, "上下内边距和可见条目间距参与测量");
+  require_near(first->x(), 2.0f, "第一项在内容层内保留左侧外边距");
+  require_near(first->y(), 3.0f, "第一项在内容层内保留顶部外边距");
+  require_near(first->width(), 86.0f, "条目宽度扣除内外边距和滚动条槽");
+  require_near(second->y(), 53.0f, "跳过隐藏项，只在可见条目之间加一次间距");
+  require_near(area.max_scroll(), 18.0f, "滚动范围包含底部内边距");
+
+  area.resize(120.0f, 118.0f);
+  area.update_layout();
+  require_near(area.max_scroll(), 0.0f, "视口恰好容纳内容时不需要滚动");
+  require_near(first->width(), 98.0f, "滚动条消失后恢复条目的可用宽度");
+}
+
+/** 验证内边距、滚动条槽和滚动中的鼠标捕获。 */
+void test_scroll_area_scrollbar_gutter() {
+  AnimationScope animation;
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 160, 140);
+  auto *const area = new ScrollArea(&root);
+  area->set_geometry(10, 10, 100, 80);
+  area->set_padding(ui::layout::Insets(4.0f, 6.0f, 3.0f, 8.0f));
+  auto *const row = new Probe("row", events, area);
+  row->set_fixed_size(140.0f, 160.0f);
+  auto *const background = new Border(row);
+  background->set_geometry(0, 0, 140, 160);
+  background->set_background(ColorFromARGB(255, 0, 255, 0));
+  root.update_layout();
+
+  const auto info = SkImageInfo::MakeN32Premul(160, 140);
+  const auto surface = SkSurfaces::Raster(info);
+  auto *const canvas = surface->getCanvas();
+  canvas->clear(skia_colors::white);
+  area->render(canvas);
+  std::vector<std::uint32_t> pixels(info.width() * info.height());
+  const auto stride = info.width() * sizeof(std::uint32_t);
+  require(surface->readPixels(info, pixels.data(), stride, 0, 0), "读取滚动区域像素");
+  const auto row_start = 30 * info.width();
+  require(pixels[row_start + 12] == 0xffffffff, "左侧内边距没有被条目绘制覆盖");
+  require(pixels[12 * info.width() + 20] == 0xffffffff, "顶部内边距没有被条目绘制覆盖");
+  require(pixels[row_start + 94] == 0xff00ff00, "超宽条目在内容视口内正常绘制");
+  require(pixels[row_start + 100] == 0xffffffff, "滚动条左侧间隔没有被条目绘制覆盖");
+  const auto thumb = pixels[row_start + 104];
+  require(
+    thumb != 0xffffffff && (thumb & 0x00ffff) == ((thumb >> 8) & 0x00ffff),
+    "滑块绘制在空白槽里，而不是叠在彩色条目上"
+  );
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 100, 30);
+  root.send_mouse_event(MouseEventType::LeftReleased, 100, 30);
+  require(event_count(events, "row", "enter") == 0, "槽内鼠标不命中超出视口的条目");
+  require(event_count(events, "row", "left_pressed") == 0, "槽内点击不转发给条目");
+  root.send_mouse_event(MouseEventType::LeftPressed, 94, 30);
+  require(event_count(events, "row", "left_pressed") == 1, "内容视口内的条目仍可点击");
+  root.send_mouse_event(MouseEventType::Wheel, 94, 30, 0, -1);
+  animation.finish();
+  require_near(area->scroll_offset(), 40.0f, "按住条目时仍能滚动");
+  root.send_mouse_event(MouseEventType::LeftReleased, 100, 30);
+  const auto release = std::ranges::find_if(events, [](const Event &event) {
+    return event.name == "row" && event.type == "left_released";
+  });
+  require(
+    release != events.end() && release->position == SkPoint::Make(86.0f, 54.0f),
+    "在槽内松开时，原捕获条目收到按当前滚动位置换算的坐标"
+  );
+}
+
 /** 验证顶部对齐的布局按尺寸约束排列，即使无需分配多余空间。 */
 void test_vbox_constrained_desired_height() {
   using namespace ui::layout;
@@ -1545,6 +1612,12 @@ constexpr std::array kTestCases {
   TestCase { "text_pixel_alignment", "界面字体 hinting 和设备像素对齐", test_text_pixel_alignment },
   TestCase { "svg_device_rendering", "SVG 设备像素对齐和矢量缩放", test_svg_device_rendering },
   TestCase { "scroll_area_stretch_width", "滚动内容随视口拉伸", test_scroll_area_stretch_width },
+  TestCase { "scroll_area_padding_and_spacing",
+             "滚动区域的内边距、间距和宽度分配",
+             test_scroll_area_padding_and_spacing },
+  TestCase { "scroll_area_scrollbar_gutter",
+             "滚动条槽与内容绘制和命中隔离",
+             test_scroll_area_scrollbar_gutter },
   TestCase { "vbox_constrained_desired_height",
              "顶部对齐布局的尺寸约束",
              test_vbox_constrained_desired_height },
