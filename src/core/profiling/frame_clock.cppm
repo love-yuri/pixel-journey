@@ -14,7 +14,7 @@ namespace profiling {
 struct FrameClock {
   /**
    * 当前帧时间 - 单位 微秒
-   * 每帧render时更新，永远不要手动更新或者赋值
+   * 每帧开始以及输入事件到达时由窗口循环更新，其余代码永远不要手动更新或者赋值
    * 提升访问性能，直接暴露接口
    */
   std::uint64_t now = 0;

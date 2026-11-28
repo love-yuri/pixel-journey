@@ -90,6 +90,10 @@ class ScrollArea : public Widget {
 
 public:
   explicit ScrollArea(Widget *parent = nullptr);
+
+  /** 取消尚未结束的滚动和滚动条动画，避免动画管理器继续访问已销毁的控件。 */
+  ~ScrollArea() override;
+
   void paint(SkCanvas *canvas) override;
   void render(SkCanvas *canvas) override;
   void layout_children() override;
@@ -154,7 +158,7 @@ private:
   static constexpr float kBarPadding = 4;          // 滚动条边距
   static constexpr float kMinThumbH = 24;          // 滑块最小高度
   static constexpr float kScrollSpeed = 40;        // 滚轮速度（像素/档）
-  static constexpr float kSmoothScrollMs = 180.0f; // 滚动平滑时长
+  static constexpr float kSmoothScrollMs = 200.0f; // 滚轮动画时长
   static constexpr float kActivateMs = 160.0f;     // 滚动条激活动画时长
   static constexpr float kFadeDelayMs = 360.0f;    // 停止交互后淡出延迟
   static constexpr float kFadeMs = 420.0f;         // 滚动条淡出时长
@@ -162,6 +166,10 @@ private:
 
 ScrollArea::ScrollArea(Widget *parent) : Widget(parent) {
   set_layout(new ScrollLayout());
+}
+
+ScrollArea::~ScrollArea() {
+  animation_manager->cancel(this);
 }
 
 void ScrollArea::mouse_move(const float x, const float y) {
@@ -187,7 +195,10 @@ void ScrollArea::mouse_left_pressed(const float x, const float y) {
       pressed_ = true;
       thumb_dragging_ = true;
       thumb_drag_start_y_ = y;
+      // 终止进行中的滚轮动画和滚动条动画，拖动期间滚动位置只由滑块决定
+      animation_manager->cancel(this);
       drag_start_scroll_ = scroll_offset_;
+      target_scroll_offset_ = scroll_offset_;
       // 拖拽即时显示滚动条，并重置淡出计时
       fading_out_ = false;
       last_interaction_time_ = frame_clock.now;
@@ -202,7 +213,7 @@ SkPoint ScrollArea::mouse_content_position(const float x, const float y) const {
   return SkPoint::Make(x, y + scroll_offset_);
 }
 
-void ScrollArea::on_mouse_wheel(const float delta_x, float const delta_y) {
+void ScrollArea::on_mouse_wheel(const float delta_x, const float delta_y) {
   const float view_h = height();
   const float max_scroll = std::max(0.f, content_height_ - view_h);
   const float next = std::clamp(target_scroll_offset_ - delta_y * kScrollSpeed, 0.f, max_scroll);
@@ -210,12 +221,10 @@ void ScrollArea::on_mouse_wheel(const float delta_x, float const delta_y) {
     return;
   }
 
+  // 目标在上一档的目标上累积；动画中途再次滚动时从当前位置重新过渡，不会跳变
   target_scroll_offset_ = next;
   start_animation<&ScrollArea::set_scroll_offset>(
-    scroll_offset_,
-    target_scroll_offset_,
-    kSmoothScrollMs,
-    CubicBezier(0.22f, 0.9f, 0.22f, 1.0f)
+    scroll_offset_, target_scroll_offset_, kSmoothScrollMs, CubicBezier::EaseOut()
   );
 
   activate_scrollbar();

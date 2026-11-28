@@ -334,6 +334,9 @@ public:
   /** 推进测试帧时间，使本用例已启动的滚动和反馈动画确定性完成，无需等待。 */
   void finish();
 
+  /** 推进指定毫秒并更新动画，模拟动画进行中的一个渲染帧。 */
+  void advance(std::uint64_t milliseconds);
+
 private:
   ui::animation::AnimationManager manager_;           // 本用例独立的动画管理器
   ui::animation::AnimationManager *previous_manager_; // 原动画管理器
@@ -354,6 +357,11 @@ void AnimationScope::finish() {
   constexpr std::uint64_t kFrameStep = 1'000'000; // 测试专用的一秒帧步长，单位为微秒
   profiling::frame_clock.now += kFrameStep;
   require(!manager_.update(), "本轮动画应全部完成");
+}
+
+void AnimationScope::advance(const std::uint64_t milliseconds) {
+  profiling::frame_clock.now += milliseconds * 1000;
+  manager_.update();
 }
 
 /** 验证无 move 直接按下时，整条路径先 enter，随后再处理 pressed。 */
@@ -1115,6 +1123,58 @@ void test_scroll_area_wheel_limits() {
   require(offsets.size() == at_bottom, "已到底部时继续向下不产生位置变化");
 }
 
+/** 验证滚轮滚动逐帧平滑过渡到目标，中途反向不跳变，拖动滑块会终止进行中的动画。 */
+void test_scroll_area_wheel_animation() {
+  AnimationScope animation;
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 200);
+  auto *const area = new ScrollArea(&root);
+  area->set_geometry(10, 10, 100, 100);
+  auto *const content = new Probe("content", events, area);
+  content->set_min_size(100, 300);
+  content->set_max_size(100, 300);
+  area->layout_children();
+  constexpr std::uint64_t kFrameMs = 16; // 模拟的逐帧间隔
+  constexpr int kFinishFrames = 20;      // 足以完成滚轮动画的帧数
+
+  // 滚动一档后经过一帧，位置位于起点和目标之间，而不是直接到达目标
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -1);
+  animation.advance(kFrameMs);
+  const auto first = area->scroll_offset();
+  require(first > 0 && first < 40, "滚轮后的首帧位置应位于起点和目标之间");
+
+  // 动画进行中按下滑块，之后滚动位置不再被动画改写
+  root.send_mouse_event(MouseEventType::LeftPressed, 104, 20);
+  animation.advance(kFrameMs);
+  animation.finish();
+  require(area->scroll_offset() == first, "拖动滑块应终止进行中的滚轮动画");
+  root.send_mouse_event(MouseEventType::LeftReleased, 250, 250);
+
+  // 再次滚动一档，逐帧推进时位置单调增加并停在目标位置
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -1);
+  auto previous = first;
+  for (int frame = 0; frame < kFinishFrames; ++frame) {
+    animation.advance(kFrameMs);
+    const auto offset = area->scroll_offset();
+    require(offset >= previous, "滚动动画过程中位置不应回退");
+    previous = offset;
+  }
+  require_near(previous, first + 40, "动画结束后到达目标位置");
+
+  // 动画进行中反向滚动一档，从当前位置平滑返回
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -1);
+  animation.advance(kFrameMs * 2);
+  const auto before = area->scroll_offset();
+  require(before > previous && before < previous + 40, "反向前滚轮动画应仍在进行中");
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, 1);
+  animation.advance(kFrameMs);
+  const auto reversed = area->scroll_offset();
+  require(reversed < before && reversed > previous, "反向滚动应从当前位置平滑返回");
+  animation.finish();
+  require_near(area->scroll_offset(), previous, "反向滚动结束后回到上一档位置");
+}
+
 /** 验证内容未溢出时滚轮仍传递给内容，但不会产生滚动或动画位置变化。 */
 void test_scroll_area_without_overflow() {
   AnimationScope animation;
@@ -1439,6 +1499,9 @@ constexpr std::array kTestCases {
   TestCase { "scroll_area_wheel_limits",
              "真实滚动方向、边界与连续输入",
              test_scroll_area_wheel_limits },
+  TestCase { "scroll_area_wheel_animation",
+             "滚轮滚动的逐帧过渡、反向与拖动终止",
+             test_scroll_area_wheel_animation },
   TestCase { "scroll_area_without_overflow",
              "无溢出内容的滚轮处理",
              test_scroll_area_without_overflow },
