@@ -16,3 +16,4 @@ export import :scroll_area;
 export import :context_menu;
 export import :page_view;
 export import :navigation_view;
+export import :image;
