@@ -174,6 +174,8 @@ void onMouseButtonStatic(GLFWwindow *window, const int button, const int action,
 void onScrollStatic(GLFWwindow *window, const double xoffset, const double yoffset) {
   const auto self = static_cast<Window *>(glfwGetWindowUserPointer(window));
   if (self->visible_) {
+    // 空闲等待可能跨过整个动画时长，滚轮动画从事件到达时开始计时。
+    profiling::frame_clock.update();
     double x, y;
     glfwGetCursorPos(window, &x, &y);
     self->cursor_x = static_cast<float>(x);
