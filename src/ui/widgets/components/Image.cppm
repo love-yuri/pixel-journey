@@ -27,10 +27,11 @@ public:
   explicit Image(Widget *parent);
 
   /**
-   * 从uri中加载图片
-   * @param uri 图片url
+   * 从二进制数据中加载图片
+   * @param data 图片二进制数据
+   * @param size 图片大小
    */
-  void load_from_uri(std::string_view uri, std::string_view data);
+  void load_from_data(const void* data, std::size_t size);
 
   /**
    * 重写render
@@ -45,7 +46,7 @@ public:
 protected:
   std::optional<RenderSvg> render_svg_; // svg 节点
   sk_sp<SkImage> image_;                // 最终渲染image
-  float radius_;                        // 图片圆角
+  float radius_ = 0;                    // 图片圆角
 
   /**
    * image的计算size由图片提供
@@ -56,11 +57,11 @@ protected:
 Image::Image(Widget *parent) : Widget(parent) {
 }
 
-void Image::load_from_uri(std::string_view uri, std::string_view data) {
-  const auto sk_data = SkData::MakeWithCopy(data.data(), data.size());
+void Image::load_from_data(const void* data, const std::size_t size) {
+  const auto sk_data = SkData::MakeWithCopy(data, size);
   const auto image = images::DeferredFromEncodedData(sk_data);
-  yuri::info("size: w -> {}, h -> {}", image->width(), image->height());
   image_ = image;
+  clear_preferred_size();
 }
 
 void Image::render(SkCanvas *canvas) {
