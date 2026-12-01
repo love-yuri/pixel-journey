@@ -119,6 +119,9 @@ public:
     return preferred_height_;
   }
 
+  /** 清空预期尺寸并触发重新绘制 */
+  void clear_preferred_size();
+
   /**
    * 设置显式期望尺寸，并触发自身及祖先重新测量和布局；实际尺寸由父布局分配。
    * @param width 非负且有限的期望宽度
@@ -774,6 +777,11 @@ SkSize Widget::measure_content() const {
     height = std::max(height, desired.height() + margin.top + margin.bottom);
   }
   return { width, height };
+}
+
+void Widget::clear_preferred_size() {
+  preferred_width_ = preferred_height_ = std::nullopt;
+  mark_layout_dirty();
 }
 
 void Widget::set_preferred_size(const float width, const float height) noexcept {
