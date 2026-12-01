@@ -24,7 +24,8 @@ using ::glfwSetCursorEnterCallback;
 using ::glfwSetScrollCallback;
 using ::glfwSetWindowUserPointer;
 using ::glfwGetWindowUserPointer;
-using ::glfwPollEvents;
+using ::glfwSetWindowShouldClose;
+using ::glfwSetWindowCloseCallback;
 using ::glfwMakeContextCurrent;
 using ::glfwGetCursorPos;
 using ::glfwSetWindowPos;
@@ -35,6 +36,7 @@ using ::glfwCreateStandardCursor;
 using ::glfwSetCursor;
 using ::glfwPostEmptyEvent;
 using ::glfwWaitEventsTimeout;
+using ::glfwFocusWindow;
 
 constexpr auto left_mouse_button = GLFW_MOUSE_BUTTON_LEFT;
 constexpr auto right_mouse_button = GLFW_MOUSE_BUTTON_RIGHT;
@@ -71,16 +73,16 @@ enum class CursorType {
   NotAllowed = GLFW_NOT_ALLOWED_CURSOR,
 };
 
-class Application final {
+class GlfwApplication final {
 public:
   /** 初始化 GLFW 并设置窗口创建选项。 */
-  explicit Application();
+  explicit GlfwApplication();
 
   /** 关闭 GLFW 并释放平台资源。 */
-  ~Application();
+  ~GlfwApplication();
 };
 
-Application::Application() {
+GlfwApplication::GlfwApplication() {
 #ifdef __linux__
   glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_WAYLAND);
 #endif
@@ -109,7 +111,7 @@ Application::Application() {
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 }
 
-Application::~Application() {
+GlfwApplication::~GlfwApplication() {
   glfwTerminate();
 }
 
@@ -148,7 +150,14 @@ std::vector<const char *> get_vk_extensions() {
  * @return 窗口指针
  */
 GLFWwindow *create_window(const int width, const int height, const std::string &title) {
-  return glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
+  if (auto *const window = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr)) {
+    return window;
+  }
+  const char *description = nullptr;
+  glfwGetError(&description);
+  throw std::runtime_error(
+    std::format("GLFW 创建窗口失败: {}", description ? description : "未知错误")
+  );
 }
 
 /**
@@ -157,6 +166,14 @@ GLFWwindow *create_window(const int width, const int height, const std::string &
  */
 void destroy_window(GLFWwindow *window) {
   glfwDestroyWindow(window);
+}
+
+/**
+ * 检查 GLFW 窗口是否已显示且未最小化。
+ * @param window 窗口指针。
+ */
+bool is_window_drawable(GLFWwindow *window) {
+  return glfwGetWindowAttrib(window, GLFW_VISIBLE) && !glfwGetWindowAttrib(window, GLFW_ICONIFIED);
 }
 
 /**

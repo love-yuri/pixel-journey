@@ -19,7 +19,7 @@ using namespace skia;
  * 全局vulkan上下文
  */
 class VulkanContext final {
-  glfw::Application app{};                   // glfw app
+  glfw::GlfwApplication app_ {};             // GLFW 初始化和清理
   DebugUtilsMessengerEXT debug_messenger_{}; // debug_messenger
 
 public:

@@ -34,8 +34,10 @@ static void create_right_widget(Splitter* splitter) {
   widget->set_layout(layout);
 }
 
+/** 打开两个可独立交互的窗口，演示共享事件循环。 */
 int main() {
-  Window window(1080, 720, "yuri");
+  Application app;
+  Window window(1080, 720, "Pixel Journey");
   window.set_layout(new HBoxLayout());
 
   const auto splitter = new Splitter(&window);
@@ -48,4 +50,7 @@ int main() {
   create_right_widget(splitter);
 
   window.show();
+  app.add(&window);
+
+  app.run();
 }
