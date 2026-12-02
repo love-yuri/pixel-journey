@@ -1,13 +1,16 @@
 module;
+
+#ifdef __linux__
 #define GLFW_INCLUDE_NONE
 #define GLFW_EXPOSE_NATIVE_WAYLAND
 #include <GLFW/glfw3.h>
 #include <GLFW/glfw3native.h>
-
 #include "cursor-shape-v1-client-protocol.h"
+#endif
 
 export module yuri.glfw.wayland_cursor;
 
+#ifdef __linux__
 import std;
 import yuri.glfw.api;
 
@@ -257,3 +260,5 @@ void WaylandCursor::apply() const {
 }
 
 } // namespace glfw
+
+#endif
