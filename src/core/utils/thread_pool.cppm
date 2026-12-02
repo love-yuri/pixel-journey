@@ -93,4 +93,9 @@ private:
   }
 };
 
-export auto thread_manager = std::make_shared<ThreadPool>(5);
+ThreadPool *instance() {
+  static ThreadPool instance(5);
+  return &instance;
+}
+
+export auto thread_manager = instance();
