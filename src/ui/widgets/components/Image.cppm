@@ -22,7 +22,8 @@ export namespace ui::widgets {
 class Image : public Widget {
 public:
   /**
-   * 默认构造
+   * 创建图片控件。
+   * @param parent 父控件
    */
   explicit Image(Widget *parent);
 
@@ -31,10 +32,17 @@ public:
    * @param data 图片二进制数据
    * @param size 图片大小
    */
-  void load_from_data(const void* data, std::size_t size);
+  void load_from_data(const void *data, std::size_t size);
 
   /**
-   * 重写render
+   * 设置已解码的图片，供多个控件复用。
+   * @param image 图片，空指针清除内容
+   */
+  void set_image(sk_sp<SkImage> image);
+
+  /**
+   * 将图片绘制到圆角裁剪区域。
+   * @param canvas 目标画布
    */
   void render(SkCanvas *canvas) override;
 
@@ -49,7 +57,8 @@ protected:
   float radius_ = 0;                    // 图片圆角
 
   /**
-   * image的计算size由图片提供
+   * 根据图片的原始宽高测量期望尺寸。
+   * @return 图片尺寸，无图片时为空
    */
   SkSize measure_content() const override;
 };
@@ -57,11 +66,15 @@ protected:
 Image::Image(Widget *parent) : Widget(parent) {
 }
 
-void Image::load_from_data(const void* data, const std::size_t size) {
+void Image::load_from_data(const void *data, const std::size_t size) {
   const auto sk_data = SkData::MakeWithCopy(data, size);
-  const auto image = images::DeferredFromEncodedData(sk_data);
-  image_ = image;
+  set_image(images::DeferredFromEncodedData(sk_data));
+}
+
+void Image::set_image(sk_sp<SkImage> image) {
+  image_ = std::move(image);
   clear_preferred_size();
+  mark_layout_dirty();
 }
 
 void Image::render(SkCanvas *canvas) {

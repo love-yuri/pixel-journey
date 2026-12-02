@@ -17,3 +17,5 @@ export import :context_menu;
 export import :page_view;
 export import :navigation_view;
 export import :image;
+export import :avatar;
+export import :progress_bar;
