@@ -9,13 +9,16 @@ import std;
 import yuri.ui.layout.core;
 import yuri.ui.render;
 import yuri.ui.animation;
+import yuri.ui.theme;
 import yuri.skia.resource;
 import :base;
+import :themed;
 import yuri.core;
 
 using namespace ui::render;
 using namespace ui::layout;
 using namespace ui::animation;
+using namespace ui::theme;
 using namespace skia;
 
 export namespace ui::widgets {
@@ -26,6 +29,13 @@ enum class ButtonState : unsigned char {
   Hovered,  // 悬停状态
   Pressed,  // 按下状态
   Disabled, // 禁用状态
+};
+
+/** 按钮外观变体。 */
+enum class ButtonVariant : unsigned char {
+  Default, // 默认（次操作）
+  Primary, // 主操作
+  Ghost,   // 幽灵（透明底）
 };
 
 /** 一个状态下的完整按钮样式，颜色和内容度量具有相同的状态作用域。 */
@@ -85,6 +95,14 @@ struct ButtonStyles {
   [[nodiscard]] const ButtonStyle &for_state(ButtonState state) const noexcept;
 };
 
+/**
+ * 创建指定变体的四态按钮样式快照。
+ * @param variant 按钮外观变体
+ * @param theme 主题令牌来源
+ * @return 按钮各个交互状态的样式
+ */
+ButtonStyles make_button_styles(ButtonVariant variant, const Theme &theme);
+
 /** 使用独立样式对象描述外观、保留鼠标交互职责的按钮。 */
 class Button : public Widget {
 public:
@@ -104,9 +122,27 @@ public:
 
   /**
    * 应用样式并更新本地内容区域和期望尺寸，保留调用者设置的尺寸约束。
+   * 样式来源切换为 Custom，之后不再跟随主题。
    * @param style 四种状态的按钮样式
    */
   void set_style(const ButtonStyles &style);
+
+  /**
+   * 设置外观变体并按当前主题重建样式，样式来源切换为 Themed。
+   * @param variant 外观变体
+   */
+  void set_variant(ButtonVariant variant);
+
+  /** 获取当前外观变体。 */
+  [[nodiscard]] ButtonVariant variant() const noexcept {
+    return variant_;
+  }
+
+  /**
+   * 设置样式覆盖回调，在主题生成样式后逐状态调整。
+   * @param callback 覆盖回调，接收待调整样式与当前主题
+   */
+  void set_style_override(std::function<void(ButtonStyles &, const Theme &)> callback);
 
   /**
    * 绘制按钮背景、边框和文字。
@@ -151,11 +187,20 @@ public:
   void set_text_alignment(Alignment alignment);
 
 protected:
-  RenderText render_text_;        // 文字节点
-  RenderBorder render_border_ {}; // border节点
-  RenderBackground render_bg_ {}; // background节点
-  ButtonStyles style_;            // 四种状态的独立样式快照
-  bool enabled_ = true;           // 是否允许交互
+  RenderText render_text_;                                      // 文字节点
+  RenderBorder render_border_ {};                               // border节点
+  RenderBackground render_bg_ {};                               // background节点
+  ButtonStyles style_;                                          // 四种状态的独立样式快照
+  ButtonVariant variant_ = ButtonVariant::Default;              // 外观变体
+  StyleSource source_ = StyleSource::Themed;                    // 样式来源
+  std::function<void(ButtonStyles &, const Theme &)> override_; // 样式覆盖回调
+  bool enabled_ = true;                                         // 是否允许交互
+
+  /** 按当前变体与主题重建样式快照。 */
+  void restyle();
+
+  /** 主题变更时重建样式，Custom 来源保持不变。 */
+  void on_theme_changed();
 
   /** 应用当前状态的完整样式，并统一更新本地内容区域。 */
   void update_visual_state();
@@ -190,6 +235,12 @@ protected:
    * @param y 鼠标本地纵坐标
    */
   void on_mouse_left_released(float x, float y) override;
+
+private:
+  Insets applied_padding_;             // 已应用的内容内边距
+  float applied_border_width_ = -1.0f; // 已应用的边框宽度，负值表示未应用
+  float applied_font_size_ = -1.0f;    // 已应用的字号，负值表示未应用
+  Connection theme_conn_;              // 主题订阅连接，最后析构
 };
 
 ButtonStyle &ButtonStyles::for_state(const ButtonState state) noexcept {
@@ -212,6 +263,46 @@ const ButtonStyle &ButtonStyles::for_state(const ButtonState state) const noexce
   return normal;
 }
 
+ButtonStyles make_button_styles(const ButtonVariant variant, const Theme &theme) {
+  const auto &colors = theme.colors;
+  const auto &metrics = theme.metrics;
+
+  ButtonStyle normal {
+    .background = colors.surface,
+    .border = colors.border,
+    .foreground = colors.text_title,
+    .padding = metrics.pad_control,
+    .border_width = 1.0f,
+    .radius = metrics.radius,
+  };
+  switch (variant) {
+    case ButtonVariant::Default: break;
+    case ButtonVariant::Primary:
+      normal.background = colors.accent;
+      normal.border = skia_colors::transparent;
+      normal.foreground = colors.accent_fg;
+      normal.border_width = 0.0f;
+      break;
+    case ButtonVariant::Ghost:
+      normal.background = skia_colors::transparent;
+      normal.border = skia_colors::transparent;
+      normal.border_width = 0.0f;
+      break;
+  }
+
+  ButtonStyles styles { normal, normal, normal, normal };
+  if (variant == ButtonVariant::Primary) {
+    styles.hovered.background = colors.accent_hover;
+    styles.pressed.background = colors.accent_pressed;
+  } else {
+    styles.hovered.background = colors.surface_hover;
+    styles.pressed.background = colors.surface_pressed;
+  }
+  styles.disabled.background = colors.disabled_bg;
+  styles.disabled.foreground = colors.disabled_fg;
+  return styles;
+}
+
 Button::Button(const std::string_view text, Widget *parent) : Widget(parent) {
   render_text_.set_text_and_alignment(text, Alignment::Center);
 
@@ -222,12 +313,43 @@ Button::Button(const std::string_view text, Widget *parent) : Widget(parent) {
   set_min_size(ButtonStyle::kMinWidth, ButtonStyle::kMinHeight);
   const auto desired = desired_size();
   resize(desired.width(), desired.height());
+
+  // 订阅主题变更，连接句柄最后析构，保证先于其他成员断开
+  theme_conn_ = theme_changed().connect([this](const Theme &) { on_theme_changed(); });
 }
 
 void Button::set_style(const ButtonStyles &style) {
   style_ = style;
+  source_ = StyleSource::Custom;
   mark_layout_dirty();
   update_visual_state();
+}
+
+void Button::set_variant(const ButtonVariant variant) {
+  variant_ = variant;
+  source_ = StyleSource::Themed;
+  restyle();
+}
+
+void Button::set_style_override(std::function<void(ButtonStyles &, const Theme &)> callback) {
+  override_ = std::move(callback);
+  restyle();
+}
+
+void Button::restyle() {
+  style_ = make_button_styles(variant_, theme::theme());
+  if (override_) {
+    override_(style_, theme::theme());
+  }
+  mark_layout_dirty();
+  update_visual_state();
+}
+
+void Button::on_theme_changed() {
+  if (source_ == StyleSource::Custom) {
+    return;
+  }
+  restyle();
 }
 
 void Button::set_text(const std::string_view text) {
@@ -309,6 +431,14 @@ ButtonState Button::state() const noexcept {
 void Button::update_visual_state() {
   auto &next_style = style_.for_state(state());
 
+  // 几何属性与颜色属性分离，仅几何变化时重新布局内容区域
+  const bool geometry_changed = next_style.padding != applied_padding_
+                                || next_style.border_width != applied_border_width_
+                                || next_style.font_size != applied_font_size_;
+  applied_padding_ = next_style.padding;
+  applied_border_width_ = next_style.border_width;
+  applied_font_size_ = next_style.font_size;
+
   // bg
   render_bg_.set_color(next_style.background);
   render_bg_.radius = &next_style.radius;
@@ -323,7 +453,9 @@ void Button::update_visual_state() {
   render_text_.set_font_size(next_style.font_size);
 
   // 重新布局
-  layout_children();
+  if (geometry_changed) {
+    layout_children();
+  }
 }
 
 void Button::on_mouse_enter(const float x, const float y) {

@@ -3,17 +3,27 @@ export module yuri.ui.widgets:avatar;
 import std;
 import yuri.skia.api;
 import yuri.ui.layout.core;
+import yuri.ui.theme;
 import :border;
 import :image;
 import :text;
+import :themed;
 
 using namespace skia;
 using namespace ui::layout;
+using namespace ui::theme;
 
 export namespace ui::widgets {
 
+/** 头像颜色组。 */
+struct AvatarColors {
+  SkColor ring = 0;       // 外环颜色
+  SkColor background = 0; // 占位背景色
+  SkColor foreground = 0; // 占位文字颜色
+};
+
 /** 带环形边缘和文字占位的圆形头像。 */
-class Avatar final : public Widget {
+class Avatar final : public Widget, public Themed<Avatar, AvatarColors> {
 public:
   /**
    * 创建固定尺寸的头像。
@@ -36,12 +46,22 @@ public:
   void set_fallback(std::string_view text) const;
 
   /**
-   * 设置头像外环与占位区的颜色。
+   * 设置头像外环与占位区的颜色（逃生口）；样式来源切换为 Custom。
    * @param ring 外环颜色
    * @param background 占位背景色
    * @param foreground 占位文字颜色
    */
-  void set_colors(SkColor ring, SkColor background, SkColor foreground) const;
+  void set_colors(SkColor ring, SkColor background, SkColor foreground);
+
+  /**
+   * 生成主题头像颜色组，供 Themed 混入使用。
+   * @param theme 主题令牌来源
+   * @return 头像颜色组
+   */
+  [[nodiscard]] AvatarColors make_style(const Theme &theme) const;
+
+  /** 应用颜色组到外环、占位底和占位文字。 */
+  void on_style_changed() const;
 
   /** 将头像图片与占位区域重叠布局。 */
   void layout_children() override;
@@ -77,11 +97,22 @@ void Avatar::set_fallback(const std::string_view text) const {
   fallback_->set_text(text);
 }
 
-void Avatar::set_colors(const SkColor ring, const SkColor background, const SkColor foreground
-) const {
-  ring_->set_background(ring);
-  surface_->set_background(background);
-  fallback_->set_color(foreground);
+void Avatar::set_colors(const SkColor ring, const SkColor background, const SkColor foreground) {
+  set_style({ ring, background, foreground });
+}
+
+AvatarColors Avatar::make_style(const Theme &theme) const {
+  return {
+    .ring = theme.colors.avatar_ring,
+    .background = theme.colors.avatar_surface,
+    .foreground = theme.colors.text_muted,
+  };
+}
+
+void Avatar::on_style_changed() const {
+  ring_->set_background(style_.ring);
+  surface_->set_background(style_.background);
+  fallback_->set_color(style_.foreground);
 }
 
 void Avatar::layout_children() {

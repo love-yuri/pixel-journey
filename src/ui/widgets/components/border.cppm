@@ -2,13 +2,16 @@ export module yuri.ui.widgets:border;
 
 import std;
 import :base;
+import :themed;
 import yuri.ui.layout.core;
 import yuri.ui.render;
+import yuri.ui.theme;
 import yuri.skia.resource;
 
 using namespace skia;
 using namespace ui::layout;
 using namespace ui::render;
+using namespace ui::theme;
 
 namespace {
 
@@ -33,8 +36,21 @@ public:
 
 export namespace ui::widgets {
 
+/** 卡片样式。 */
+struct CardStyle {
+  SkColor background = 0; // 背景颜色
+  float radius = 0.0f;    // 圆角
+  Insets padding {};      // 内边距
+};
+
+/** 卡片样式变体。 */
+enum class CardVariant : unsigned char {
+  Card,  // 资料卡
+  Inset, // 内嵌信息
+};
+
 /** 提供背景、统一圆角和内边距的单子控件容器。 */
-class Border : public Widget {
+class Border : public Widget, public Themed<Border, CardStyle> {
 public:
   /**
    * 创建背景透明、圆角和内边距均为零的容器。
@@ -48,7 +64,7 @@ public:
   }
 
   /**
-   * 设置背景颜色。
+   * 设置背景颜色（逃生口）；样式来源切换为 Custom。
    * @param color 背景颜色，支持透明度
    */
   void set_background(SkColor color) noexcept;
@@ -59,7 +75,7 @@ public:
   }
 
   /**
-   * 设置背景的圆角半径，不裁剪子控件。
+   * 设置背景的圆角半径，不裁剪子控件（逃生口）；样式来源切换为 Custom。
    * @param radius 非负且有限的圆角半径
    */
   void set_radius(float radius) noexcept;
@@ -76,10 +92,31 @@ public:
   void set_padding(float padding) noexcept;
 
   /**
-   * 设置各边内边距，并触发重新布局。
+   * 设置各边内边距，并触发重新布局（逃生口）；样式来源切换为 Custom。
    * @param padding 各边均非负且有限的内边距
    */
   void set_padding(const Insets &padding) noexcept;
+
+  /**
+   * 设置卡片样式变体并按当前主题重建样式，样式来源切换为 Themed。
+   * @param variant 卡片样式变体
+   */
+  void set_variant(CardVariant variant);
+
+  /** 获取当前卡片样式变体。 */
+  [[nodiscard]] CardVariant variant() const noexcept {
+    return variant_;
+  }
+
+  /**
+   * 生成主题卡片样式，供 Themed 混入使用。
+   * @param theme 主题令牌来源
+   * @return 卡片样式
+   */
+  [[nodiscard]] CardStyle make_style(const Theme &theme) const;
+
+  /** 应用样式快照到背景、圆角和内边距。 */
+  void on_style_changed();
 
   /** 获取唯一的子控件，没有内容时返回空指针。 */
   [[nodiscard]] Widget *child() const noexcept {
@@ -110,10 +147,11 @@ protected:
   [[nodiscard]] SkSize measure_content() const override;
 
 private:
-  SkColor bg_ = skia_colors::transparent; // 背景颜色
-  float radius_ = 0.0f;                   // 统一圆角半径
-  Insets padding_;                        // 四边内边距
-  RenderBackground render_bg_ {};         // 背景绘制节点
+  SkColor bg_ = skia_colors::transparent;   // 背景颜色
+  float radius_ = 0.0f;                     // 统一圆角半径
+  Insets padding_;                          // 四边内边距
+  CardVariant variant_ = CardVariant::Card; // 卡片样式变体
+  RenderBackground render_bg_ {};           // 背景绘制节点
 };
 
 Border::Border(Widget *parent) : Widget(parent) {
@@ -122,11 +160,13 @@ Border::Border(Widget *parent) : Widget(parent) {
 }
 
 void Border::set_background(const SkColor color) noexcept {
+  mark_custom();
   bg_ = color;
   render_bg_.set_color(color);
 }
 
 void Border::set_radius(const float radius) noexcept {
+  mark_custom();
   radius_ = radius;
 }
 
@@ -135,7 +175,42 @@ void Border::set_padding(const float padding) noexcept {
 }
 
 void Border::set_padding(const Insets &padding) noexcept {
+  mark_custom();
   padding_ = padding;
+  mark_layout_dirty();
+}
+
+void Border::set_variant(const CardVariant variant) {
+  variant_ = variant;
+  source_ = StyleSource::Themed;
+  restyle();
+}
+
+CardStyle Border::make_style(const Theme &theme) const {
+  const auto &colors = theme.colors;
+  const auto &metrics = theme.metrics;
+  switch (variant_) {
+    case CardVariant::Card:
+      return {
+      colors.card,
+      metrics.radius_card,
+      metrics.pad_card,
+    };
+    case CardVariant::Inset:
+      return {
+      colors.inset,
+      metrics.radius_inset,
+      metrics.pad_inset,
+    };
+  }
+  return {};
+}
+
+void Border::on_style_changed() {
+  bg_ = style_.background;
+  render_bg_.set_color(bg_);
+  radius_ = style_.radius;
+  padding_ = style_.padding;
   mark_layout_dirty();
 }
 

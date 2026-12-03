@@ -4,6 +4,7 @@
 
 export module yuri.ui.widgets;
 
+export import :themed;
 export import :button;
 export import :icon_button;
 export import :base;

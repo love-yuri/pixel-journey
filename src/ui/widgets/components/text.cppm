@@ -6,18 +6,36 @@ export module yuri.ui.widgets:text;
 
 import std;
 import :base;
+import :themed;
 import yuri.skia.api;
+import yuri.skia.resource;
 import yuri.ui.layout.core;
 import yuri.ui.render;
+import yuri.ui.theme;
 
 using namespace skia;
 using namespace ui::layout;
 using namespace ui::render;
+using namespace ui::theme;
 
 export namespace ui::widgets {
 
+/** 标签文字样式。 */
+struct LabelStyle {
+  float font_size = 14.0f;           // 字号
+  SkColor color = skia_colors::black; // 文字颜色
+};
+
+/** 标签文字角色。 */
+enum class LabelRole : unsigned char {
+  Display, // 展示文字
+  Title,   // 标题文字
+  Body,    // 正文文字
+  Caption, // 辅助文字
+};
+
 /** 提供单行文本绘制和内容尺寸测量的控件。 */
-class Label : public Widget {
+class Label : public Widget, public Themed<Label, LabelStyle> {
 public:
   /**
    * 创建文本控件。
@@ -42,16 +60,37 @@ public:
   void set_context_alignment(Alignment alignment);
 
   /**
-   * 设置字号，并使期望尺寸失效。
+   * 设置字号，并使期望尺寸失效；样式来源切换为 Custom。
    * @param size 字号
    */
   void set_font_size(float size);
 
   /**
-   * 设置文字颜色。
+   * 设置文字颜色；样式来源切换为 Custom。
    * @param color 文字颜色
    */
   void set_color(SkColor color);
+
+  /**
+   * 设置文字角色并按当前主题重建样式，样式来源切换为 Themed。
+   * @param role 文字角色
+   */
+  void set_role(LabelRole role);
+
+  /** 获取当前文字角色。 */
+  [[nodiscard]] LabelRole role() const noexcept {
+    return role_;
+  }
+
+  /**
+   * 生成主题文字样式，供 Themed 混入使用。
+   * @param theme 主题令牌来源
+   * @return 文字样式
+   */
+  [[nodiscard]] LabelStyle make_style(const Theme &theme) const;
+
+  /** 应用样式快照到文本节点。 */
+  void on_style_changed();
 
   /**
    * 设置原始文本，并使期望尺寸失效。
@@ -71,7 +110,8 @@ protected:
   [[nodiscard]] SkSize measure_content() const override;
 
 private:
-  RenderText render_text_; // 字体节点
+  RenderText render_text_;                 // 字体节点
+  LabelRole role_ = LabelRole::Body;       // 文字角色
 };
 
 Label::Label(const std::string_view text, Widget *parent) : Widget(parent), render_text_(text) {
@@ -90,12 +130,38 @@ void Label::set_context_alignment(const Alignment alignment) {
 }
 
 void Label::set_font_size(const float size) {
+  mark_custom();
   render_text_.set_font_size(size);
   mark_layout_dirty();
 }
 
 void Label::set_color(const SkColor color) {
+  mark_custom();
   render_text_.set_color(color);
+}
+
+void Label::set_role(const LabelRole role) {
+  role_ = role;
+  source_ = StyleSource::Themed;
+  restyle();
+}
+
+LabelStyle Label::make_style(const Theme &theme) const {
+  const auto &colors = theme.colors;
+  const auto &metrics = theme.metrics;
+  switch (role_) {
+    case LabelRole::Display: return { metrics.font_display, colors.text_title };
+    case LabelRole::Title: return { metrics.font_title, colors.text_title };
+    case LabelRole::Body: return { metrics.font_body, colors.text_body };
+    case LabelRole::Caption: return { metrics.font_caption, colors.text_muted };
+  }
+  return {};
+}
+
+void Label::on_style_changed() {
+  render_text_.set_font_size(style_.font_size);
+  render_text_.set_color(style_.color);
+  mark_layout_dirty();
 }
 
 void Label::set_text(const std::string_view text) {

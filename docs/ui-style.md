@@ -1,5 +1,8 @@
 # Button 样式
 
+> 主题化样式（`ButtonVariant`、`make_button_styles`）与 `Themed<>` 接入方式见
+> [theme-and-dsl.md](theme-and-dsl.md)。下文的 `set_style` 自定义快照仍是逃生口。
+
 `ButtonStyle` 描述单个状态的完整外观：背景色、边框色、文字色、内边距、边框宽度、圆角和字号。
 
 `ButtonStyles` 包含 `normal`、`hovered`、`pressed`、`disabled` 四份独立的 `ButtonStyle`。这些结构体已有默认值，直接创建 Button 即可使用默认样式：
