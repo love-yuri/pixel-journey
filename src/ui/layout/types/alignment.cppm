@@ -74,6 +74,10 @@ struct Alignment {
   static const Alignment BottomLeft;   // 左下对齐
   static const Alignment BottomCenter; // 底部居中
   static const Alignment BottomRight;  // 右下对齐
+  static const Alignment Top;          // 顶部对齐，水平居中
+  static const Alignment Bottom;       // 底部对齐，水平居中
+  static const Alignment Left;         // 靠左对齐，垂直居中
+  static const Alignment Right;        // 靠右对齐，垂直居中
 
   /**
    * 重载==
@@ -137,6 +141,11 @@ constexpr Alignment Alignment::BottomRight = { // 右下对齐
   .horizontal = HorizontalAlignment::Right,
   .vertical = VerticalAlignment::Bottom,
 };
+
+constexpr Alignment Alignment::Top = Alignment::TopCenter;       // 顶部对齐，水平居中
+constexpr Alignment Alignment::Bottom = Alignment::BottomCenter; // 底部对齐，水平居中
+constexpr Alignment Alignment::Left = Alignment::CenterLeft;     // 靠左对齐，垂直居中
+constexpr Alignment Alignment::Right = Alignment::CenterRight;   // 靠右对齐，垂直居中
 
 } // namespace ui::layout
 
