@@ -209,6 +209,14 @@ public:
   [[nodiscard]] WindowBase *window();
 
   /**
+   * 获取控件的事件连接作用域，控件销毁时断开其中全部连接。
+   * @return 连接作用域
+   */
+  [[nodiscard]] Scope &events() noexcept {
+    return scope_;
+  }
+
+  /**
    * 坐标是否被控件包含
    */
   [[nodiscard]] bool contains(float x, float y) const;
@@ -588,6 +596,7 @@ private:
   std::optional<float> preferred_width_;       // 显式期望宽度，空值时自动测量
   std::optional<float> preferred_height_;      // 显式期望高度，空值时自动测量
   mutable std::optional<SkSize> desired_size_; // 经约束的测量缓存，几何变化不影响此值
+  Scope scope_;                                // 事件连接作用域，最后析构
 
   /**
    * 按绘制顺序从上到下查找唯一命中的直接子控件。

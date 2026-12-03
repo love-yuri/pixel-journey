@@ -556,7 +556,7 @@ void test_covered_button_release() {
   button->set_geometry(10, 10, 100, 50);
   int clicks = 0;
   auto on_click = [&] { ++clicks; };
-  button->clicked.connect(on_click);
+  const Connection on_click_conn = button->clicked.connect(on_click);
 
   root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
   auto *const overlay = new Probe("overlay", events, &root);
@@ -1072,7 +1072,7 @@ void test_scroll_area_wheel_limits() {
     offsets.push_back(offset);
     yuri::debug("  [滚动位置变化] {}", offset);
   };
-  area->scroll_changed.connect(on_scroll);
+  const Connection on_scroll_conn = area->scroll_changed.connect(on_scroll);
   const std::array deltas{ -1.f, 0.5f, -0.25f, -20.f, 30.f, -0.5f };
   const std::array expected{ 40.f, 20.f, 30.f, 200.f, 0.f, 20.f };
   for (std::size_t index = 0; index < deltas.size(); ++index) {
@@ -1185,7 +1185,7 @@ void test_button_click_lifecycle() {
     ++clicks;
     yuri::debug("  [点击信号] 累计 {} 次", clicks);
   };
-  button->clicked.connect(on_click);
+  const Connection on_click_conn = button->clicked.connect(on_click);
   root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
   require(clicks == 0, "没有按下时松开不会点击");
   root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
@@ -1260,7 +1260,7 @@ void test_navigation_view() {
 
   std::vector<std::string> selections;
   auto on_page_changed = [&](const std::string_view id) { selections.emplace_back(id); };
-  pages.page_changed.connect(on_page_changed);
+  const Connection page_changed_conn = pages.page_changed.connect(on_page_changed);
   require(pages.show_page("first", false), "初始页面可直接显示");
   root.update_layout();
   require_near(pages.x(), 140, "布局采用设置的初始侧栏宽度");
