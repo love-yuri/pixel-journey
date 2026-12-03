@@ -33,7 +33,7 @@ public:
   Element take();
 
   /** 消费构建器，子树挂载成功后为已有容器设置盒布局。 */
-  void mount_into(Widget &target);
+  void mount_into(ui::widgets::Widget &target);
 
 private:
   bool horizontal_;                            // 是否为水平布局
