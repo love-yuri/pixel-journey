@@ -120,18 +120,16 @@ public:
 
   /** 获取唯一的子控件，没有内容时返回空指针。 */
   [[nodiscard]] Widget *child() const noexcept {
-    return children_.empty() ? nullptr : children_.front();
+    for (auto* child: children_) {
+      if (child->visible()) {
+        return child;
+      }
+    }
+    return nullptr;
   }
 
   /** 获取扣除内边距后的本地内容区域，宽高最小为零。 */
   [[nodiscard]] SkRect content_bounds() const noexcept;
-
-  /**
-   * 添加唯一的子控件，沿用 Widget 的子控件所有权规则。
-   * @param widget 非空的子控件指针
-   * @throws std::logic_error 已有子控件时拒绝添加第二个子控件
-   */
-  void add_widget(Widget *widget) override;
 
   /**
    * 绘制背景，子控件由 Widget 按布局后的坐标绘制。
@@ -221,19 +219,6 @@ SkRect Border::content_bounds() const noexcept {
     std::max(0.0f, width_ - padding_.left - padding_.right),
     std::max(0.0f, height_ - padding_.top - padding_.bottom)
   );
-}
-
-void Border::add_widget(Widget *widget) {
-  if (widget == nullptr) {
-    return;
-  }
-
-  if (!children_.empty()) {
-    throw std::logic_error("Border 只能包含一个子控件，请使用带布局的 Widget 容纳多个控件。");
-  }
-
-  Widget::add_widget(widget);
-  mark_layout_dirty(LayoutDirty::Children);
 }
 
 void Border::paint(SkCanvas *canvas) {
