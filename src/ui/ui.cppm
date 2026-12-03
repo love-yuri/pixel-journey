@@ -10,3 +10,4 @@ export import yuri.ui.layout;
 export import yuri.ui.animation;
 export import yuri.ui.algorithm;
 export import yuri.ui.runtime;
+export import yuri.ui.theme;
