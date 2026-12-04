@@ -142,10 +142,10 @@ constexpr Alignment Alignment::BottomRight = { // 右下对齐
   .vertical = VerticalAlignment::Bottom,
 };
 
-constexpr Alignment Alignment::Top = Alignment::TopCenter;       // 顶部对齐，水平居中
-constexpr Alignment Alignment::Bottom = Alignment::BottomCenter; // 底部对齐，水平居中
-constexpr Alignment Alignment::Left = Alignment::CenterLeft;     // 靠左对齐，垂直居中
-constexpr Alignment Alignment::Right = Alignment::CenterRight;   // 靠右对齐，垂直居中
+constexpr Alignment Alignment::Top = TopCenter;       // 顶部对齐，水平居中
+constexpr Alignment Alignment::Bottom = BottomCenter; // 底部对齐，水平居中
+constexpr Alignment Alignment::Left = CenterLeft;     // 靠左对齐，垂直居中
+constexpr Alignment Alignment::Right = CenterRight;   // 靠右对齐，垂直居中
 
 } // namespace ui::layout
 
