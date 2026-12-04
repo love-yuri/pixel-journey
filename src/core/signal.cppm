@@ -159,6 +159,12 @@ public:
   void store(Connection connection);
 
   /**
+   * 追加单个连接，保留现有连接。
+   * @param connection 待接管的连接
+   */
+  void append(Connection connection);
+
+  /**
    * 接管另一个作用域中的连接，保留现有连接。
    * @param other 移交连接的作用域
    */
@@ -248,6 +254,10 @@ void Connection::disconnect() noexcept {
 
 void Scope::store(Connection connection) {
   connections_.push_back(std::move(connection));
+}
+
+void Scope::append(Connection connection) {
+  store(std::move(connection));
 }
 
 void Scope::append(Scope &&other) {

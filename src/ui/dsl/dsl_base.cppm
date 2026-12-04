@@ -1,199 +1,294 @@
 export module yuri.ui.dsl:base;
 
 import std;
-import yuri.core;
+import yuri.skia.api;
 import yuri.ui.layout.core;
 import yuri.ui.widgets;
 
 namespace ui::dsl {
 
-/** 控件工厂使用的父控件与本次挂载的连接作用域。 */
-export struct MountContext {
-  widgets::Widget *parent; // 新控件的父控件
-  Scope &scope;            // 挂载成功后转交给目标控件的连接
-};
+/**
+ * 以 parent 为父控件创建并挂载控件，返回非空指针，所有权归 parent。
+ * 构建失败后 parent 状态未定义，调用方应视其为程序错误。
+ */
+export using Create = std::move_only_function<widgets::Widget *(widgets::Widget &parent)>;
 
-/** 创建并返回一个直接挂到 ctx.parent 的新控件。 */
-export using WidgetFactory = std::move_only_function<widgets::Widget *(MountContext &)>;
-
-export class Element;
-
-export template <typename Derived>
-class NodeBase;
-
-/** 输出描述节点树文本。 */
-export std::string dump(const Element &element);
+/** 可以通过右值传入的创建函数或具有 take() 的节点。 */
+export template <typename T>
+concept Buildable =
+  !std::is_lvalue_reference_v<T> && (std::convertible_to<T, Create> || requires(T &&item) {
+    { std::move(item).take() } -> std::same_as<Create>;
+  });
 
 namespace detail {
 
-/** 控件共用的属性，同一属性多次设置时保留最后一次的值。 */
-struct WidgetProperties {
-  std::optional<layout::Insets> margin;     // 外边距
-  std::optional<float> width;               // 期望宽度
-  std::optional<float> height;              // 期望高度
-  std::optional<bool> visible;              // 可见性
-  bool hcenter = false;                     // 是否水平居中
-  std::vector<widgets::Widget **> bindings; // 挂载成功后写入的指针
+/**
+ * 将创建函数或节点转成统一的创建函数。
+ * @param item 可消费的创建函数或节点
+ * @return 控件创建函数
+ */
+template <Buildable T>
+Create to_create(T &&item) {
+  if constexpr (std::convertible_to<T, Create>) {
+    return Create(std::forward<T>(item));
+  } else {
+    return std::move(item).take();
+  }
+}
 
-  /** 应用已设置的属性。 */
-  void apply(widgets::Widget &widget) const noexcept;
+/** 接受可修改的右值节点。 */
+template <typename Self>
+concept MutableRvalue =
+  !std::is_lvalue_reference_v<Self> && !std::is_const_v<std::remove_reference_t<Self>>;
+
+/** 已知控件类型可隐式转换到回写目标类型。 */
+template <typename T, typename W>
+concept RefTarget = std::derived_from<T, widgets::Widget> && std::convertible_to<W *, T *>;
+
+/** 保存节点的唯一回写目标，控件及其子节点创建成功后调用。 */
+template <typename W>
+class RefSlot {
+public:
+  /**
+   * 记录回写目标。out 所指变量的生命周期必须长于 Create 的调用。
+   * @param out 接收控件指针的变量
+   * @throws std::logic_error 槽位已经设置
+   */
+  template <typename T>
+    requires std::derived_from<T, widgets::Widget>
+             && (std::same_as<W, widgets::Widget> || RefTarget<T, W>)
+  void set(T *&out) {
+    if (assign_) {
+      throw std::logic_error("每个界面节点只能设置一个 ref");
+    }
+
+    assign_ = [&out](W *widget) {
+      if constexpr (std::convertible_to<W *, T *>) {
+        out = widget;
+      } else {
+        auto *const target = dynamic_cast<T *>(widget);
+        if (target == nullptr) {
+          throw std::logic_error("自定义控件与 ref 目标类型不匹配");
+        }
+        out = target;
+      }
+    };
+  }
+
+  /**
+   * 在控件创建成功后回写指针。
+   * @param widget 新建的控件
+   */
+  void assign(W *widget) {
+    if (assign_) {
+      assign_(widget);
+    }
+  }
+
+private:
+  std::move_only_function<void(W *)> assign_; // 指针回写操作
 };
-
-struct Mount;
-
-/** 挂载子节点，成功后将公共属性和指针绑定应用到已有容器。 */
-void mount_children_into(
-  widgets::Widget &parent,
-  std::vector<Element> children,
-  const WidgetProperties &properties
-);
 
 } // namespace detail
 
-/** 可导出为文本、可消费一次的界面描述节点。 */
-export class Element {
-public:
-  /** 移动节点并清空来源的工厂。 */
-  Element(Element &&other) noexcept;
+/**
+ * 创建控件并挂到 parent 下，返回新建控件。
+ * 构建失败后 parent 状态未定义，调用方应视其为程序错误。
+ * @param parent 父控件
+ * @param node 可消费的创建函数或节点
+ * @return 新建控件
+ */
+export template <Buildable T>
+widgets::Widget *mount_into(widgets::Widget &parent, T &&node) {
+  return detail::to_create(std::forward<T>(node))(parent);
+}
 
-  /** 移动节点并清空来源的工厂。 */
-  Element &operator=(Element &&other) noexcept;
+/** 通用属性，同一属性多次设置保留最后一次。 */
+export struct CommonProps {
+  std::optional<layout::Insets> margin;                            // 外边距
+  std::optional<float> width;                                      // 期望宽度
+  std::optional<float> height;                                     // 期望高度
+  std::optional<bool> visible;                                     // 可见性
+  std::optional<layout::HorizontalAlignment> horizontal_alignment; // 水平对齐
+  std::optional<layout::VerticalAlignment> vertical_alignment;     // 垂直对齐
+  std::optional<skia::SkSize> fixed_size;                            // 固定尺寸
 
-private:
-  template <typename Derived>
-  friend class NodeBase;
-  friend struct detail::Mount;
-  friend std::string dump(const Element &element);
-
-  /** 保存节点的名称、工厂、属性和子节点。 */
-  Element(
-    std::string name,
-    WidgetFactory factory,
-    detail::WidgetProperties properties,
-    std::vector<Element> children
-  );
-
-  /** 递归追加节点及其子节点的名称。 */
-  void append_dump(std::string &out, std::size_t depth) const;
-
-  std::string name_;                    // 节点名称
-  WidgetFactory factory_;               // 控件工厂
-  detail::WidgetProperties properties_; // 公共属性
-  std::vector<Element> children_;       // 子节点
+  /**
+   * 仅将已设置的属性应用到控件。
+   * @param widget 目标控件
+   */
+  void apply(widgets::Widget &widget) const noexcept;
 };
 
-/** 把描述节点消费为一个新子树，失败时移除本次新增的控件。 */
-export widgets::Widget *mount_into(widgets::Widget &parent, Element element);
-
-/** 为各控件节点提供公共链式属性与一次性消费。 */
-template <typename Derived>
-class NodeBase {
+/** 为节点记录通用属性，供节点创建控件时使用。 */
+export class NodeBase {
 public:
-  /** 设置左右、上下外边距。 */
-  Derived &margin(const float lr, const float tb) {
-    properties_.margin.emplace(lr, tb);
-    return derived();
+  /**
+   * 设置外边距。
+   * @param lr 左右外边距
+   * @param tb 上下外边距
+   */
+  template <detail::MutableRvalue Self>
+  Self &&margin(this Self &&self, const float lr, const float tb) {
+    self.props_.margin.emplace(lr, tb);
+    return std::move(self);
   }
 
-  /** 设置外边距，仅保留底部外边距。 */
-  Derived &margin_bottom(const float bottom) {
-    properties_.margin = layout::Insets::from_bottom(bottom);
-    return derived();
+  /**
+   * 设置外边距。
+   * @param insets 四边外边距
+   */
+  template <detail::MutableRvalue Self>
+  Self &&margin(this Self &&self, const layout::Insets &insets) {
+    self.props_.margin = insets;
+    return std::move(self);
   }
 
-  /** 设置期望宽度。 */
-  Derived &width(const float width) {
-    properties_.width = width;
-    return derived();
+  /**
+   * 仅设置底部外边距。
+   * @param value 底部外边距
+   */
+  template <detail::MutableRvalue Self>
+  Self &&margin_bottom(this Self &&self, const float value) {
+    return std::move(self).margin(layout::Insets::from_bottom(value));
   }
 
-  /** 设置期望高度。 */
-  Derived &height(const float height) {
-    properties_.height = height;
-    return derived();
+  /**
+   * 设置期望宽度。
+   * @param value 期望宽度
+   */
+  template <detail::MutableRvalue Self>
+  Self &&width(this Self &&self, const float value) {
+    self.props_.width = value;
+    return std::move(self);
   }
 
-  /** 在父布局中水平居中。 */
-  Derived &hcenter() {
-    properties_.hcenter = true;
-    return derived();
+  /**
+   * 设置期望高度。
+   * @param value 期望高度
+   */
+  template <detail::MutableRvalue Self>
+  Self &&height(this Self &&self, const float value) {
+    self.props_.height = value;
+    return std::move(self);
+  }
+
+  /**
+   * 设置控件在布局中的固定尺寸。
+   * @param width 固定宽度
+   * @param height 固定高度
+   */
+  template <detail::MutableRvalue Self>
+  Self &&fixed_size(this Self &&self, const float width, const float height) {
+    self.props_.fixed_size = skia::SkSize::Make(width, height);
+    return std::move(self);
+  }
+
+  /**
+   * 设置可见性。
+   * @param value 是否可见
+   */
+  template <detail::MutableRvalue Self>
+  Self &&visible(this Self &&self, const bool value = true) {
+    self.props_.visible = value;
+    return std::move(self);
   }
 
   /** 隐藏控件。 */
-  Derived &hidden() {
-    return visible(false);
+  template <detail::MutableRvalue Self>
+  Self &&hidden(this Self &&self) {
+    return std::move(self).visible(false);
   }
 
-  /** 设置控件可见性。 */
-  Derived &visible(const bool value = true) {
-    properties_.visible = value;
-    return derived();
+  /**
+   * 设置控件在父布局中的水平和垂直对齐方式。
+   * @param value 两个方向的对齐方式
+   */
+  template <detail::MutableRvalue Self>
+  Self &&alignment(this Self &&self, const layout::Alignment value) {
+    self.props_.horizontal_alignment = value.horizontal;
+    self.props_.vertical_alignment = value.vertical;
+    return std::move(self);
   }
 
-  /** 在整个描述树挂载成功后写入控件指针。 */
-  Derived &bind(widgets::Widget *&out) {
-    properties_.bindings.push_back(&out);
-    return derived();
+  /**
+   * 设置控件在父布局中的水平对齐方式。
+   * @param value 水平对齐方式
+   */
+  template <detail::MutableRvalue Self>
+  Self &&halignment(this Self &&self, const layout::HorizontalAlignment value) {
+    self.props_.horizontal_alignment = value;
+    return std::move(self);
+  }
+
+  /**
+   * 设置控件在父布局中的垂直对齐方式。
+   * @param value 垂直对齐方式
+   */
+  template <detail::MutableRvalue Self>
+  Self &&valignment(this Self &&self, const layout::VerticalAlignment value) {
+    self.props_.vertical_alignment = value;
+    return std::move(self);
+  }
+
+  /** 在父布局中仅设置水平居中。 */
+  template <detail::MutableRvalue Self>
+  Self &&hcenter(this Self &&self) {
+    return std::move(self).halignment(layout::HorizontalAlignment::Center);
   }
 
 protected:
-  /** 创建可消费的构建器。 */
+  /** 创建通用属性记录。 */
   NodeBase() = default;
 
-  /** 移动构建器并使来源失效。 */
-  NodeBase(NodeBase &&other) noexcept :
-    properties_(std::move(other.properties_)), available_(std::exchange(other.available_, false)) {
-  }
-
-  /** 移动构建器并使来源失效。 */
-  NodeBase &operator=(NodeBase &&other) noexcept {
-    if (this != &other) {
-      properties_ = std::move(other.properties_);
-      available_ = std::exchange(other.available_, false);
-    }
-    return *this;
-  }
-
-  /** 消费构建器，返回控件的公共属性。 */
-  detail::WidgetProperties take_properties() {
-    if (!std::exchange(available_, false)) {
-      throw std::logic_error("界面构建器已被消费");
-    }
-    return std::move(properties_);
-  }
-
-  /** 消费构建器并创建可挂载的描述节点。 */
-  Element
-  make_element(std::string name, WidgetFactory factory, std::vector<Element> children = {}) {
-    return Element(std::move(name), std::move(factory), take_properties(), std::move(children));
-  }
+  /** 取走通用属性，供节点移入创建函数。 */
+  CommonProps take_props() noexcept;
 
 private:
-  /** 返回派生构建器。 */
-  Derived &derived() {
-    return static_cast<Derived &>(*this);
-  }
-
-  detail::WidgetProperties properties_; // 公共属性
-  bool available_ = true;               // 是否还有可消费的描述
+  CommonProps props_; // 通用属性
 };
 
-/** 用自定义控件工厂创建节点。 */
-export class Node final : public NodeBase<Node> {
+/** 自定义控件节点，工厂负责创建控件，节点负责应用通用属性并回写指针。 */
+export class Custom final : public NodeBase {
 public:
-  /** 保存节点名称与工厂。 */
-  Node(std::string name, WidgetFactory factory);
+  /**
+   * 保存自定义控件创建函数。
+   * @param create 控件创建函数
+   */
+  explicit Custom(Create create);
 
-  /** 消费构建器并返回描述节点。 */
-  Element take();
+  /**
+   * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
+   * @param out 接收控件指针的变量
+   * @throws std::logic_error 重复设置，或创建出的控件与目标类型不匹配
+   */
+  template <std::derived_from<widgets::Widget> T>
+  Custom &&ref(T *&out) && {
+    ref_.set(out);
+    return std::move(*this);
+  }
+
+  /** 消费节点并返回创建函数。 */
+  Create take() &&;
 
 private:
-  std::string name_;      // 节点名称
-  WidgetFactory factory_; // 控件工厂
+  Create create_;                        // 自定义控件创建函数
+  detail::RefSlot<widgets::Widget> ref_; // 控件指针回写槽位
 };
 
-/** 创建自定义控件节点。 */
-export Node custom(std::string name, WidgetFactory factory);
+/**
+ * 将自定义创建函数包装成支持通用属性和 ref 的节点。
+ * @param create 创建并挂载控件的函数，返回非空的子控件指针
+ * @return 自定义节点
+ */
+export Custom custom(Create create);
+
+/**
+ * 导出真实控件树，包含控件类型、层级、外边距、尺寸和可见性。
+ * @param root 控件树根节点
+ * @return 控件树快照
+ */
+export std::string dump(const widgets::Widget &root);
 
 } // namespace ui::dsl
 
@@ -201,176 +296,101 @@ namespace ui::dsl {
 
 using widgets::Widget;
 
-namespace detail {
+/**
+ * 读取控件的动态类型名，去除编译器附加的类型和模块标记。
+ * @param widget 目标控件
+ * @return 可读类型名
+ */
+std::string widget_type_name(const Widget &widget) {
+  const char *const raw = widget.dynamic_type().name();
+  std::string name = raw;
+#if defined(__GNUG__)
+  const std::unique_ptr<char, decltype(&std::free)> demangled(
+    abi::__cxa_demangle(raw, nullptr, nullptr, nullptr), &std::free
+  );
+  if (demangled) name = demangled.get();
+#endif
+  if (name.starts_with("class ")) name.erase(0, 6);
+  if (name.starts_with("struct ")) name.erase(0, 7);
+  if (const auto separator = name.find('@'); separator != std::string::npos) {
+    name.erase(separator);
+  }
+  if (name.ends_with(']')) {
+    if (const auto separator = name.rfind('['); separator != std::string::npos) {
+      name.erase(separator);
+    }
+  }
+  return name;
+}
 
-/** 在整棵树成功后提交连接与指针绑定，异常时删除新增的根子控件。 */
-struct Mount {
-  /** 创建一个节点并递归创建它的子节点。 */
-  Widget *create(Widget &parent, Element &element);
+/**
+ * 按控件树层级输出已生效的属性。
+ * @param widget 当前控件
+ * @param out 输出文本
+ * @param depth 当前层级
+ */
+void dump_widget(const Widget &widget, std::string &out, const std::size_t depth) {
+  const auto margin = widget.margin();
+  const auto width = widget.preferred_width();
+  const auto height = widget.preferred_height();
+  out.append(depth * 2, ' ');
+  out += std::format(
+    "{} margin=[{}, {}, {}, {}] size=[{}, {}] preferred=[{}, {}] visible={}\n",
+    widget_type_name(widget),
+    margin.left,
+    margin.top,
+    margin.right,
+    margin.bottom,
+    widget.width(),
+    widget.height(),
+    width ? std::format("{}", *width) : "auto",
+    height ? std::format("{}", *height) : "auto",
+    widget.visible()
+  );
+  for (const auto *const child : widget.children()) {
+    dump_widget(*child, out, depth + 1);
+  }
+}
 
-  /** 记录属性声明的指针绑定。 */
-  void bind(Widget &widget, const WidgetProperties &properties);
-
-  /** 提交连接后写入指针绑定。 */
-  void commit(Widget &parent);
-
-  Scope scope;                                          // 本次挂载待提交的连接
-  std::vector<std::pair<Widget **, Widget *>> bindings; // 本次挂载待提交的指针
-};
-
-/** 挂载失败时通过控件析构恢复挂载前的子控件列表。 */
-class MountRollback {
-public:
-  /** 记录目标控件当前的子控件数量。 */
-  explicit MountRollback(Widget &parent) noexcept;
-
-  /** 销毁尚未提交的子控件及其子树。 */
-  ~MountRollback();
-
-  /** 保留已成功挂载的子控件。 */
-  void commit() noexcept;
-
-private:
-  Widget &parent_;          // 挂载目标
-  std::size_t child_count_; // 开始挂载前的子控件数量
-  bool committed_ = false;  // 挂载是否成功
-};
-
-void WidgetProperties::apply(Widget &widget) const noexcept {
+void CommonProps::apply(Widget &widget) const noexcept {
   if (margin) widget.set_margin(*margin);
   if (width) widget.set_preferred_width(*width);
   if (height) widget.set_preferred_height(*height);
-  if (hcenter) widget.set_horizontal_alignment(layout::HorizontalAlignment::Center);
+  if (fixed_size) widget.set_fixed_size(fixed_size->width(), fixed_size->height());
   if (visible) widget.set_visible(*visible);
+  if (horizontal_alignment) widget.set_horizontal_alignment(*horizontal_alignment);
+  if (vertical_alignment) widget.set_vertical_alignment(*vertical_alignment);
 }
 
-Widget *Mount::create(Widget &parent, Element &element) {
-  if (!element.factory_) {
-    throw std::logic_error("界面节点缺少工厂或已被消费");
-  }
-  const auto child_count = parent.children().size();
-  MountContext ctx { .parent = &parent, .scope = scope };
-  auto *const widget = element.factory_(ctx);
-  if (
-    widget == nullptr || parent.children().size() != child_count + 1
-    || parent.children().back() != widget
-  ) {
-    throw std::logic_error("界面工厂必须创建并返回一个直接子控件");
-  }
-  element.properties_.apply(*widget);
-  bind(*widget, element.properties_);
-  for (auto &child : element.children_) {
-    create(*widget, child);
-  }
-  return widget;
+CommonProps NodeBase::take_props() noexcept {
+  return std::move(props_);
 }
 
-void Mount::bind(Widget &widget, const WidgetProperties &properties) {
-  for (auto **slot : properties.bindings) {
-    bindings.emplace_back(slot, &widget);
+Custom::Custom(Create create) : create_(std::move(create)) {
+  if (create_ == nullptr) {
+    throw std::invalid_argument("create_ is nullptr");
   }
 }
 
-void Mount::commit(Widget &parent) {
-  parent.events().append(std::move(scope));
-  for (const auto &[slot, widget] : bindings) {
-    *slot = widget;
-  }
+Create Custom::take() && {
+  return [props = take_props(),
+          create = std::move(create_),
+          ref = std::move(ref_)](Widget &parent) mutable {
+    auto *const self = create(parent);
+    props.apply(*self);
+    ref.assign(self);
+    return self;
+  };
 }
 
-MountRollback::MountRollback(Widget &parent) noexcept :
-  parent_(parent), child_count_(parent.children().size()) {
+Custom custom(Create create) {
+  return Custom(std::move(create));
 }
 
-MountRollback::~MountRollback() {
-  if (!committed_) {
-    while (parent_.children().size() > child_count_) {
-      delete parent_.children().back();
-    }
-  }
-}
-
-void MountRollback::commit() noexcept {
-  committed_ = true;
-}
-
-void mount_children_into(
-  Widget &parent,
-  std::vector<Element> children,
-  const WidgetProperties &properties
-) {
-  MountRollback rollback(parent);
-  Mount mount;
-  mount.bind(parent, properties);
-  for (auto &child : children) {
-    mount.create(parent, child);
-  }
-  mount.commit(parent);
-  properties.apply(parent);
-  rollback.commit();
-}
-
-} // namespace detail
-
-Element::Element(
-  std::string name,
-  WidgetFactory factory,
-  detail::WidgetProperties properties,
-  std::vector<Element> children
-) :
-  name_(std::move(name)), factory_(std::move(factory)), properties_(std::move(properties)),
-  children_(std::move(children)) {
-}
-
-Element::Element(Element &&other) noexcept :
-  name_(std::move(other.name_)), factory_(std::exchange(other.factory_, nullptr)),
-  properties_(std::move(other.properties_)), children_(std::move(other.children_)) {
-}
-
-Element &Element::operator=(Element &&other) noexcept {
-  if (this != &other) {
-    name_ = std::move(other.name_);
-    factory_ = std::exchange(other.factory_, nullptr);
-    properties_ = std::move(other.properties_);
-    children_ = std::move(other.children_);
-  }
-  return *this;
-}
-
-void Element::append_dump(std::string &out, const std::size_t depth) const {
-  out.append(depth * 2, ' ');
-  out += name_;
-  out += '\n';
-  for (const auto &child : children_) {
-    child.append_dump(out, depth + 1);
-  }
-}
-
-Widget *mount_into(Widget &parent, Element element) {
-  detail::MountRollback rollback(parent);
-  detail::Mount mount;
-  auto *const widget = mount.create(parent, element);
-  mount.commit(parent);
-  rollback.commit();
-  return widget;
-}
-
-std::string dump(const Element &element) {
+std::string dump(const Widget &root) {
   std::string out;
-  element.append_dump(out, 0);
+  dump_widget(root, out, 0);
   return out;
-}
-
-Node::Node(std::string name, WidgetFactory factory) :
-  name_(std::move(name)), factory_(std::move(factory)) {
-}
-
-Element Node::take() {
-  return make_element(std::move(name_), std::move(factory_));
-}
-
-Node custom(std::string name, WidgetFactory factory) {
-  return Node(std::move(name), std::move(factory));
 }
 
 } // namespace ui::dsl

@@ -5,100 +5,151 @@ import :base;
 import yuri.ui.layout;
 import yuri.ui.widgets;
 
+using namespace ui::widgets;
+
 export namespace ui::dsl {
 
-/** 为通用 Widget 配置水平或垂直盒布局的节点。 */
-class BoxNode final : public NodeBase<BoxNode> {
+/** 为通用控件配置水平或垂直盒布局的节点。 */
+class BoxNode final : public NodeBase {
 public:
-  /** 选择水平或垂直方向。 */
-  explicit BoxNode(bool horizontal) noexcept;
+  /**
+   * 选择盒布局方向。
+   * @param horizontal 是否为水平布局
+   * @param alignment 子控件组的对齐方式
+   */
+  explicit BoxNode(
+    bool horizontal,
+    layout::Alignment alignment = {
+      layout::HorizontalAlignment::Stretch,
+      layout::VerticalAlignment::Stretch,
+    }
+  ) noexcept;
 
   /**
-   * 设置子控件在主轴上的整组对齐方式。
-   * @param alignment 盒布局使用与方向对应的分量
+   * 设置子控件组在主轴上的对齐方式。
+   * @param alignment 使用与布局方向对应的对齐分量
    */
-  BoxNode &align(layout::Alignment alignment) noexcept;
+  BoxNode &&align(layout::Alignment alignment) && noexcept;
 
-  /** 按参数顺序消费子节点。 */
-  template <typename... Nodes>
-  BoxNode &children(Nodes &&...nodes) {
-    if (children_.empty()) {
-      children_.reserve(sizeof...(nodes));
-    }
-    (children_.push_back(std::forward<Nodes>(nodes).take()), ...);
-    return *this;
+  /**
+   * 设置主轴上相邻子控件的间距。
+   * @param value 非负且有限的间距
+   */
+  BoxNode &&spacing(float value) && noexcept;
+
+  /**
+   * 按参数顺序追加子节点。
+   * @param items 可消费的子节点或创建函数
+   */
+  template <Buildable... Ts>
+  BoxNode &&children(Ts &&...items) && {
+    children_.reserve(children_.size() + sizeof...(Ts));
+    (children_.push_back(detail::to_create(std::forward<Ts>(items))), ...);
+    return std::move(*this);
   }
 
-  /** 消费构建器，生成一个新容器的描述。 */
-  Element take();
+  /**
+   * 按原顺序追加动态生成的子节点。
+   * @param items 子控件创建函数
+   */
+  BoxNode &&children(std::vector<Create> items) &&;
 
-  /** 消费构建器，子树挂载成功后为已有容器设置盒布局。 */
-  void mount_into(ui::widgets::Widget &target);
+  /**
+   * 子节点全部创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 或 mount 的调用。
+   * @param out 接收控件指针的变量
+   */
+  template <detail::RefTarget<Widget> T>
+  BoxNode &&ref(T *&out) && {
+    ref_.set(out);
+    return std::move(*this);
+  }
+
+  /** 消费节点并返回创建函数。 */
+  Create take() &&;
+
+  /**
+   * 为已有控件设置盒布局和通用属性，再按顺序挂载子节点。
+   * 构建失败后 target 状态未定义，调用方应视其为程序错误。
+   * @param target 已有控件，不能为空
+   */
+  void mount(Widget *target) &&;
 
 private:
-  bool horizontal_;                            // 是否为水平布局
-  std::optional<layout::Alignment> alignment_; // 主轴对齐方式
-  std::vector<Element> children_;              // 子节点
+  bool horizontal_;              // 是否为水平布局
+  layout::Alignment alignment_;  // 子控件组的对齐方式
+  float spacing_ = 0.f;          // 相邻子控件间距
+  std::vector<Create> children_; // 子控件创建函数
+  detail::RefSlot<Widget> ref_;  // 控件指针回写槽位
 };
 
-/** 创建垂直盒布局节点。 */
-BoxNode VBox();
+/**
+ * 创建垂直盒布局节点。
+ * @param alignment 使用垂直对齐分量
+ */
+BoxNode
+VBox(const layout::Alignment alignment = { .vertical = layout::VerticalAlignment::Stretch }) {
+  return BoxNode(false, alignment);
+}
 
-/** 创建水平盒布局节点。 */
-BoxNode HBox();
+/**
+ * 创建水平盒布局节点。
+ * @param alignment 使用水平对齐分量
+ */
+BoxNode
+HBox(const layout::Alignment alignment = { .horizontal = layout::HorizontalAlignment::Stretch }) {
+  return BoxNode(true, alignment);
+}
 
 } // namespace ui::dsl
 
 namespace ui::dsl {
 
-using layout::HBoxLayout;
-using layout::HorizontalAlignment;
-using layout::VBoxLayout;
-using layout::VerticalAlignment;
-using widgets::Widget;
-
-/** 按给定方向创建一个盒布局，未指定对齐方式时保留拉伸。 */
-std::unique_ptr<layout::Layout<Widget>>
-create_box_layout(const bool horizontal, const std::optional<layout::Alignment> alignment) {
-  if (horizontal) {
-    return std::make_unique<HBoxLayout>(
-      alignment ? alignment->horizontal : HorizontalAlignment::Stretch
-    );
-  }
-  return std::make_unique<VBoxLayout>(alignment ? alignment->vertical : VerticalAlignment::Stretch);
+BoxNode::BoxNode(const bool horizontal, const layout::Alignment alignment) noexcept :
+  horizontal_(horizontal), alignment_(alignment) {
 }
 
-BoxNode::BoxNode(const bool horizontal) noexcept : horizontal_(horizontal) {
-}
-
-BoxNode &BoxNode::align(const layout::Alignment alignment) noexcept {
+BoxNode &&BoxNode::align(const layout::Alignment alignment) && noexcept {
   alignment_ = alignment;
-  return *this;
+  return std::move(*this);
 }
 
-Element BoxNode::take() {
-  auto factory = [horizontal = horizontal_, alignment = alignment_](const MountContext &ctx) {
-    auto layout = create_box_layout(horizontal, alignment);
-    auto *const widget = new Widget(ctx.parent);
-    widget->set_layout(layout.release());
-    return widget;
+BoxNode &&BoxNode::spacing(const float value) && noexcept {
+  spacing_ = value;
+  return std::move(*this);
+}
+
+BoxNode &&BoxNode::children(std::vector<Create> items) && {
+  children_.reserve(children_.size() + items.size());
+  std::ranges::move(items, std::back_inserter(children_));
+  return std::move(*this);
+}
+
+Create BoxNode::take() && {
+  return [node = std::move(*this)](Widget &parent) mutable {
+    auto *const self = new Widget(&parent);
+    std::move(node).mount(self);
+    return self;
   };
-  return make_element(horizontal_ ? "HBox" : "VBox", factory, std::move(children_));
 }
 
-void BoxNode::mount_into(Widget &target) {
-  const auto properties = take_properties();
-  auto layout = create_box_layout(horizontal_, alignment_);
-  detail::mount_children_into(target, std::move(children_), properties);
-  target.set_layout(layout.release());
-}
+void BoxNode::mount(Widget *target) && {
+  const auto props = take_props();
+  auto children = std::move(children_);
+  auto ref = std::move(ref_);
 
-BoxNode VBox() {
-  return BoxNode(false);
-}
-
-BoxNode HBox() {
-  return BoxNode(true);
+  layout::Layout<Widget> *box_layout;
+  if (horizontal_) {
+    box_layout = new layout::HBoxLayout(alignment_.horizontal);
+  } else {
+    box_layout = new layout::VBoxLayout(alignment_.vertical);
+  }
+  box_layout->set_spacing(spacing_);
+  target->set_layout(box_layout);
+  props.apply(*target);
+  for (auto &child : children) {
+    child(*target);
+  }
+  ref.assign(target);
 }
 
 } // namespace ui::dsl

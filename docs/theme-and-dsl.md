@@ -70,43 +70,43 @@ public:
 
 ## DSL 编写规范
 
-`ui::dsl` 构建器按值保存属性，同一属性设置多次时以最后一次为准。
-`children(...)` 和 `child(...)` 按节点顺序消费子构建器。页面通过盒布局构建器的
-`.mount_into(widget)` 在已有控件上设置布局并挂载子节点。要创建新的根子控件，调用
-`ui::dsl::mount_into(parent, builder.take())`。
+使用 `mount_into(parent, node)` 创建并挂载控件。每个节点的 `take() &&` 返回一个
+`Create`，它接收父控件引用并返回新建的控件指针。新控件由父控件拥有。
 
 ```cpp
-pages::ProfilePage::ProfilePage(Widget *parent) : Border(parent) {
-  using namespace ui::dsl;
-  // 实体控件与 DSL 同名，构建函数内以 using 声明隐藏实体类
-  using ui::dsl::Avatar;
-  using ui::dsl::Border;
-  using ui::dsl::Label;
-  using ui::layout::Alignment;
+namespace dsl = ui::dsl;
 
-  VBox().align(Alignment::Center).children(
-    Border().background(kCard).radius(24).child(
-      VBox().align(Alignment::Top).children(
-        Label("标题").size(22).color(kTitle).align(Alignment::Left),
-        PrimaryButton("确定").height(42).on_click<&ProfilePage::confirm>(this)
-      )
+ui::widgets::Widget *content = nullptr;
+auto *root = dsl::mount_into(
+  parent,
+  dsl::VBox().margin(8, 4).ref(content).children(
+    dsl::Label("标题").size(22),
+    dsl::HBox().children(
+      dsl::Button("确定").on_click([this] { confirm(); }),
+      dsl::Button("取消").on_click([this] { cancel(); })
     )
-  ).mount_into(*this);
-  set_background(kPage);
-}
+  )
+);
 ```
 
-- `using namespace ui::dsl` 只允许出现在页面构建函数内部，避免与实体类型二义；
-  同名函数会隐藏实体类，仍需引用实体类时写 `using ui::dsl::Xxx;` 显式隐藏；
-- 通用属性（`margin`/`width`/`height`/`hcenter`/`hidden`/`bind`）在 `NodeBase`，
-  具体属性（`size`/`color`/`background`/`fallback` 等）在各构建器；
-- `align(...)` 接收 `ui::layout::Alignment`。盒布局使用主轴分量，文字使用水平和垂直分量；
-- `on_click<&T::fn>(obj)` 把连接登记到挂载目标的 `events()` 作用域。
-  `bind(ptr)` 在整棵树挂载成功后写入指针，接收变量必须在挂载期间有效；
-- 业务控件用 `ui::dsl::custom(name, factory)` 包装，工厂在 `MountContext` 中
-  取挂载父控件，创建并返回该父控件的一个直接子控件。工厂可以移动捕获资源，
-  并将连接登记到 `ctx.scope`。失败时挂载函数移除本次新增的子控件，异常由调用方处理；
-- 布局回归用 `dump(const Element &)`（描述树）与 `dump_tree(const Widget &)`
-  （实体树）对比基线，描述树需要在挂载前导出；
-- `src/ui/dsl/dsl_base.cppm` 提供公共属性、描述和挂载。每个控件的构建器在独立的
-  `*_node.cppm` 分区里定义，并由 `dsl.cppm` 导出。
+给现有控件配置盒布局时，可以使用 `VBox(alignment).children(...).mount(this)` 或
+`HBox(alignment).children(...).mount(this)`。布局和通用属性应用到目标控件，
+子节点直接追加到目标控件下。子节点全部创建成功后，`ref` 回写目标控件。
+
+- 链式方法和 `take()` 接收右值。保存为局部变量的节点通过 `std::move(node)` 消费一次。
+- `children(...)` 可混用不同类型的节点和 `Create`，多次调用按顺序追加。动态生成的子节点
+  先调用 `take()` 放入 `std::vector<Create>`，再将容器移入 `children(...)`。卡片容器
+  `Border()` 的 `children(...)` 最多接收一个子节点。
+- `margin`、`width`、`height`、`visible`、`hidden` 和 `hcenter` 等通用属性由
+  `NodeBase` 提供。多次设置同一属性时以最后一次为准。节点创建控件后先应用属性，再创建
+  子控件。`alignment(...)` 设置控件在父布局中的双轴对齐，`hcenter()` 仅调整水平分量。
+  `align(...)` 设置盒布局的子控件组或文字控件内容的对齐方式。
+- `ref(out)` 在本节点及其全部子节点创建成功后回写指针。`out` 所指变量的生命周期必须
+  长于 `Create` 的调用。每个节点允许设置一个 `ref`，重复设置会抛出 `std::logic_error`。
+  内置节点接受具体控件类型或其控件基类。按钮的点击连接由按钮自身持有。
+- `custom([](Widget &parent) { return new MyWidget(&parent); })` 将自定义工厂接入 DSL。
+  工厂负责创建控件及其内部子控件，通用属性由 DSL 应用。`custom` 的 `ref` 在运行时校验
+  实际类型，类型不匹配时抛出 `std::logic_error`。
+- 构建异常原样向上传播。构建失败后 parent 状态未定义，调用方应视其为程序错误。
+- 挂载完成后使用 `dump(root)` 导出实际控件树。快照包含类型、层级、四边外边距、当前
+  尺寸、期望尺寸和可见性。需要对比布局结果时，先更新控件布局。

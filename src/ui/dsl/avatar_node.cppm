@@ -7,21 +7,43 @@ import yuri.ui.widgets;
 
 export namespace ui::dsl {
 
-/** Avatar 的界面描述节点。 */
-class AvatarNode final : public NodeBase<AvatarNode> {
+/** 头像节点。 */
+class AvatarNode final : public NodeBase {
 public:
-  /** 设置头像直径与外环宽度。 */
+  /**
+   * 设置头像尺寸。
+   * @param diameter 头像直径
+   * @param ring_width 外环宽度
+   */
   AvatarNode(float diameter, float ring_width) noexcept;
 
-  /** 设置图片缺失时的占位文字。 */
-  AvatarNode &fallback(std::string_view text);
+  /**
+   * 设置图片缺失时的占位文字。
+   * @param text 占位文字
+   */
+  AvatarNode &&fallback(std::string_view text) &&;
 
-  /** 设置外环、占位背景与占位文字颜色。 */
-  AvatarNode &
-  colors(skia::SkColor ring, skia::SkColor background, skia::SkColor foreground) noexcept;
+  /**
+   * 覆盖头像颜色。
+   * @param ring 外环颜色
+   * @param background 占位背景色
+   * @param foreground 占位文字颜色
+   */
+  AvatarNode &&
+  colors(skia::SkColor ring, skia::SkColor background, skia::SkColor foreground) && noexcept;
 
-  /** 消费构建器并返回描述节点。 */
-  Element take();
+  /**
+   * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
+   * @param out 接收控件指针的变量
+   */
+  template <detail::RefTarget<widgets::Avatar> T>
+  AvatarNode &&ref(T *&out) && {
+    ref_.set(out);
+    return std::move(*this);
+  }
+
+  /** 消费节点并返回创建函数。 */
+  Create take() &&;
 
 private:
   struct Colors {
@@ -30,48 +52,58 @@ private:
     skia::SkColor foreground; // 占位文字颜色
   };
 
-  float diameter_;                      // 头像直径
-  float ring_width_;                    // 外环宽度
-  std::optional<std::string> fallback_; // 占位文字
-  std::optional<Colors> colors_;        // 覆盖颜色
+  float diameter_;                       // 头像直径
+  float ring_width_;                     // 外环宽度
+  std::optional<std::string> fallback_;  // 占位文字
+  std::optional<Colors> colors_;         // 覆盖颜色
+  detail::RefSlot<widgets::Avatar> ref_; // 控件指针回写槽位
 };
 
-/** 创建头像节点。 */
+/**
+ * 创建头像节点。
+ * @param diameter 头像直径
+ * @param ring_width 外环宽度
+ */
 AvatarNode Avatar(float diameter, float ring_width);
 
 } // namespace ui::dsl
 
 namespace ui::dsl {
 
+using widgets::Widget;
+
 AvatarNode::AvatarNode(const float diameter, const float ring_width) noexcept :
   diameter_(diameter), ring_width_(ring_width) {
 }
 
-AvatarNode &AvatarNode::fallback(const std::string_view text) {
+AvatarNode &&AvatarNode::fallback(const std::string_view text) && {
   fallback_.emplace(text);
-  return *this;
+  return std::move(*this);
 }
 
-AvatarNode &AvatarNode::colors(
+AvatarNode &&AvatarNode::colors(
   const skia::SkColor ring,
   const skia::SkColor background,
   const skia::SkColor foreground
-) noexcept {
+) && noexcept {
   colors_ = Colors { ring, background, foreground };
-  return *this;
+  return std::move(*this);
 }
 
-Element AvatarNode::take() {
-  auto factory = [diameter = diameter_,
-                  ring_width = ring_width_,
-                  fallback = std::move(fallback_),
-                  colors = colors_](const MountContext &ctx) {
-    auto *const avatar = new widgets::Avatar(diameter, ring_width, ctx.parent);
-    if (fallback) avatar->set_fallback(*fallback);
-    if (colors) avatar->set_colors(colors->ring, colors->background, colors->foreground);
-    return avatar;
+Create AvatarNode::take() && {
+  return [props = take_props(),
+          diameter = diameter_,
+          ring_width = ring_width_,
+          fallback = std::move(fallback_),
+          colors = colors_,
+          ref = std::move(ref_)](Widget &parent) mutable {
+    auto *const self = new widgets::Avatar(diameter, ring_width, &parent);
+    if (fallback) self->set_fallback(*fallback);
+    if (colors) self->set_colors(colors->ring, colors->background, colors->foreground);
+    props.apply(*self);
+    ref.assign(self);
+    return self;
   };
-  return make_element("Avatar", std::move(factory));
 }
 
 AvatarNode Avatar(const float diameter, const float ring_width) {

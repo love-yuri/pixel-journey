@@ -31,6 +31,9 @@ public:
    */
   explicit Widget(Widget *parent = nullptr);
 
+  /** 获取控件的实际运行时类型。 */
+  [[nodiscard]] const std::type_info &dynamic_type() const noexcept;
+
   /**
    * 获取父控件坐标系中的命中检测边界，不包含外边距。
    */
@@ -699,6 +702,11 @@ Widget::Widget(Widget *parent) : parent_(parent) {
   if (parent != nullptr) {
     parent_->add_widget(this);
   }
+}
+
+const std::type_info &Widget::dynamic_type() const noexcept {
+  // 在定义控件基类的模块单元内查询 RTTI，避免 MSVC 跨模块返回静态类型。
+  return typeid(*this);
 }
 
 Widget *Widget::root_widget() noexcept {
