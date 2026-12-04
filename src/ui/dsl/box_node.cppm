@@ -29,7 +29,7 @@ public:
    * 设置子控件组在主轴上的对齐方式。
    * @param alignment 使用与布局方向对应的对齐分量
    */
-  BoxNode &&align(layout::Alignment alignment) && noexcept;
+  BoxNode &&content_align(layout::Alignment alignment) && noexcept;
 
   /**
    * 设置主轴上相邻子控件的间距。
@@ -108,7 +108,7 @@ BoxNode::BoxNode(const bool horizontal, const layout::Alignment alignment) noexc
   horizontal_(horizontal), alignment_(alignment) {
 }
 
-BoxNode &&BoxNode::align(const layout::Alignment alignment) && noexcept {
+BoxNode &&BoxNode::content_align(const layout::Alignment alignment) && noexcept {
   alignment_ = alignment;
   return std::move(*this);
 }

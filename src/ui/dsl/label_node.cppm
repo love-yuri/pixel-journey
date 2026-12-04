@@ -33,13 +33,7 @@ public:
    * 设置文字在标签内的对齐方式。
    * @param alignment 水平与垂直对齐方式
    */
-  TextNode &&context_alignment(layout::Alignment alignment) && noexcept;
-
-  /**
-   * 设置文字内容的对齐方式，等同于 context_alignment。
-   * @param alignment 水平与垂直对齐方式
-   */
-  TextNode &&align(layout::Alignment alignment) && noexcept;
+  TextNode &&content_align(layout::Alignment alignment) && noexcept;
 
   /**
    * 设置label角色
@@ -61,12 +55,12 @@ public:
   Create take() &&;
 
 private:
-  std::string text_;                                    // 初始文字
-  std::optional<widgets::LabelRole> role_;              // label 角色
-  std::optional<float> font_size_;                      // 字号
-  std::optional<skia::SkColor> color_;                  // 文字颜色
-  std::optional<layout::Alignment> context_alignment_;  // 内容对齐
-  detail::RefSlot<widgets::Label> ref_;                 // 控件指针回写槽位
+  std::string text_;                              // 初始文字
+  std::optional<widgets::LabelRole> role_;         // label 角色
+  std::optional<float> font_size_;                 // 字号
+  std::optional<skia::SkColor> color_;             // 文字颜色
+  std::optional<layout::Alignment> content_align_; // 内容对齐
+  detail::RefSlot<widgets::Label> ref_;            // 控件指针回写槽位
 };
 
 /**
@@ -94,13 +88,9 @@ TextNode &&TextNode::color(const skia::SkColor value) && noexcept {
   return std::move(*this);
 }
 
-TextNode &&TextNode::context_alignment(const layout::Alignment alignment) && noexcept {
-  context_alignment_ = alignment;
+TextNode &&TextNode::content_align(const layout::Alignment alignment) && noexcept {
+  content_align_ = alignment;
   return std::move(*this);
-}
-
-TextNode &&TextNode::align(const layout::Alignment alignment) && noexcept {
-  return std::move(*this).context_alignment(alignment);
 }
 
 TextNode &&TextNode::role(widgets::LabelRole role) && noexcept {
@@ -113,13 +103,13 @@ Create TextNode::take() && {
           text = std::move(text_),
           font_size = font_size_,
           color = color_,
-          context_alignment = context_alignment_,
+          content_align = content_align_,
           role = role_,
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new widgets::Label(text, &parent);
     if (font_size) self->set_font_size(*font_size);
     if (color) self->set_color(*color);
-    if (context_alignment) self->set_context_alignment(*context_alignment);
+    if (content_align) self->set_context_alignment(*content_align);
     if (role) self->set_role(*role);
     props.apply(*self);
     ref.assign(self);

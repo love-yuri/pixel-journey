@@ -205,7 +205,7 @@ public:
    * @param value 两个方向的对齐方式
    */
   template <detail::MutableRvalue Self>
-  Self &&alignment(this Self &&self, const layout::Alignment value) {
+  Self &&align(this Self &&self, const layout::Alignment value) {
     self.props_.horizontal_alignment = value.horizontal;
     self.props_.vertical_alignment = value.vertical;
     return std::move(self);
@@ -235,6 +235,18 @@ public:
   template <detail::MutableRvalue Self>
   Self &&hcenter(this Self &&self) {
     return std::move(self).halignment(layout::HorizontalAlignment::Center);
+  }
+
+  /** 在父布局中仅设置垂直居中。 */
+  template <detail::MutableRvalue Self>
+  Self &&vcenter(this Self &&self) {
+    return std::move(self).valignment(layout::VerticalAlignment::Center);
+  }
+
+  /** 在父布局中设置水平和垂直居中。 */
+  template <detail::MutableRvalue Self>
+  Self &&center(this Self &&self) {
+    return std::move(self).align(layout::Alignment::Center);
   }
 
 protected:

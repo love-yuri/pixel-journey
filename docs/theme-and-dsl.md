@@ -99,8 +99,8 @@ auto *root = dsl::mount_into(
   `Border()` 的 `children(...)` 最多接收一个子节点。
 - `margin`、`width`、`height`、`visible`、`hidden` 和 `hcenter` 等通用属性由
   `NodeBase` 提供。多次设置同一属性时以最后一次为准。节点创建控件后先应用属性，再创建
-  子控件。`alignment(...)` 设置控件在父布局中的双轴对齐，`hcenter()` 仅调整水平分量。
-  `align(...)` 设置盒布局的子控件组或文字控件内容的对齐方式。
+  子控件。`align(...)` 设置控件在父布局中的双轴对齐，`hcenter()` 和 `vcenter()` 分别设置
+  单轴居中，`center()` 设置双轴居中。`content_align(...)` 设置盒布局的子控件组或标签内文字的对齐方式。
 - `ref(out)` 在本节点及其全部子节点创建成功后回写指针。`out` 所指变量的生命周期必须
   长于 `Create` 的调用。每个节点允许设置一个 `ref`，重复设置会抛出 `std::logic_error`。
   内置节点接受具体控件类型或其控件基类。按钮的点击连接由按钮自身持有。
