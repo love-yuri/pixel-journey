@@ -136,3 +136,25 @@ stack->show(*detail);
 
 堆叠布局接管子节点的可见性，不要对其使用 `hidden()` 或 `set_visible`，切换子节点统一通过
 布局的 `show`。容器的期望尺寸取所有子节点占用尺寸的最大值，切换子节点不会改变容器大小。
+
+## 图片节点
+
+`Image()` 创建图片控件，图片来源二选一，留空时先创建空控件，适合图片稍后才到达的场景。
+
+```cpp
+ui::widgets::Image *cover = nullptr;
+auto *root = dsl::mount_into(
+  parent,
+  dsl::HBox().children(
+    dsl::Image().image(cover_image).radius(6).fixed_size(50, 50),
+    dsl::Image().data(png_data).width(80).ref(cover)
+  )
+);
+```
+
+- `image(sk_sp<SkImage>)` 设置已解码的图片，多个控件可共享同一张；`data(...)` 接收编码后的
+  图片数据，由控件解码。两者同时设置时以最后一次为准。
+- `radius(...)` 设置圆角，通用属性照常可用。
+- 没有设置 `width`/`height` 时，期望尺寸取图片的原始尺寸。控件在设置或替换图片时会清空
+  `width`/`height`，期望尺寸随之跟随新图片；`fixed_size` 是尺寸约束，不受影响。异步加载的
+  图片用 `fixed_size` 固定占位，或在图片到达后重新设置期望尺寸。

@@ -1733,6 +1733,102 @@ void test_svg_device_rendering() {
   }
 }
 
+/** 验证图片节点设置图片来源、圆角和通用属性，并回写控件指针。 */
+void test_image_node() {
+  namespace dsl = ui::dsl;
+  // 3x2 像素的不透明 PNG
+  constexpr std::string_view kPng {
+    "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52"
+    "\x00\x00\x00\x03\x00\x00\x00\x02\x08\x06\x00\x00\x00\x9d\x74\x66"
+    "\x1a\x00\x00\x00\x23\x49\x44\x41\x54\x78\xda\x63\x60\xb0\x39\xf1"
+    "\x5f\xc4\x66\xcb\x7f\x0d\x9b\x05\xff\x19\xb8\xa2\x4e\xfc\x97\x8b"
+    "\xda\xf2\xdf\x28\x6a\xc1\x7f\x00\x96\xbf\x0c\x8b\x3d\xb0\x6a\x5e"
+    "\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+    92
+  };
+  const auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(24, 16));
+  surface->getCanvas()->clear(skia_colors::red);
+  const auto picture = surface->makeImageSnapshot();
+
+  // 读取图片控件在自身坐标系 (x, y) 处渲染后的透明度
+  const auto alpha_at = [](Image &image, const int x, const int y) {
+    const auto info =
+      SkImageInfo::MakeN32Premul(static_cast<int>(image.width()), static_cast<int>(image.height()));
+    const auto target = SkSurfaces::Raster(info);
+    image.render(target->getCanvas());
+    const auto pixel_info = SkImageInfo::MakeN32Premul(1, 1);
+    std::uint32_t pixel = 0;
+    target->readPixels(pixel_info, &pixel, pixel_info.minRowBytes(), x, y);
+    return pixel >> 24;
+  };
+  const auto expect_size =
+    [](const Image &image, const float width, const float height, const std::string_view message) {
+      const auto size = image.desired_size();
+      require_near(size.width(), width, message);
+      require_near(size.height(), height, message);
+    };
+
+  Widget root;
+  Widget *box = nullptr;
+  Image *from_image = nullptr;
+  Image *from_data = nullptr;
+  Image *blank = nullptr;
+  dsl::mount_into(
+    root,
+    dsl::VBox().ref(box).children(
+      dsl::Image().image(picture).ref(from_image),
+      dsl::Image().data(kPng).ref(from_data),
+      dsl::Image().ref(blank)
+    )
+  );
+  require(from_image && from_data && blank, "图片节点的 ref 回写其自身控件");
+  require(
+    box->children() == std::vector<Widget *> { from_image, from_data, blank },
+    "图片节点按参数顺序挂载为子节点"
+  );
+  expect_size(*from_image, 24, 16, "image 设置已解码的图片并按原始尺寸测量");
+  expect_size(*from_data, 3, 2, "data 解码图片数据并按原始尺寸测量");
+  expect_size(*blank, 0, 0, "没有设置图片来源时不占尺寸");
+
+  Widget swapped;
+  Image *last = nullptr;
+  dsl::mount_into(swapped, dsl::Image().data(kPng).image(picture).ref(last));
+  expect_size(*last, 24, 16, "image 替换此前设置的图片数据");
+  dsl::mount_into(swapped, dsl::Image().image(picture).data(kPng).ref(last));
+  expect_size(*last, 3, 2, "data 替换此前设置的图片");
+
+  Widget props;
+  Image *sized = nullptr;
+  Image *fixed = nullptr;
+  dsl::mount_into(props, dsl::Image().image(picture).width(40).margin(1, 2).hcenter().ref(sized));
+  dsl::mount_into(props, dsl::Image().data(kPng).fixed_size(48, 32).ref(fixed));
+  expect_size(*sized, 40, 16, "通用属性在设置图片后应用，未指定的高度仍按图片测量");
+  require_near(sized->margin().top, 2, "通用属性应用到图片控件");
+  require(
+    sized->horizontal_alignment() == ui::layout::HorizontalAlignment::Center,
+    "图片节点在父布局中水平居中"
+  );
+  expect_size(*fixed, 48, 32, "固定尺寸约束图片的期望尺寸");
+
+  // 图片控件在替换图片时清空期望尺寸，固定尺寸是尺寸约束，不受影响
+  sized->set_image(picture);
+  fixed->set_image(picture);
+  expect_size(*sized, 24, 16, "运行时替换图片后期望尺寸跟随新图片");
+  expect_size(*fixed, 48, 32, "运行时替换图片后保持固定尺寸");
+
+  Image *rounded = nullptr;
+  Image *square = nullptr;
+  dsl::mount_into(props, dsl::Image().image(picture).fixed_size(24, 16).radius(6).ref(rounded));
+  dsl::mount_into(props, dsl::Image().image(picture).fixed_size(24, 16).ref(square));
+  rounded->set_geometry(0, 0, 24, 16);
+  square->set_geometry(0, 0, 24, 16);
+  require(alpha_at(*rounded, 12, 8) == 255, "图片节点把图片绘制到控件区域");
+  require(
+    alpha_at(*rounded, 0, 0) == 0 && alpha_at(*square, 0, 0) == 255,
+    "radius 裁剪出圆角，未设置时保持直角"
+  );
+}
+
 struct TestCase {
 public:
   std::string_view id;   // 命令行选择用例时使用的稳定标识
@@ -1795,6 +1891,7 @@ constexpr std::array kTestCases {
   TestCase { "navigation_view", "侧栏导航、页面切换和分隔条捕获", test_navigation_view },
   TestCase { "text_pixel_alignment", "界面字体 hinting 和设备像素对齐", test_text_pixel_alignment },
   TestCase { "svg_device_rendering", "SVG 设备像素对齐和矢量缩放", test_svg_device_rendering },
+  TestCase { "image_node", "图片节点的来源、圆角与通用属性", test_image_node },
   TestCase { "scroll_area_stretch_width", "滚动内容随视口拉伸", test_scroll_area_stretch_width },
   TestCase { "scroll_area_padding_and_spacing",
              "滚动区域的内边距、间距和宽度分配",
