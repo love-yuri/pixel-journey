@@ -1,3 +1,7 @@
+module;
+#ifdef __GNUG__
+#include <cxxabi.h>
+#endif
 export module yuri.ui.dsl:base;
 
 import std;
@@ -316,7 +320,7 @@ using widgets::Widget;
 std::string widget_type_name(const Widget &widget) {
   const char *const raw = widget.dynamic_type().name();
   std::string name = raw;
-#if defined(__GNUG__)
+#ifdef __GNUG__
   const std::unique_ptr<char, decltype(&std::free)> demangled(
     abi::__cxa_demangle(raw, nullptr, nullptr, nullptr), &std::free
   );
