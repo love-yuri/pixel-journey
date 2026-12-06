@@ -8,6 +8,7 @@ import std;
 import yuri.skia.api;
 import yuri.ui.layout.core;
 import yuri.ui.widgets;
+import yuri.core;
 
 namespace ui::dsl {
 
@@ -109,19 +110,22 @@ widgets::Widget *mount_into(widgets::Widget &parent, T &&node) {
 
 /** 通用属性，同一属性多次设置保留最后一次。 */
 export struct CommonProps {
+  using BindingFn = std::move_only_function<Connection(widgets::Widget &)>;
+
   std::optional<layout::Insets> margin;                            // 外边距
   std::optional<float> width;                                      // 期望宽度
   std::optional<float> height;                                     // 期望高度
   std::optional<bool> visible;                                     // 可见性
   std::optional<layout::HorizontalAlignment> horizontal_alignment; // 水平对齐
   std::optional<layout::VerticalAlignment> vertical_alignment;     // 垂直对齐
-  std::optional<skia::SkSize> fixed_size;                            // 固定尺寸
+  std::optional<skia::SkSize> fixed_size;                          // 固定尺寸
+  std::vector<BindingFn> bindings_;                                // 绑定函数列表
 
   /**
    * 仅将已设置的属性应用到控件。
    * @param widget 目标控件
    */
-  void apply(widgets::Widget &widget) const noexcept;
+  void apply(widgets::Widget &widget) noexcept;
 };
 
 /** 为节点记录通用属性，供节点创建控件时使用。 */
@@ -253,6 +257,13 @@ public:
     return std::move(self).align(layout::Alignment::Center);
   }
 
+  /** 绑定事件到控件 */
+  template <detail::MutableRvalue Self>
+  Self &&bind(this Self &&self, std::move_only_function<Connection(widgets::Widget &)> binding) {
+    self.props_.bindings_.push_back(std::move(binding));
+    return std::move(self);
+  }
+
 protected:
   /** 创建通用属性记录。 */
   NodeBase() = default;
@@ -368,7 +379,7 @@ void dump_widget(const Widget &widget, std::string &out, const std::size_t depth
   }
 }
 
-void CommonProps::apply(Widget &widget) const noexcept {
+void CommonProps::apply(Widget &widget) noexcept {
   if (margin) widget.set_margin(*margin);
   if (width) widget.set_preferred_width(*width);
   if (height) widget.set_preferred_height(*height);
@@ -376,6 +387,9 @@ void CommonProps::apply(Widget &widget) const noexcept {
   if (visible) widget.set_visible(*visible);
   if (horizontal_alignment) widget.set_horizontal_alignment(*horizontal_alignment);
   if (vertical_alignment) widget.set_vertical_alignment(*vertical_alignment);
+  for (auto &binding : bindings_) {
+    widget.events().store(binding(widget));
+  }
 }
 
 CommonProps NodeBase::take_props() noexcept {

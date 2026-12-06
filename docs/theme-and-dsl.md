@@ -158,3 +158,37 @@ auto *root = dsl::mount_into(
 - 没有设置 `width`/`height` 时，期望尺寸取图片的原始尺寸。控件在设置或替换图片时会清空
   `width`/`height`，期望尺寸随之跟随新图片；`fixed_size` 是尺寸约束，不受影响。异步加载的
   图片用 `fixed_size` 固定占位，或在图片到达后重新设置期望尺寸。
+
+## 属性绑定
+
+`Property<T>`（`yuri.ui.widgets:property`）是状态与界面之间的单向数据源，用来替代“改一个状态、
+手动刷新一批控件”的写法。
+
+- 值归属于 UI 线程：UI 线程上赋值立即生效并同步通知，其他线程上赋值会投递到 UI 线程后再生效。
+  因此后台任务可以直接给属性赋值，订阅方可以直接操作控件。
+- `bind(slot)` 先以当前值调用一次 `slot`，之后值实际变化时再次调用；返回的连接交给
+  `widget.events()` 或 `Scope` 保管。
+- `derive(source, map)` 让属性成为另一个属性的函数：立即按 `map(source)` 求值，源变化时重新求值。
+- 属性不可复制或移动，应作为类成员或静态对象长期存在；`get()` 仅可在 UI 线程读取。
+
+```cpp
+// 状态：任意线程赋值
+ui::widgets::Property<UserInfo> user_info;
+ui::widgets::Property<bool> logged_in;
+logged_in.derive(user_info, [](const UserInfo &info) { return info.status == UserInfo::LoggedIn; });
+```
+
+节点在创建控件后建立绑定，连接归新建控件所有，控件销毁时自动断开。绑定在静态属性之后应用，
+所以会覆盖此前的 `visible` / `hidden`。
+
+```cpp
+dsl::Label("").text_bind(profile.display_name),
+dsl::Button("退出登录").visible_bind(profile.logged_in),
+dsl::Button("扫码登录").hidden_bind(profile.logged_in),
+dsl::Avatar(96, 4).image_bind(avatar_image)
+```
+
+- 任意节点可用 `bind(property, apply)` 自定义应用方式，`apply` 接收新建控件和属性值。
+- 容器节点的绑定在子节点创建完成后才建立，因此 `apply` 里可以操作子节点。
+- 后台任务需要写入属性时，让任务持有 `std::shared_ptr<Property<T>>`；任务不依赖控件存活，
+  控件销毁后绑定自动断开，属性销毁后尚未到达的赋值被丢弃。

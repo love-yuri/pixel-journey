@@ -42,6 +42,12 @@ public:
   TextNode &&role(widgets::LabelRole role) && noexcept;
 
   /**
+   * 把文字绑定到字符串属性。
+   * @param property 属性来源，生命周期须长于控件
+   */
+  TextNode &&text(widgets::Property<std::string> &property) &&;
+
+  /**
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
@@ -93,9 +99,17 @@ TextNode &&TextNode::content_align(const layout::Alignment alignment) && noexcep
   return std::move(*this);
 }
 
-TextNode &&TextNode::role(widgets::LabelRole role) && noexcept {
+TextNode &&TextNode::role(const widgets::LabelRole role) && noexcept {
   role_ = role;
   return std::move(*this);
+}
+
+TextNode &&TextNode::text(widgets::Property<std::string> &property) && {
+  return std::move(*this).bind([&property](Widget &widget) {
+    const auto ptr = static_cast<widgets::Label*>(&widget);
+    auto ref = function_ref<void(std::string_view)>::from<&widgets::Label::set_text>(ptr);
+    return property.bind(ref);
+  });
 }
 
 Create TextNode::take() && {

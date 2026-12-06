@@ -133,7 +133,7 @@ Create BoxNode::take() && {
 }
 
 void BoxNode::mount(Widget *target) && {
-  const auto props = take_props();
+  auto props = take_props();
   auto children = std::move(children_);
   auto ref = std::move(ref_);
 

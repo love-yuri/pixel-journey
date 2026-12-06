@@ -7,6 +7,7 @@ import yuri.ui.animation;
 import yuri.ui.layout;
 import yuri.ui.dsl;
 import yuri.ui.render;
+import yuri.ui.runtime;
 import yuri.skia.resource;
 import yuri.glfw.api;
 
@@ -1829,6 +1830,193 @@ void test_image_node() {
   );
 }
 
+/** 验证属性订阅时先回放当前值，值变化时通知，相同值和断开后的连接不再通知。 */
+void test_property_notify() {
+  Property<int> value(1);
+  std::vector<int> seen;
+  Connection connection = value.bind([&seen](const int next) {
+    seen.push_back(next);
+  });
+  require(seen == std::vector<int> { 1 }, "订阅时先以当前值回放");
+  value = 2;
+  require(
+    value.get() == 2 && seen == std::vector<int> { 1, 2 }, "UI 线程上的赋值立即生效并同步通知"
+  );
+  value.set(2);
+  require(seen == std::vector<int> { 1, 2 }, "相同值不重复通知");
+  value.set(3);
+  require(value.get() == 3 && seen == std::vector<int> { 1, 2, 3 }, "set 与赋值运算符等价");
+  connection.disconnect();
+  value = 4;
+  require(seen == std::vector<int> { 1, 2, 3 }, "连接断开后不再通知");
+
+  std::vector<int> second;
+  Scope scope;
+  scope.store(value.bind([&second](const int next) {
+    second.push_back(next);
+  }));
+  require(second == std::vector<int> { 4 }, "新的订阅方回放的是最新值");
+  scope.clear();
+  value = 5;
+  require(seen.size() == 3 && second.size() == 1, "作用域释放后不再通知");
+
+  // 不支持比较的值每次赋值都通知
+  struct Opaque {
+    int id;
+  };
+
+  Property<Opaque> opaque;
+  int opaque_changes = 0;
+  Scope opaque_scope;
+  opaque_scope.store(opaque.bind([&opaque_changes](const Opaque &) {
+    ++opaque_changes;
+  }));
+  opaque = Opaque { 1 };
+  opaque = Opaque { 1 };
+  require(opaque_changes == 3, "不可比较的值每次赋值都通知");
+}
+
+/** 验证派生属性随源属性立即求值并跟随变化，可以级联，派生属性销毁后源属性继续正常工作。 */
+void test_property_derive() {
+  Property<int> width(10);
+  Property<bool> wide;
+  wide.derive(width, [](const int value) {
+    return value >= 100;
+  });
+  require(!wide.get(), "派生属性立即按源属性的当前值求值");
+  int wide_changes = 0;
+  Scope scope;
+  scope.store(wide.bind([&wide_changes](const bool) {
+    ++wide_changes;
+  }));
+  width = 100;
+  require(wide.get() && wide_changes == 2, "源属性变化时派生属性重新求值并通知订阅方");
+  width = 200;
+  require(wide.get() && wide_changes == 2, "派生值不变时不通知");
+  width = 5;
+  require(!wide.get() && wide_changes == 3, "派生值随源属性回落");
+
+  Property<std::string> text;
+  text.derive(wide, [](const bool value) {
+    return value ? "宽" : "窄";
+  });
+  require(text.get() == "窄", "派生属性可以作为另一个派生属性的源");
+  width = 300;
+  require(text.get() == "宽", "级联的派生属性逐级更新");
+
+  {
+    Property<bool> follower;
+    follower.derive(width, [](const int value) {
+      return value < 0;
+    });
+    require(!follower.get(), "另一个派生属性独立求值");
+    width = 400;
+  }
+  width = 2000;
+  // 回放一次，之后 wide 在 10→100、200→5、5→300 时各变化一次
+  require(wide.get() && wide_changes == 4, "已销毁的派生属性不影响源属性的其他订阅方");
+}
+
+/** 验证其他线程上的赋值在 UI 任务处理后生效，并在 UI 线程通知订阅方。 */
+void test_property_thread_hop() {
+  require(ui::dispatcher.on_ui_thread(), "测试主线程即 UI 线程");
+  Property<int> value;
+  int notified = -1;
+  Scope scope;
+  scope.store(value.bind([&notified](const int next) {
+    notified = next;
+  }));
+  std::jthread worker([&value] {
+    value = 7;
+  });
+  worker.join();
+  require(value.get() == 0 && notified == 0, "其他线程上的赋值在 UI 任务处理前不生效");
+  ui::dispatcher.processPending();
+  require(value.get() == 7 && notified == 7, "UI 任务处理后生效并在 UI 线程通知");
+
+  // 投递中的赋值持有属性状态，属性销毁后才到达时被丢弃，不会访问已释放的内存
+  int late_changes = 0;
+  Scope late_scope;
+  auto doomed = std::make_unique<Property<int>>(1);
+  late_scope.store(doomed->bind([&late_changes](const int) {
+    ++late_changes;
+  }));
+  std::jthread late([&doomed] {
+    *doomed = 2;
+  });
+  late.join();
+  doomed.reset();
+  ui::dispatcher.processPending();
+  require(late_changes == 1, "属性销毁后到达的赋值被丢弃");
+}
+
+/** 验证节点把可见性、文字、图片和自定义行为绑定到属性，绑定覆盖静态属性并在控件销毁后自动断开。 */
+void test_dsl_property_binding() {
+  namespace dsl = ui::dsl;
+  using ui::layout::StackLayout;
+  Property<bool> checked(true);
+  Property<std::string> text("甲");
+  Property<int> page(0);
+  Property<sk_sp<SkImage>> picture;
+  auto root = std::make_unique<Widget>();
+  Label *label = nullptr;
+  Button *logout = nullptr;
+  Button *login = nullptr;
+  Widget *pages = nullptr;
+  Avatar *avatar = nullptr;
+  dsl::mount_into(
+    *root,
+    dsl::VBox().children(
+      dsl::Label("占位").hidden().ref(label).text_bind(text),
+      dsl::Button("退出").ref(logout).hidden().visible_bind(checked),
+      dsl::Button("登录").ref(login).hidden_bind(checked),
+      dsl::Stack()
+        .ref(pages)
+        .bind(
+          page,
+          [](Widget &stack, const int index) {
+            void(stack.layout<StackLayout>()->show(static_cast<std::size_t>(index)));
+          }
+        )
+        .children(dsl::Label("零"), dsl::Label("一")),
+      dsl::Avatar(20, 2).ref(avatar).image_bind(picture)
+    )
+  );
+  require(label && logout && login && pages && avatar, "绑定不影响 ref 回写");
+  const auto narrow = label->desired_size().width();
+  require(!label->visible() && narrow > 0, "text_bind 立即以当前值设置文字，不改变此前的 hidden");
+  require(
+    logout->visible() && !login->visible(),
+    "visible_bind 和 hidden_bind 立即应用当前值并覆盖此前的 hidden"
+  );
+  require(pages->layout<StackLayout>()->current_index() == 0, "容器节点的绑定在子节点创建后应用");
+  require(!avatar->children().back()->visible(), "image_bind 以空图片初始化时显示占位文字");
+
+  text = "甲乙丙丁戊";
+  checked = false;
+  page = 1;
+  const auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(24, 16));
+  picture = surface->makeImageSnapshot();
+  require(label->desired_size().width() > narrow, "文字属性变化时更新文字");
+  require(!logout->visible() && login->visible(), "可见性随布尔属性变化");
+  require(avatar->children().back()->visible(), "图片属性变化时头像显示图片");
+  root->update_layout();
+  require(
+    pages->children().back()->visible() && !pages->children().front()->visible(),
+    "自定义绑定在属性变化时重新应用"
+  );
+
+  // 控件销毁后绑定自动断开，仍存活的订阅方照常收到通知
+  int surviving = 0;
+  Scope scope;
+  scope.store(text.bind([&surviving](const std::string &) {
+    ++surviving;
+  }));
+  root.reset();
+  text = "之后";
+  require(surviving == 2, "控件销毁后属性仍可正常通知其他订阅方");
+}
+
 struct TestCase {
 public:
   std::string_view id;   // 命令行选择用例时使用的稳定标识
@@ -1911,6 +2099,10 @@ constexpr std::array kTestCases {
              "移除子控件后的当前子控件",
              test_stack_layout_remove_child },
   TestCase { "stack_node", "堆叠节点的挂载与初始子节点", test_stack_node },
+  TestCase { "property_notify", "属性的订阅、通知与去重", test_property_notify },
+  TestCase { "property_derive", "派生属性随源属性求值", test_property_derive },
+  TestCase { "property_thread_hop", "非 UI 线程赋值投递到 UI 线程", test_property_thread_hop },
+  TestCase { "dsl_property_binding", "节点的属性绑定与自动断开", test_dsl_property_binding },
 }; // 不依赖窗口或 GPU 的鼠标与滚轮回归用例
 
 } // namespace

@@ -88,7 +88,7 @@ Create StackNode::take() && {
 }
 
 void StackNode::mount(Widget *target) && {
-  const auto props = take_props();
+  auto props = take_props();
   const auto index = index_;
   auto children = std::move(children_);
   auto ref = std::move(ref_);

@@ -30,9 +30,15 @@ public:
   /** 执行当前已经投递的全部 UI 任务。 */
   void processPending();
 
+  /** 当前线程是否为 UI 线程，即创建本调度器并执行 processPending 的线程。 */
+  [[nodiscard]] bool on_ui_thread() const noexcept {
+    return std::this_thread::get_id() == ui_thread_;
+  }
+
 private:
-  std::mutex mutex_{};                                  // 保护任务队列
-  std::queue<std::move_only_function<void()>> tasks_{}; // 待执行的 UI 任务
+  std::mutex mutex_;                                             // 保护任务队列
+  std::queue<std::move_only_function<void()>> tasks_;            // 待执行的 UI 任务
+  const std::thread::id ui_thread_ = std::this_thread::get_id(); // UI 线程标识
 };
 
 void Dispatcher::processPending() {
@@ -50,5 +56,7 @@ void Dispatcher::processPending() {
 }
 
 export namespace ui {
-  Dispatcher dispatcher;
+
+Dispatcher dispatcher;
+
 }

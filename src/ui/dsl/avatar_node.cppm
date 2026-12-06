@@ -33,6 +33,12 @@ public:
   colors(skia::SkColor ring, skia::SkColor background, skia::SkColor foreground) && noexcept;
 
   /**
+   * 把头像图片绑定到图片属性，空图片时显示占位文字。
+   * @param property 属性来源，生命周期须长于控件
+   */
+  AvatarNode &&image(widgets::Property<skia::sk_sp<skia::SkImage>> &property) &&;
+
+  /**
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
@@ -88,6 +94,14 @@ AvatarNode &&AvatarNode::colors(
 ) && noexcept {
   colors_ = Colors { ring, background, foreground };
   return std::move(*this);
+}
+
+AvatarNode &&AvatarNode::image(widgets::Property<skia::sk_sp<skia::SkImage>> &property) && {
+  return std::move(*this).bind([&property](Widget &widget) {
+    const auto ptr = static_cast<widgets::Avatar*>(&widget);
+    auto ref = function_ref<void(skia::sk_sp<skia::SkImage>)>::from<&widgets::Avatar::set_image>(ptr);
+    return property.bind(ref);
+  });
 }
 
 Create AvatarNode::take() && {
