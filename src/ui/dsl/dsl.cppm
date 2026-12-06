@@ -6,3 +6,4 @@ export import :border;
 export import :box;
 export import :button;
 export import :label;
+export import :stack;

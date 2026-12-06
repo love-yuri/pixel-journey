@@ -5,6 +5,7 @@ import yuri.log;
 import yuri.core;
 import yuri.ui.animation;
 import yuri.ui.layout;
+import yuri.ui.dsl;
 import yuri.ui.render;
 import yuri.skia.resource;
 import yuri.glfw.api;
@@ -1457,6 +1458,189 @@ void test_vbox_stretch_yields_height() {
   require_near(subtitle->height(), 25.0f, "标题与副标题均摊剩余的压缩量");
 }
 
+/** 验证堆叠布局同一时间只显示一个子控件，按位置或指针切换后其余子控件不参与命中。 */
+void test_stack_layout_show() {
+  using namespace ui::layout;
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 100);
+  auto *const stack = new Widget(&root);
+  stack->set_geometry(0, 0, 200, 100);
+  auto *const layout = new StackLayout();
+  stack->set_layout(layout);
+  auto *const first = new Probe("first", events, stack);
+  auto *const second = new Probe("second", events, stack);
+  auto *const third = new Probe("third", events, stack);
+  third->set_margin(Insets(10.0f, 6.0f, 20.0f, 8.0f));
+  third->set_min_size(150.0f, 70.0f);
+
+  require(!layout->show(3), "位置越界时不切换子控件");
+  require(!layout->show(*stack), "非直接子控件不切换子控件");
+  require(layout->current_index() == 0 && layout->current_child() == first,
+          "尚未布局时默认选中第一个子控件");
+  root.update_layout();
+  require(first->visible() && !second->visible() && !third->visible(), "默认只显示第一个子控件");
+  require_near(first->width(), 200.0f, "当前子控件默认拉伸填满容器宽度");
+  require_near(first->height(), 100.0f, "当前子控件默认拉伸填满容器高度");
+
+  require(layout->show(1), "按位置切换子控件");
+  root.update_layout();
+  require(!first->visible() && second->visible() && !third->visible(), "切换后仅新选中的子控件可见");
+  require(layout->current_index() == 1 && layout->current_child() == second,
+          "切换后位置与当前子控件同步更新");
+  require(!layout->show(1), "重复显示同一位置返回 false");
+
+  require(layout->show(*third), "按指针切换子控件");
+  root.update_layout();
+  require(third->visible() && !second->visible(), "按指针切换后仅目标子控件可见");
+  require(layout->current_index() == 2, "按指针切换后位置跟随目标子控件");
+  require_near(third->x(), 10.0f, "当前子控件保留左侧外边距");
+  require_near(third->y(), 6.0f, "当前子控件保留顶部外边距");
+  require_near(third->width(), 170.0f, "当前子控件拉伸到扣除左右外边距后的宽度");
+  require_near(third->height(), 86.0f, "当前子控件拉伸到扣除上下外边距后的高度");
+
+  require(!layout->show(3), "切换后位置越界仍不改变当前子控件");
+  require(!layout->show(*stack), "容器自身不是子控件");
+  root.update_layout();
+  require(third->visible() && layout->current_index() == 2, "无效的切换不改变当前子控件");
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 100, 50);
+  root.send_mouse_event(MouseEventType::LeftReleased, 100, 50);
+  require(event_count(events, "first", "left_pressed") == 0
+            && event_count(events, "second", "left_pressed") == 0,
+          "未选中的子控件不接收点击");
+  require(event_count(events, "third", "left_pressed") == 1, "点击只到达当前子控件");
+
+  third->set_preferred_size(50.0f, 40.0f);
+  third->set_horizontal_alignment(HorizontalAlignment::Center);
+  third->set_vertical_alignment(VerticalAlignment::Bottom);
+  root.update_layout();
+  require_near(third->x(), 20.0f, "居中的当前子控件在外边距内水平居中");
+  require_near(third->y(), 22.0f, "底部对齐的当前子控件贴齐底部外边距");
+  require_near(third->width(), 150.0f, "当前子控件的宽度仍受最小宽度约束");
+  require_near(third->height(), 70.0f, "当前子控件的高度仍受最小高度约束");
+}
+
+/** 验证堆叠布局的期望尺寸取所有子控件占用尺寸的最大值，切换子控件后保持不变。 */
+void test_stack_layout_measure() {
+  using namespace ui::layout;
+  Widget stack;
+  auto *const layout = new StackLayout();
+  stack.set_layout(layout);
+  auto *const first = new Widget(&stack);
+  first->set_preferred_size(120.0f, 50.0f);
+  auto *const second = new Widget(&stack);
+  second->set_preferred_size(80.0f, 90.0f);
+  second->set_margin(Insets(2.0f, 3.0f, 4.0f, 5.0f));
+
+  stack.update_layout();
+  require_near(stack.desired_size().width(), 120.0f, "期望宽度取子控件占用宽度的最大值");
+  require_near(stack.desired_size().height(), 98.0f, "隐藏子控件的外边距也参与测量");
+  require(layout->show(1), "切换到另一个子控件");
+  stack.update_layout();
+  require_near(stack.desired_size().width(), 120.0f, "切换子控件不改变期望宽度");
+  require_near(stack.desired_size().height(), 98.0f, "切换子控件不改变期望高度");
+
+  Widget empty;
+  empty.set_layout(new StackLayout());
+  require_near(empty.desired_size().width(), 0.0f, "没有子控件时期望宽度为零");
+  require_near(empty.desired_size().height(), 0.0f, "没有子控件时期望高度为零");
+}
+
+/** 验证子控件被移除后保持当前子控件，当前子控件被移除时退回原位置上的控件。 */
+void test_stack_layout_remove_child() {
+  using namespace ui::layout;
+  Widget stack;
+  auto *const layout = new StackLayout();
+  stack.set_layout(layout);
+  auto *const first = new Widget(&stack);
+  auto *const second = new Widget(&stack);
+  auto *const third = new Widget(&stack);
+  auto *const fourth = new Widget(&stack);
+  require(layout->show(*third), "显示中间的子控件");
+  stack.update_layout();
+  require(layout->current_index() == 2 && third->visible(), "显示指定的子控件");
+
+  delete first;
+  stack.update_layout();
+  require(layout->current_index() == 1 && layout->current_child() == third,
+          "移除靠前的子控件后保持当前子控件，位置前移");
+
+  delete third;
+  stack.update_layout();
+  require(layout->current_child() == fourth && fourth->visible() && !second->visible(),
+          "移除当前子控件后退回原位置上的控件");
+
+  delete fourth;
+  stack.update_layout();
+  require(layout->current_index() == 0 && layout->current_child() == second && second->visible(),
+          "原位置没有控件时退回最后一个");
+
+  delete second;
+  stack.update_layout();
+  require(layout->current_child() == nullptr && layout->current_index() == 0,
+          "没有子控件时不显示");
+
+  auto *const revived = new Widget(&stack);
+  stack.update_layout();
+  require(layout->current_child() == revived && revived->visible(), "重新添加子控件后显示第一个");
+}
+
+/** 验证堆叠节点按顺序挂载子节点、设置初始子节点，并能配置已有控件。 */
+void test_stack_node() {
+  namespace dsl = ui::dsl;
+  using ui::layout::StackLayout;
+  Widget root;
+  Widget *stack = nullptr;
+  Label *second = nullptr;
+  dsl::mount_into(
+    root,
+    dsl::Stack().margin(4, 6)
+      .ref(stack)
+      .children(dsl::Label("第一页").hidden(), dsl::Label("第二页").ref(second), dsl::Label("第三页"))
+  );
+  root.update_layout();
+  auto *const layout = stack->layout<StackLayout>();
+  require(layout != nullptr, "堆叠节点为新建控件设置堆叠布局");
+  require(stack->children().size() == 3, "堆叠节点按参数顺序挂载全部子节点");
+  require(stack->children().at(1) == second, "子节点的 ref 回写其自身控件");
+  require_near(stack->margin().left, 4.0f, "通用属性应用到堆叠容器");
+  require(layout->current_index() == 0 && stack->children().front()->visible(),
+          "默认显示第一个子节点，布局接管其可见性");
+  require(!second->visible() && !stack->children().back()->visible(), "其余子节点保持隐藏");
+  require(layout->show(*second), "通过回写的子控件切换");
+  root.update_layout();
+  require(second->visible() && !stack->children().front()->visible()
+            && !stack->children().back()->visible(),
+          "切换后仅目标子节点可见");
+
+  Widget pages;
+  std::vector<dsl::Create> items;
+  items.push_back(dsl::Label("甲").take());
+  items.push_back(dsl::Label("乙").take());
+  dsl::Stack().index(1).children(std::move(items)).mount(&pages);
+  pages.update_layout();
+  require(pages.layout<StackLayout>() != nullptr && pages.children().size() == 2,
+          "堆叠节点为已有控件设置布局并挂载动态子节点");
+  require(pages.layout<StackLayout>()->current_index() == 1 && pages.children().back()->visible()
+            && !pages.children().front()->visible(),
+          "初始显示指定位置的子节点");
+
+  Widget empty;
+  dsl::Stack().mount(&empty);
+  empty.update_layout();
+  require(empty.layout<StackLayout>()->current_child() == nullptr, "没有子节点的堆叠不显示内容");
+
+  Widget broken;
+  bool thrown = false;
+  try {
+    dsl::Stack().index(2).children(dsl::Label("一"), dsl::Label("二")).mount(&broken);
+  } catch (const std::logic_error &) {
+    thrown = true;
+  }
+  require(thrown, "初始子节点越界时抛出异常");
+}
+
 /** 验证界面字体与直接使用全 hinting、设备像素对齐的参考绘制一致。 */
 void test_text_pixel_alignment() {
   constexpr std::string_view kText = "音乐库 Music 123";
@@ -1624,6 +1808,12 @@ constexpr std::array kTestCases {
   TestCase { "vbox_stretch_yields_height",
              "滚动视口优先让出高度",
              test_vbox_stretch_yields_height },
+  TestCase { "stack_layout_show", "堆叠布局按位置和指针切换子控件", test_stack_layout_show },
+  TestCase { "stack_layout_measure", "堆叠布局的期望尺寸", test_stack_layout_measure },
+  TestCase { "stack_layout_remove_child",
+             "移除子控件后的当前子控件",
+             test_stack_layout_remove_child },
+  TestCase { "stack_node", "堆叠节点的挂载与初始子节点", test_stack_node },
 }; // 不依赖窗口或 GPU 的鼠标与滚轮回归用例
 
 } // namespace

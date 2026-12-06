@@ -44,11 +44,19 @@ public:
   }
 
 protected:
+  /** 获取持有此布局的控件，布局尚未设置到控件上时返回空指针。 */
+  [[nodiscard]] T *owner() const noexcept {
+    return owner_;
+  }
+
+  /** 使所属控件重新测量和布局，布局尚未设置到控件上时不做任何事。 */
+  void invalidate() const noexcept;
+
   float spacing_ = 0.f; // 子控件间距
 
 private:
   friend T;            // 拥有布局的控件负责建立关联
-  T *owner_ = nullptr; // 布局所属控件，用于间距变化时标记失效
+  T *owner_ = nullptr; // 布局所属控件，用于布局状态变化时标记失效
 };
 
 template <typename T>
@@ -73,6 +81,11 @@ void Layout<T>::set_spacing(const float spacing) noexcept {
   }
 
   spacing_ = spacing;
+  invalidate();
+}
+
+template <typename T>
+void Layout<T>::invalidate() const noexcept {
   if (owner_) {
     owner_->mark_layout_dirty();
   }

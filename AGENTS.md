@@ -46,7 +46,7 @@ configuration (is_debug_mode, vulkan constants)
 - **skia** — Re-exports Skia types via module barrier; `create_surface()` wraps Vulkan images into SkSurface; `SkPaintBuilder` fluent API; font/color resources
 - **ui** — The main framework:
     - **widgets/** — `Widget` base class: parent-child tree, mouse event hit-testing/propagation, layout dirty flags, animation integration via `startAnimation<T>()`. Components: `Box`, `Button`, `Text`, `Splitter`
-    - **layout/** — `Layout<Widget>` template (friend of Widget, calls `setGeometry()`). HBox/VBox distribute equally. `Alignment` is bitmask-based. `LayoutDirty` propagates up the tree
+    - **layout/** — `Layout<Widget>` template (friend of Widget, calls `setGeometry()`). HBox/VBox distribute equally. `StackLayout` shows a single child at a time (`show(index)` / `show(child)`), owns child visibility and measures as the max of all children. `Alignment` is bitmask-based. `LayoutDirty` propagates up the tree
     - **render/** — `RenderNode` base → `RenderBackground`, `RenderBorder`, `RenderText`, `RenderSvg`. Widget owns render nodes, calls them during `paint()`
     - **animation/** — `IAnimation` interface, `LinearAnimation<T>` / `BezierAnimation<T>` (requires `CanLerp` concept). Global `AnimationManager` singleton updates per frame
     - **algorithm/** — Generic `lerp<T>()` with `SkColor` specialization (HSV interpolation)

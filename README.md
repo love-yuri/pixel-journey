@@ -69,7 +69,7 @@ pixel-journey/
 │       │   └── animation_manager   #     动画管理器 (单例)
 │       ├── layout/                 #   布局系统
 │       │   ├── core/               #     布局基类 Layout<T>
-│       │   ├── layouts/            #     具体布局 (HBox / VBox)
+│       │   ├── layouts/            #     具体布局 (HBox / VBox / Stack)
 │       │   └── types/              #     布局类型 (Alignment, Insets, SizeConstraints)
 │       ├── render/                 #   渲染节点
 │       │   ├── render_base         #     渲染基类 RenderNode
@@ -152,7 +152,7 @@ Skia 默认下载到 Windows 的 `C:/skia` 或 Linux 的 `~/github/skia`；可�
 - 基于 Vulkan 的 GPU 加速渲染
 - Skia 2D 图形引擎，支持 SVG / 文本 / 几何绘制
 - 完整的 Widget 事件系统（鼠标、信号槽）
-- 灵活的布局系统（HBox / VBox / Splitter / 约束）
+- 灵活的布局系统（HBox / VBox / Stack / Splitter / 约束）
 - 帧动画系统与全局动画管理器
 - 现代 CMake 构建，支持跨平台编译
 

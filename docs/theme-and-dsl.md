@@ -110,3 +110,29 @@ auto *root = dsl::mount_into(
 - 构建异常原样向上传播。构建失败后 parent 状态未定义，调用方应视其为程序错误。
 - 挂载完成后使用 `dump(root)` 导出实际控件树。快照包含类型、层级、四边外边距、当前
   尺寸、期望尺寸和可见性。需要对比布局结果时，先更新控件布局。
+
+## 堆叠布局
+
+`Stack()` 为通用控件设置堆叠布局，同一时间只显示一个子节点，默认显示第一个，
+`index(n)` 指定初始显示的子节点，越界时抛出 `std::logic_error`。它同样支持
+`mount(target)` 配置已有控件。
+
+```cpp
+ui::widgets::Widget *pages = nullptr;
+ui::widgets::Widget *detail = nullptr;
+auto *root = dsl::mount_into(
+  parent,
+  dsl::Stack().ref(pages).children(
+    dsl::VBox().children(dsl::Label("列表页")),
+    dsl::VBox().children(dsl::Label("详情页")).ref(detail)
+  )
+);
+
+// 运行时按位置或按指针切换，位置越界或控件不是直接子节点时返回 false
+auto *const stack = pages->layout<ui::layout::StackLayout>();
+stack->show(1);
+stack->show(*detail);
+```
+
+堆叠布局接管子节点的可见性，不要对其使用 `hidden()` 或 `set_visible`，切换子节点统一通过
+布局的 `show`。容器的期望尺寸取所有子节点占用尺寸的最大值，切换子节点不会改变容器大小。
