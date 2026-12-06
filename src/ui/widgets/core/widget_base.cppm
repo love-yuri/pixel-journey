@@ -419,6 +419,17 @@ public:
     animation_manager->start(from, to, duration, value, std::forward<Bezier>(bezier)...);
   }
 
+  /**
+   * 连接信号，连接归控件所有，控件销毁时自动断开。
+   * 等价于 events().store(signal.connect(slot))；槽在发射线程同步执行，
+   * 后台线程发射的信号需自行切换到 UI 线程。
+   * @tparam Args 信号参数类型列表
+   * @param signal 待连接的信号
+   * @param slot 槽函数
+   */
+  template <typename... Args>
+  void connect(Signal<Args...> &signal, Signal<Args...>::SlotType slot);
+
 protected:
   Widget *parent_ = nullptr;                                      // 父控件
   std::vector<Widget *> children_;                                // 子控件列表
@@ -609,6 +620,11 @@ private:
    */
   [[nodiscard]] Widget *hit_test_child(float x, float y) const;
 };
+
+template <typename... Args>
+void Widget::connect(Signal<Args...> &signal, typename Signal<Args...>::SlotType slot) {
+  scope_.store(signal.connect(std::move(slot)));
+}
 
 void Widget::add_widget(Widget *widget) {
   widget->parent_ = this;
