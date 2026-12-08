@@ -21,3 +21,4 @@ export import :navigation_view;
 export import :image;
 export import :avatar;
 export import :progress_bar;
+export import :notification;

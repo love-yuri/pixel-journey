@@ -448,6 +448,7 @@ public:
 protected:
   Widget *parent_ = nullptr;                                      // 父控件
   std::vector<Widget *> children_;                                // 子控件列表
+  Widget * overlay_ = nullptr;                                    // 覆盖层列表
   LayoutDirty layout_dirty_ {};                                   // 脏布局类型
   Layout<Widget> *layout_ = nullptr;                              // 布局
   float x_ = 0.f;                                                 // 控件x 坐标
@@ -657,6 +658,12 @@ void Widget::render(SkCanvas *canvas) {
       child->render(canvas);
     }
   }
+
+  // 绘制overlay
+  if (overlay_ && overlay_->visible_) {
+    overlay_->render(canvas);
+  }
+
   canvas->restore();
 }
 
@@ -692,6 +699,11 @@ void Widget::layout_children() {
   // 更新子控件布局
   for (auto *const child : this->children_) {
     child->update_layout();
+  }
+
+  // 更新覆盖层
+  if (overlay_) {
+    overlay_->update_layout();
   }
 }
 
@@ -968,6 +980,11 @@ void Widget::set_y(const float y) noexcept {
 }
 
 Widget *Widget::hit_test_child(const float x, const float y) const {
+  // 优先判定覆盖层
+  if (overlay_ && overlay_->visible_ && overlay_->contains(x, y)) {
+    return overlay_;
+  }
+
   for (auto *const child : std::views::reverse(children_)) {
     if (child->visible_ && child->contains(x, y)) {
       return child;
