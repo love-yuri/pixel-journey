@@ -86,7 +86,7 @@ private:
       cv.notify_all();
       for (auto &thread : threads) {
         if (thread.joinable()) {
-          thread.join();
+          thread.detach();
         }
       }
     });
