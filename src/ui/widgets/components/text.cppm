@@ -138,6 +138,7 @@ void Label::set_font_size(const float size) {
 void Label::set_color(const SkColor color) {
   mark_custom();
   render_text_.set_color(color);
+  request_repaint();
 }
 
 void Label::set_role(const LabelRole role) {

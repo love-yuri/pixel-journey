@@ -80,6 +80,23 @@ public:
    */
   void set_radius(float radius) noexcept;
 
+  /** 获取边框颜色。 */
+  [[nodiscard]] SkColor border_color() const noexcept {
+    return border_color_;
+  }
+
+  /** 获取边框宽度。 */
+  [[nodiscard]] float border_width() const noexcept {
+    return border_width_;
+  }
+
+  /**
+   * 设置边框颜色和宽度；样式来源切换为 Custom。
+   * @param color 边框颜色
+   * @param width 非负的边框宽度，0 表示不绘制边框
+   */
+  void set_border(SkColor color, float width) noexcept;
+
   /** 获取四边内边距。 */
   [[nodiscard]] Insets padding() const noexcept {
     return padding_;
@@ -149,11 +166,17 @@ private:
   float radius_ = 0.0f;                     // 统一圆角半径
   Insets padding_;                          // 四边内边距
   CardVariant variant_ = CardVariant::Card; // 卡片样式变体
+  SkColor border_color_ = skia_colors::transparent; // 边框颜色
+  float border_width_ = 0.0f;                       // 边框宽度
   RenderBackground render_bg_ {};           // 背景绘制节点
+  RenderBorder render_border_ {};           // 边框绘制节点
 };
 
 Border::Border(Widget *parent) : Widget(parent) {
   render_bg_.radius = &radius_;
+  render_border_.radius = &radius_;
+  render_border_.setColor(border_color_);
+  render_border_.setWidth(border_width_);
   set_layout(new BorderLayout());
 }
 
@@ -161,11 +184,22 @@ void Border::set_background(const SkColor color) noexcept {
   mark_custom();
   bg_ = color;
   render_bg_.set_color(color);
+  request_repaint();
 }
 
 void Border::set_radius(const float radius) noexcept {
   mark_custom();
   radius_ = radius;
+  request_repaint();
+}
+
+void Border::set_border(const SkColor color, const float width) noexcept {
+  mark_custom();
+  border_color_ = color;
+  border_width_ = std::max(0.0f, width);
+  render_border_.setColor(border_color_);
+  render_border_.setWidth(border_width_);
+  request_repaint();
 }
 
 void Border::set_padding(const float padding) noexcept {
@@ -223,10 +257,12 @@ SkRect Border::content_bounds() const noexcept {
 
 void Border::paint(SkCanvas *canvas) {
   render_bg_.draw(canvas);
+  render_border_.draw(canvas);
 }
 
 void Border::layout_children() {
   render_bg_.update(local_bounds());
+  render_border_.update(local_bounds());
   Widget::layout_children();
 }
 

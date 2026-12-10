@@ -21,4 +21,7 @@ export import :navigation_view;
 export import :image;
 export import :avatar;
 export import :progress_bar;
+export import :sparkline;
+export import :divider;
+export import :keyed_repeater;
 export import :notification;

@@ -63,6 +63,7 @@ void ProgressBar::set_progress(const float progress) {
 void ProgressBar::set_colors(const SkColor track, const SkColor fill) {
   track_.set_color(track);
   fill_.set_color(fill);
+  request_repaint();
 }
 
 void ProgressBar::layout_children() {
