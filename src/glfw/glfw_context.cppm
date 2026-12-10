@@ -8,11 +8,194 @@ import std;
 import yuri.vulkan;
 import yuri.configuration;
 import yuri.log;
+import yuri.core;
 import yuri.glfw.api;
 import yuri.skia.api;
 
 // 最大值
 constexpr auto uint_32_max = std::numeric_limits<std::uint32_t>::max();
+
+/**
+ * 通过 Vulkan 时间戳查询统计窗口的 GPU 帧耗时。
+ * 每个交换链槽位占用一对查询，读取结果后才会再次写入；
+ * 时间戳命令缓冲在构造时按槽位预录制，每帧只提交不再重复录制。
+ */
+class GpuFrameTimer final {
+public:
+  /**
+   * 创建计时器并分配时间戳查询资源。
+   * @param frame_count 交换链图像数量，同时作为查询槽位数
+   */
+  explicit GpuFrameTimer(std::uint32_t frame_count);
+
+  /** 释放查询池和命令缓冲。 */
+  ~GpuFrameTimer();
+
+  GpuFrameTimer(const GpuFrameTimer &) = delete;
+  GpuFrameTimer &operator=(const GpuFrameTimer &) = delete;
+
+  /** 是否成功创建了时间戳查询资源。 */
+  [[nodiscard]] bool available() const noexcept {
+    return available_;
+  }
+
+  /**
+   * 提交预录制的起始时间戳命令，需在渲染命令之前调用。
+   * @param slot 交换链槽位
+   */
+  void begin_frame(std::uint32_t slot) const;
+
+  /**
+   * 在渲染命令之后提交结束时间戳，并随给定栅栏一起完成。
+   * @param slot 交换链槽位
+   * @param fence 当前帧的完成栅栏
+   */
+  void end_frame(std::uint32_t slot, vk::Fence fence);
+
+  /**
+   * 读取并清除指定槽位上一帧的 GPU 耗时。
+   * @param slot 交换链槽位
+   * @return GPU 耗时（毫秒），无可用结果时为空
+   */
+  [[nodiscard]] std::optional<float> take_frame_ms(std::uint32_t slot);
+
+private:
+  /** 销毁已经创建的查询资源。 */
+  void release() noexcept;
+
+  vk::CommandPool command_pool_ {};               // 时间戳命令使用的命令池
+  vk::QueryPool query_pool_ {};                   // 时间戳查询池
+  std::vector<vk::CommandBuffer> begin_commands_; // 起始时间戳命令
+  std::vector<vk::CommandBuffer> end_commands_;   // 结束时间戳命令
+  std::vector<bool> pending_;                     // 每个槽位是否有未读取的结果
+  std::uint32_t valid_bits_ = 64;                 // 时间戳有效位数
+  float period_ns_ = 1.0f;                        // 每个时间戳计数的纳秒数
+  bool available_ = false;                        // 查询资源是否可用
+};
+
+GpuFrameTimer::GpuFrameTimer(const std::uint32_t frame_count) {
+  const auto valid_bits = vulkan_context->timestamp_valid_bits;
+  if (valid_bits == 0) {
+    return;
+  }
+  valid_bits_ = std::min(valid_bits, 64u);
+  period_ns_ = vulkan_context->timestamp_period_ns;
+
+  try {
+    command_pool_ = vk::check_vk_result(
+      vulkan_context->logic_device.createCommandPool(
+        { vk::CommandPoolCreateFlagBits::eResetCommandBuffer, vulkan_context->queue_family_index }
+      ),
+      "创建 GPU 计时命令池"
+    );
+    query_pool_ = vk::check_vk_result(
+      vulkan_context->logic_device.createQueryPool(
+        { {}, vk::QueryType::eTimestamp, frame_count * 2 }
+      ),
+      "创建 GPU 时间戳查询池"
+    );
+
+    const auto commands = vk::check_vk_result(
+      vulkan_context->logic_device.allocateCommandBuffers(
+        { command_pool_, vk::CommandBufferLevel::ePrimary, frame_count * 2 }
+      ),
+      "分配 GPU 计时命令缓冲"
+    );
+    begin_commands_.assign(commands.begin(), commands.begin() + frame_count);
+    end_commands_.assign(commands.begin() + frame_count, commands.end());
+    pending_.assign(frame_count, false);
+
+    // 查询范围与时间戳操作固定，命令缓冲只需录制一次，之后每帧直接提交
+    for (std::uint32_t slot = 0; slot < frame_count; ++slot) {
+      constexpr vk::CommandBufferBeginInfo begin_info {};
+      const auto begin = begin_commands_[slot];
+      vk::check_vk_result(begin.begin(begin_info), "录制 GPU 起始时间戳");
+      begin.resetQueryPool(query_pool_, slot * 2, 2);
+      // 时间戳命令会等待更早提交的命令完成，保证区间只覆盖本帧的 GPU 工作
+      begin.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, query_pool_, slot * 2);
+      vk::check_vk_result(begin.end(), "录制 GPU 起始时间戳");
+
+      const auto end = end_commands_[slot];
+      vk::check_vk_result(end.begin(begin_info), "录制 GPU 结束时间戳");
+      end.writeTimestamp(vk::PipelineStageFlagBits::eBottomOfPipe, query_pool_, slot * 2 + 1);
+      vk::check_vk_result(end.end(), "录制 GPU 结束时间戳");
+    }
+    available_ = true;
+  } catch (const std::exception &error) {
+    yuri::error("GPU 计时初始化失败: {}", error.what());
+    release();
+  }
+}
+
+GpuFrameTimer::~GpuFrameTimer() {
+  release();
+}
+
+void GpuFrameTimer::release() noexcept {
+  available_ = false;
+  begin_commands_.clear();
+  end_commands_.clear();
+  pending_.clear();
+  if (query_pool_) {
+    vulkan_context->logic_device.destroyQueryPool(query_pool_);
+    query_pool_ = nullptr;
+  }
+  if (command_pool_) {
+    vulkan_context->logic_device.destroyCommandPool(command_pool_);
+    command_pool_ = nullptr;
+  }
+}
+
+void GpuFrameTimer::begin_frame(const std::uint32_t slot) const {
+  if (!available_) {
+    return;
+  }
+
+  const auto command = begin_commands_[slot];
+  const vk::SubmitInfo submit { 0, nullptr, nullptr, 1, &command };
+  vk::check_vk_result(vulkan_context->queue.submit(1, &submit, nullptr), "提交 GPU 起始时间戳");
+}
+
+void GpuFrameTimer::end_frame(const std::uint32_t slot, const vk::Fence fence) {
+  if (!available_) {
+    return;
+  }
+
+  const auto command = end_commands_[slot];
+  const vk::SubmitInfo submit { 0, nullptr, nullptr, 1, &command };
+  vk::check_vk_result(vulkan_context->queue.submit(1, &submit, fence), "提交 GPU 结束时间戳");
+  pending_[slot] = true;
+}
+
+std::optional<float> GpuFrameTimer::take_frame_ms(const std::uint32_t slot) {
+  if (!available_ || !pending_[slot]) {
+    return std::nullopt;
+  }
+  pending_[slot] = false;
+
+  std::array<std::uint64_t, 2> timestamps {};
+  const auto result = vulkan_context->logic_device.getQueryPoolResults(
+    query_pool_,
+    slot * 2,
+    2,
+    sizeof(timestamps),
+    timestamps.data(),
+    sizeof(std::uint64_t),
+    vk::QueryResultFlagBits::e64 | vk::QueryResultFlagBits::eWait
+  );
+  if (result != vk::Result::eSuccess) {
+    return std::nullopt;
+  }
+
+  const auto mask =
+    valid_bits_ >= 64 ? ~std::uint64_t { 0 } : (std::uint64_t { 1 } << valid_bits_) - 1;
+  const auto begin_ticks = timestamps[0] & mask;
+  const auto end_ticks = timestamps[1] & mask;
+  if (end_ticks <= begin_ticks) {
+    return std::nullopt;
+  }
+  return static_cast<float>(end_ticks - begin_ticks) * period_ns_ / 1'000'000.0f;
+}
 
 /**
  * 每帧渲染数据
@@ -21,13 +204,15 @@ export class render_frame {
   vk::SwapchainKHR *swapchain = nullptr; // 不持有交换链，仅作api使用
 
 public:
-  std::uint32_t image_index {};      // image index
-  vk::Image *image {};               // 当前帧image
-  vk::Semaphore *render_finished {}; // 渲染完成的信号
-  vk::Semaphore *image_available {}; // 图像获取完成的信号
-  vk::Fence *frame_fence {};         // 帧槽位完成栅栏
-  skia::SkSurface *sk_surface {};    // surface
-  bool suboptimal = false;           // 图像获取时交换链是否与窗口状态不完全匹配
+  std::uint32_t image_index {};       // image index
+  vk::Image *image {};                // 当前帧image
+  vk::Semaphore *render_finished {};  // 渲染完成的信号
+  vk::Semaphore *image_available {};  // 图像获取完成的信号
+  vk::Fence *frame_fence {};          // 帧槽位完成栅栏
+  skia::SkSurface *sk_surface {};     // surface
+  bool suboptimal = false;            // 图像获取时交换链是否与窗口状态不完全匹配
+  GpuFrameTimer *gpu_timer = nullptr; // 当前帧的 GPU 计时器，空表示未启用
+  std::uint32_t gpu_slot = 0;         // 当前帧的计时槽位
 
   explicit render_frame(vk::SwapchainKHR &swapchain);
 
@@ -47,7 +232,9 @@ public:
  * 管理窗口、Surface、交换链及帧渲染资源
  */
 export class WindowContext {
-  int current_frame_index = -1; // 当前使用的frame index
+  int current_frame_index = -1;              // 当前使用的frame index
+  std::unique_ptr<GpuFrameTimer> gpu_timer_; // GPU 帧耗时计时器
+  float gpu_frame_ms_ = -1.0f;               // 上一次读取到的 GPU 耗时
 public:
   // 当前帧正在使用的frame
   std::unique_ptr<render_frame> current_frame {};
@@ -88,12 +275,24 @@ public:
    * @return 当前帧，或在交换链过期时返回空指针。
    */
   render_frame *acquire_next_frame();
+
+  /**
+   * 取出本帧开始时读取到的 GPU 耗时。
+   * @return GPU 耗时（毫秒），无可用计时数据时为负值
+   */
+  [[nodiscard]] float take_gpu_frame_ms() noexcept;
 };
 
 render_frame::render_frame(vk::SwapchainKHR &swapchain) : swapchain(&swapchain) {
 }
 
 void render_frame::submit() const {
+  const bool gpu_timing =
+    gpu_timer != nullptr && gpu_timer->available() && profiling::render_stats->monitoring();
+  if (gpu_timing) {
+    gpu_timer->begin_frame(gpu_slot);
+  }
+
   const auto wait_semaphore = skia::GrBackendSemaphores::MakeVk(*image_available);
   vulkan_context->skia_direct_context->wait(1, &wait_semaphore, false);
 
@@ -104,7 +303,12 @@ void render_frame::submit() const {
     sk_surface, flush_info, &vulkan_context->present_state
   );
   vulkan_context->skia_direct_context->submit(skia::GrSyncCpu::kNo);
-  vk::check_vk_result(vulkan_context->queue.submit(0, nullptr, *frame_fence), "提交帧完成 Fence");
+  if (gpu_timing) {
+    // 结束时间戳与帧栅栏一起提交，下一轮读取结果时 GPU 工作已经完成
+    gpu_timer->end_frame(gpu_slot, *frame_fence);
+  } else {
+    vk::check_vk_result(vulkan_context->queue.submit(0, nullptr, *frame_fence), "提交帧完成 Fence");
+  }
 }
 
 bool render_frame::present() {
@@ -217,6 +421,9 @@ void WindowContext::create_swapchain() {
       vulkan_context->skia_direct_context.get()
     );
   }
+
+  // GPU 计时资源按需创建，未开启性能监控时不占用查询池和命令缓冲
+  gpu_frame_ms_ = -1.0f;
 }
 
 void WindowContext::destroy_swapchain() {
@@ -225,6 +432,8 @@ void WindowContext::destroy_swapchain() {
   vulkan_context->skia_direct_context->flushAndSubmit(skia::GrSyncCpu::kYes);
   void(vulkan_context->logic_device.waitIdle());
 
+  gpu_timer_.reset();
+  gpu_frame_ms_ = -1.0f;
   sk_surfaces.clear();
   images.clear();
 
@@ -266,6 +475,17 @@ render_frame *WindowContext::acquire_next_frame() {
     "等待帧完成 Fence"
   );
 
+  // 槽位已空闲，可以读取上一轮写入的 GPU 耗时；没有监控者时跳过
+  if (profiling::render_stats->monitoring()) {
+    // 首次需要时才分配计时资源，交换链重建后同样在这里重新创建
+    if (!gpu_timer_) {
+      gpu_timer_ = std::make_unique<GpuFrameTimer>(image_count);
+    }
+    gpu_frame_ms_ = gpu_timer_->take_frame_ms(next_frame_index).value_or(-1.0f);
+  } else {
+    gpu_frame_ms_ = -1.0f;
+  }
+
   // 拿到所需image_index
   std::uint32_t image_index = 0;
   const auto result = vulkan_context->logic_device.acquireNextImageKHR(
@@ -292,6 +512,12 @@ render_frame *WindowContext::acquire_next_frame() {
   current_frame->frame_fence = &frame_fences[current_frame_index];
   current_frame->sk_surface = sk_surfaces[image_index].get();
   current_frame->suboptimal = result == vk::Result::eSuboptimalKHR;
+  current_frame->gpu_timer = gpu_timer_.get();
+  current_frame->gpu_slot = static_cast<std::uint32_t>(next_frame_index);
 
   return current_frame.get();
+}
+
+float WindowContext::take_gpu_frame_ms() noexcept {
+  return std::exchange(gpu_frame_ms_, -1.0f);
 }

@@ -4,6 +4,5 @@
 
 export module yuri.glfw;
 
-export import :application;
 export import :window;
 export import yuri.glfw.api;
