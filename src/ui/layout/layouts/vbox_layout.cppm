@@ -81,41 +81,64 @@ void VBoxLayout::apply(Widget &parent) const {
   reserved_height += spacing_ * static_cast<float>(items.size() - 1);
 
   const auto available_height = parent.height() - reserved_height;
-  for (const bool stretch : { true, false }) {
-    const auto remaining_height = available_height - total_height;
-    const bool grow = remaining_height > 0.f;
-    const bool can_grow = stretch && vertical_alignment_ == VerticalAlignment::Stretch;
-    if (remaining_height == 0.f || (grow && !can_grow)) break;
+  const auto remaining_height = available_height - total_height;
 
+  if (remaining_height < 0.0f) {
+    // 空间不足时按最小高度分摊收缩量
     std::vector<float> capacities;
     capacities.reserve(items.size());
     for (auto &item : items) {
-      item.capacity = 0.f;
-      const bool child_stretches = item.child->vertical_alignment() == VerticalAlignment::Stretch;
-      if (child_stretches != stretch) continue;
-      const auto &constraints = item.child->size_constraints();
-      item.capacity = grow ? constraints.max_h - item.height : item.height - constraints.min_h;
-      if (item.capacity > 0.f) capacities.push_back(item.capacity);
+      item.capacity = std::max(0.0f, item.height - item.child->size_constraints().min_h);
+      if (item.capacity > 0.0f) capacities.push_back(item.capacity);
     }
-    if (capacities.empty()) continue;
 
-    // 先满足伸缩余量最小的控件，再把剩余变化量均分给其他控件。
     std::ranges::sort(capacities);
     float remaining = std::abs(remaining_height);
-    float share = 0.f;
+    float share = 0.0f;
     for (std::size_t i = 0; i < capacities.size(); ++i) {
       share = remaining / static_cast<float>(capacities.size() - i);
       if (share <= capacities[i]) break;
       remaining -= capacities[i];
     }
 
-    total_height = 0.f;
+    total_height = 0.0f;
     for (auto &item : items) {
       const auto change = std::min(share, item.capacity);
       const auto &constraints = item.child->size_constraints();
-      item.height = constraints.clamp_height(item.height + (grow ? change : -change));
+      item.height = constraints.clamp_height(item.height - change);
       total_height += item.height;
     }
+  } else if (remaining_height > 0.0f && vertical_alignment_ == VerticalAlignment::Stretch) {
+    // 按 flex 权重分配剩余高度，权重为 0 的控件不参与伸缩
+    float remaining = remaining_height;
+    while (remaining > 0.001f) {
+      float total_flex = 0.0f;
+      for (const auto &item : items) {
+        if (item.child->vertical_alignment() != VerticalAlignment::Stretch) continue;
+        if (item.child->size_constraints().max_h > item.height) {
+          total_flex += item.child->flex();
+        }
+      }
+      if (total_flex <= 0.0f) break;
+
+      float distributed = 0.0f;
+      for (auto &item : items) {
+        if (item.child->vertical_alignment() != VerticalAlignment::Stretch) continue;
+        const auto flex = item.child->flex();
+        if (flex <= 0.0f) continue;
+        const auto &constraints = item.child->size_constraints();
+        const auto capacity = constraints.max_h - item.height;
+        if (capacity <= 0.0f) continue;
+        const auto take = std::min(remaining * flex / total_flex, capacity);
+        item.height = constraints.clamp_height(item.height + take);
+        distributed += take;
+      }
+      if (distributed <= 0.001f) break;
+      remaining -= distributed;
+    }
+
+    total_height = 0.0f;
+    for (const auto &item : items) total_height += item.height;
   }
 
   // 最小高度仍超出容器时，从顶部排列，保留可见的起点。
