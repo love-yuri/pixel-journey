@@ -6,6 +6,8 @@ import yuri.skia.api;
 import yuri.ui.layout.core;
 import yuri.ui.widgets;
 
+using namespace ui::widgets;
+
 export namespace ui::dsl {
 
 /** 文字节点。 */
@@ -39,19 +41,42 @@ public:
    * 设置label角色
    * @param role label角色
    */
-  TextNode &&role(widgets::LabelRole role) && noexcept;
+  TextNode &&role(LabelRole role) && noexcept;
 
   /**
    * 把文字绑定到字符串属性。
    * @param property 属性来源，生命周期须长于控件
    */
-  TextNode &&text(widgets::Property<std::string> &property) &&;
+  TextNode &&text(Property<std::string> &property) &&;
+
+  /**
+   * 把文字绑定到任意属性，并用格式化函数转换属性值。
+   * @tparam T 属性值类型
+   * @tparam Formatter 格式化函数类型
+   * @param property 属性来源，生命周期须长于控件
+   * @param formatter 将属性值转换为文字的格式化函数
+   */
+  template <typename T, typename Formatter>
+    requires std::invocable<Formatter &, const T &>
+             && std::convertible_to<std::invoke_result_t<Formatter &, const T &>, std::string_view>
+  TextNode &&text(Property<T> &property, Formatter formatter) && {
+    return std::move(*this).bind(
+      [&property, formatter = std::move(formatter)](Widget &widget) mutable {
+        auto *const label = static_cast<Label *>(&widget);
+        return property.bind(
+          [label, formatter = std::move(formatter)](const T &value) mutable {
+            label->set_text(std::invoke(formatter, value));
+          }
+        );
+      }
+    );
+  }
 
   /**
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
-  template <detail::RefTarget<widgets::Label> T>
+  template <detail::RefTarget<Label> T>
   TextNode &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
@@ -62,11 +87,11 @@ public:
 
 private:
   std::string text_;                              // 初始文字
-  std::optional<widgets::LabelRole> role_;         // label 角色
+  std::optional<LabelRole> role_;         // label 角色
   std::optional<float> font_size_;                 // 字号
   std::optional<skia::SkColor> color_;             // 文字颜色
   std::optional<layout::Alignment> content_align_; // 内容对齐
-  detail::RefSlot<widgets::Label> ref_;            // 控件指针回写槽位
+  detail::RefSlot<Label> ref_;            // 控件指针回写槽位
 };
 
 /**
@@ -99,15 +124,15 @@ TextNode &&TextNode::content_align(const layout::Alignment alignment) && noexcep
   return std::move(*this);
 }
 
-TextNode &&TextNode::role(const widgets::LabelRole role) && noexcept {
+TextNode &&TextNode::role(const LabelRole role) && noexcept {
   role_ = role;
   return std::move(*this);
 }
 
-TextNode &&TextNode::text(widgets::Property<std::string> &property) && {
+TextNode &&TextNode::text(Property<std::string> &property) && {
   return std::move(*this).bind([&property](Widget &widget) {
     const auto ptr = static_cast<widgets::Label*>(&widget);
-    auto ref = function_ref<void(std::string_view)>::from<&widgets::Label::set_text>(ptr);
+    auto ref = function_ref<void(std::string_view)>::from<&Label::set_text>(ptr);
     return property.bind(ref);
   });
 }

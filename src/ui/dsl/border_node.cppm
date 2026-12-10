@@ -18,6 +18,13 @@ public:
   BorderNode &&background(skia::SkColor value) && noexcept;
 
   /**
+   * 设置边框颜色和宽度。
+   * @param color 边框颜色
+   * @param width 非负的边框宽度，0 表示不绘制边框
+   */
+  BorderNode &&border(skia::SkColor color, float width = 1.0f) && noexcept;
+
+  /**
    * 设置圆角半径。
    * @param value 圆角半径
    */
@@ -72,11 +79,13 @@ public:
   Create take() &&;
 
 private:
-  std::optional<skia::SkColor> color_;    // 背景颜色
-  std::optional<float> radius_;           // 圆角半径
-  std::optional<layout::Insets> padding_; // 内边距
-  Create child_;                          // 可选子控件的创建函数
-  detail::RefSlot<widgets::Border> ref_;  // 控件指针回写槽位
+  std::optional<skia::SkColor> color_;        // 背景颜色
+  std::optional<skia::SkColor> border_color_; // 边框颜色
+  std::optional<float> border_width_;         // 边框宽度
+  std::optional<float> radius_;               // 圆角半径
+  std::optional<layout::Insets> padding_;     // 内边距
+  Create child_;                              // 可选子控件的创建函数
+  detail::RefSlot<widgets::Border> ref_;      // 控件指针回写槽位
 };
 
 /** 创建卡片容器节点。 */
@@ -90,6 +99,12 @@ using widgets::Widget;
 
 BorderNode &&BorderNode::background(const skia::SkColor value) && noexcept {
   color_ = value;
+  return std::move(*this);
+}
+
+BorderNode &&BorderNode::border(const skia::SkColor color, const float width) && noexcept {
+  border_color_ = color;
+  border_width_ = width;
   return std::move(*this);
 }
 
@@ -119,12 +134,15 @@ BorderNode &&BorderNode::children(std::vector<Create> items) && {
 Create BorderNode::take() && {
   return [props = take_props(),
           color = color_,
+          border_color = border_color_,
+          border_width = border_width_,
           radius = radius_,
           padding = padding_,
           child = std::move(child_),
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new widgets::Border(&parent);
     if (color) self->set_background(*color);
+    if (border_color) self->set_border(*border_color, border_width.value_or(1.0f));
     if (radius) self->set_radius(*radius);
     if (padding) self->set_padding(*padding);
     props.apply(*self);

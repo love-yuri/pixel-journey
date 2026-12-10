@@ -115,6 +115,11 @@ export struct CommonProps {
   std::optional<layout::Insets> margin;                            // 外边距
   std::optional<float> width;                                      // 期望宽度
   std::optional<float> height;                                     // 期望高度
+  std::optional<float> min_width;                                  // 最小宽度
+  std::optional<float> max_width;                                  // 最大宽度
+  std::optional<float> min_height;                                 // 最小高度
+  std::optional<float> max_height;                                 // 最大高度
+  std::optional<float> flex;                                       // 弹性伸缩权重
   std::optional<bool> visible;                                     // 可见性
   std::optional<layout::HorizontalAlignment> horizontal_alignment; // 水平对齐
   std::optional<layout::VerticalAlignment> vertical_alignment;     // 垂直对齐
@@ -189,6 +194,56 @@ public:
   template <detail::MutableRvalue Self>
   Self &&fixed_size(this Self &&self, const float width, const float height) {
     self.props_.fixed_size = skia::SkSize::Make(width, height);
+    return std::move(self);
+  }
+
+  /**
+   * 设置最小宽度。
+   * @param value 非负的最小宽度
+   */
+  template <detail::MutableRvalue Self>
+  Self &&min_width(this Self &&self, const float value) {
+    self.props_.min_width = value;
+    return std::move(self);
+  }
+
+  /**
+   * 设置最大宽度。
+   * @param value 不小于最小宽度的最大宽度
+   */
+  template <detail::MutableRvalue Self>
+  Self &&max_width(this Self &&self, const float value) {
+    self.props_.max_width = value;
+    return std::move(self);
+  }
+
+  /**
+   * 设置最小高度。
+   * @param value 非负的最小高度
+   */
+  template <detail::MutableRvalue Self>
+  Self &&min_height(this Self &&self, const float value) {
+    self.props_.min_height = value;
+    return std::move(self);
+  }
+
+  /**
+   * 设置最大高度。
+   * @param value 不小于最小高度的最大高度
+   */
+  template <detail::MutableRvalue Self>
+  Self &&max_height(this Self &&self, const float value) {
+    self.props_.max_height = value;
+    return std::move(self);
+  }
+
+  /**
+   * 设置弹性伸缩权重。
+   * @param value 非负权重，0 表示不参与伸缩
+   */
+  template <detail::MutableRvalue Self>
+  Self &&flex(this Self &&self, const float value) {
+    self.props_.flex = value;
     return std::move(self);
   }
 
@@ -383,6 +438,11 @@ void CommonProps::apply(Widget &widget) noexcept {
   if (margin) widget.set_margin(*margin);
   if (width) widget.set_preferred_width(*width);
   if (height) widget.set_preferred_height(*height);
+  if (min_width) widget.set_min_width(*min_width);
+  if (max_width) widget.set_max_width(*max_width);
+  if (min_height) widget.set_min_height(*min_height);
+  if (max_height) widget.set_max_height(*max_height);
+  if (flex) widget.set_flex(*flex);
   if (fixed_size) widget.set_fixed_size(fixed_size->width(), fixed_size->height());
   if (visible) widget.set_visible(*visible);
   if (horizontal_alignment) widget.set_horizontal_alignment(*horizontal_alignment);
