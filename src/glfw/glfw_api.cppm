@@ -1,6 +1,10 @@
 module;
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#ifdef _WIN32
+#define GLFW_EXPOSE_NATIVE_WIN32
+#include <GLFW/glfw3native.h>
+#endif
 #include <cstdio>
 #include <cstdlib>
 export module yuri.glfw.api;
@@ -37,6 +41,7 @@ using ::glfwSetCursor;
 using ::glfwPostEmptyEvent;
 using ::glfwWaitEventsTimeout;
 using ::glfwFocusWindow;
+using ::glfwSetWindowSizeLimits;
 
 constexpr auto left_mouse_button = GLFW_MOUSE_BUTTON_LEFT;
 constexpr auto right_mouse_button = GLFW_MOUSE_BUTTON_RIGHT;
@@ -195,6 +200,53 @@ std::tuple<int, int> getPrimaryMonitorSize() {
   const GLFWvidmode *mode = glfwGetVideoMode(primaryMonitor);
 
   return { mode->width, mode->height };
+}
+
+/**
+ * 获取主显示器工作区，不包含任务栏和系统保留区域。
+ * @return <x, y, width, height>
+ */
+std::tuple<int, int, int, int> getPrimaryMonitorWorkarea() {
+  int x = 0, y = 0, width = 0, height = 0;
+  if (auto *const monitor = glfwGetPrimaryMonitor()) {
+    glfwGetMonitorWorkarea(monitor, &x, &y, &width, &height);
+  }
+  return { x, y, width, height };
+}
+
+/**
+ * 设置原生窗口的深色标题栏（仅 Windows 生效）。
+ * @param window 窗口指针
+ * @param enabled 是否使用深色标题栏
+ */
+void set_window_dark_title_bar(GLFWwindow *window, const bool enabled) {
+#ifdef _WIN32
+  if (window == nullptr) {
+    return;
+  }
+  const auto hwnd = glfwGetWin32Window(window);
+  const auto module = LoadLibraryW(L"dwmapi.dll");
+  if (module == nullptr) {
+    return;
+  }
+
+  using DwmSetWindowAttributeFn = HRESULT(WINAPI *)(HWND, DWORD, LPCVOID, DWORD);
+  const auto set_attribute = reinterpret_cast<DwmSetWindowAttributeFn>(
+    GetProcAddress(module, "DwmSetWindowAttribute")
+  );
+  if (set_attribute == nullptr) {
+    return;
+  }
+
+  BOOL dark = enabled ? TRUE : FALSE;
+  // 20 对应 DWMWA_USE_IMMERSIVE_DARK_MODE，旧版 Windows 使用 19。
+  if (FAILED(set_attribute(hwnd, 20, &dark, sizeof(dark)))) {
+    set_attribute(hwnd, 19, &dark, sizeof(dark));
+  }
+#else
+  static_cast<void>(window);
+  static_cast<void>(enabled);
+#endif
 }
 
 } // namespace glfw

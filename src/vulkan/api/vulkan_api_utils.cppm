@@ -216,6 +216,23 @@ Extent2D get_buffer_size(glfw::GLFWwindow* window) {
 }
 
 /**
+ * 查询队列族的时间戳能力
+ * @param device 物理设备
+ * @param family 队列族索引
+ * @return 时间戳有效位数，以及每个计数代表的纳秒数
+ */
+std::pair<std::uint32_t, float> query_timestamp_capabilities(
+  const PhysicalDevice& device,
+  const std::uint32_t family
+) {
+  const auto properties = device.getProperties();
+  const auto families = device.getQueueFamilyProperties();
+  const std::uint32_t valid_bits =
+    family < families.size() ? families[family].timestampValidBits : 0;
+  return { valid_bits, properties.limits.timestampPeriod };
+}
+
+/**
  * 获取vulkan函数
  * @param name 函数名
  * @param instance 实例

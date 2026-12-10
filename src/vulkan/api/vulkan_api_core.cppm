@@ -106,5 +106,10 @@ using ::PFN_vkVoidFunction;
 using ::VK_IMAGE_LAYOUT_UNDEFINED;
 using ::VkDevice;
 using ::VkFormat;
+using vk::QueryPool;
+using vk::QueryPoolCreateInfo;
+using vk::QueryType;
+using vk::QueryResultFlagBits;
+using vk::QueryResultFlags;
 
 } // namespace vk
