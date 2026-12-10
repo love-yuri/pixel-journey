@@ -176,6 +176,17 @@ public:
    */
   void set_vertical_alignment(VerticalAlignment alignment) noexcept;
 
+  /** 获取控件在弹性布局中的伸缩权重，默认 1。 */
+  [[nodiscard]] float flex() const noexcept {
+    return flex_;
+  }
+
+  /**
+   * 设置控件在弹性布局中的伸缩权重，并触发重新布局。
+   * @param value 非负权重，0 表示不参与伸缩
+   */
+  void set_flex(float value) noexcept;
+
   /**
    * 是否显示控件
    */
@@ -210,6 +221,12 @@ public:
    * @return 窗口指针
    */
   [[nodiscard]] WindowBase *window();
+
+  /**
+   * 获取当前控件所属窗口，未挂载到窗口时返回空指针。
+   * @return 窗口指针，未挂载时为空
+   */
+  [[nodiscard]] WindowBase *attached_window() noexcept;
 
   /**
    * 获取控件的事件连接作用域，控件销毁时断开其中全部连接。
@@ -459,6 +476,7 @@ protected:
   SizeConstraints size_constraints_;                              // 布局约束信息
   HorizontalAlignment horizontal_ = HorizontalAlignment::Stretch; // 水平对齐
   VerticalAlignment vertical_ = VerticalAlignment::Stretch;       // 垂直对齐
+  float flex_ = 1.0f;                                             // 弹性伸缩权重
 
   /**
    * 是否位于当前 hover 路径上
@@ -603,6 +621,11 @@ protected:
   void mark_layout_dirty(LayoutDirty reason = LayoutDirty::Self);
 
   /**
+   * 仅请求所属窗口重绘，不触发布局失效；适用于随时间变化的纯绘制内容。
+   */
+  void request_repaint();
+
+  /**
    * 按实际命中结果更新整条 hover 路径，仅产生 enter / leave，不产生 move。
    * 调用方应先确认当前控件已命中；平台入口负责在事件分发前调用。
    * @param x 相对于控件左上角的横坐标
@@ -672,9 +695,20 @@ void Widget::mark_layout_dirty(const LayoutDirty reason) {
   desired_size_.reset();
   layout_dirty_ |= reason;
 
+  // 控件内容变化时立刻请求所属窗口重绘，事件循环可以按窗口调度刷新。
+  if (auto *const owner = attached_window()) {
+    owner->request_redraw();
+  }
+
   // 传播标记
   if (parent_ != nullptr) {
     parent_->mark_layout_dirty(LayoutDirty::Children);
+  }
+}
+
+void Widget::request_repaint() {
+  if (auto *const owner = window()) {
+    owner->request_redraw();
   }
 }
 
@@ -756,18 +790,27 @@ Widget *Widget::root_widget() noexcept {
 }
 
 WindowBase *Widget::window() {
-  if (window_) {
-    return window_;
-  }
-  auto *parent = parent_;
-  while (parent) {
-    if (auto *const w = dynamic_cast<WindowBase *>(parent)) {
-      return window_ = w;
-    }
-    parent = parent->parent_;
+  if (auto *const attached = attached_window()) {
+    return attached;
   }
 
   throw std::runtime_error("Can not find a window!");
+}
+
+WindowBase *Widget::attached_window() noexcept {
+  if (window_) {
+    return window_;
+  }
+
+  auto *parent = parent_;
+  while (parent) {
+    if (auto *const attached = dynamic_cast<WindowBase *>(parent)) {
+      window_ = attached;
+      return attached;
+    }
+    parent = parent->parent_;
+  }
+  return nullptr;
 }
 
 bool Widget::contains(const float x, const float y) const {
@@ -880,6 +923,15 @@ void Widget::set_vertical_alignment(const VerticalAlignment alignment) noexcept 
   if (vertical_ == alignment) return;
 
   vertical_ = alignment;
+  mark_layout_dirty();
+}
+
+void Widget::set_flex(const float value) noexcept {
+  const auto next = std::max(0.0f, value);
+  if (flex_ == next) {
+    return;
+  }
+  flex_ = next;
   mark_layout_dirty();
 }
 

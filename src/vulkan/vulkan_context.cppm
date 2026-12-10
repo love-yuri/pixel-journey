@@ -33,6 +33,8 @@ public:
   gpu::VulkanBackendContext skia_vk_context{};       // vk_context
   sk_sp<GrDirectContext> skia_direct_context{};      // GrDirectContext
   gpu::MutableTextureState present_state{};          // skia present state
+  std::uint32_t timestamp_valid_bits = 0;            // 队列族支持的时间戳有效位数
+  float timestamp_period_ns = 1.0f;                  // 每个时间戳计数的纳秒数
 
   VulkanContext();
   ~VulkanContext();
@@ -84,6 +86,12 @@ VulkanContext::VulkanContext() : instance(nullptr) {
   // 设置可用gpu设备和index
   this->queue_family_index = index;
   this->physical_device = physical_device;
+
+  // 记录时间戳能力，供渲染性能统计使用
+  const auto [timestamp_bits, timestamp_period] =
+    query_timestamp_capabilities(physical_device, queue_family_index);
+  this->timestamp_valid_bits = timestamp_bits;
+  this->timestamp_period_ns = timestamp_period;
 
   // 创建逻辑设备
   this->logic_device = create_logical_device(physical_device, queue_family_index);

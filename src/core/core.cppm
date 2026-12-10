@@ -3,6 +3,7 @@
 //
 export module yuri.core;
 
+export import :app_host;
 export import :signal;
 export import :type_traits;
 export import :service_collection;

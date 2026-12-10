@@ -23,8 +23,8 @@ public:
    * @return 返回获取到的服务
    */
   template <typename T>
-  T* getRequiredService() {
-    if (auto* service = getService<T>()) {
+  T* get_required_service() {
+    if (auto* service = get_service<T>()) {
       return service;
     }
 
@@ -38,12 +38,15 @@ public:
    * @return 返回获取到的服务
    */
   template <typename T>
-  T* getService() {
+  T* get_service() {
     const auto type = std::type_index(typeid(T));
     std::lock_guard lock(mutex_);
+
     if (const auto iter = injector_.find(type); iter != injector_.end()) {
-      if (iter->second.pointer == nullptr) {
-        iter->second.pointer = new T();
+      if constexpr (std::is_default_constructible_v<T>) {
+        if (iter->second.pointer == nullptr) {
+          iter->second.pointer = new T();
+        }
       }
       return static_cast<T*>(iter->second.pointer);
     }
@@ -55,10 +58,10 @@ public:
    * 向容器中注入单例服务
    */
   template <typename T>
-  void addSingleton() {
+  void add_singleton() {
     const auto type = std::type_index(typeid(T));
     std::lock_guard lock(mutex_);
-    if (const auto iter = injector_.find(type); iter != injector_.end()) {
+    if (injector_.contains(type)) {
       return;
     }
 
@@ -75,11 +78,14 @@ public:
    * 向容器中注入单例服务
    * 该声明周期将由外部接管而不是由本容器处理
    */
-  template <typename T>
-  void addSingleton(T *pointer) {
-    const auto type = std::type_index(typeid(T));
+  template <typename T = void, typename RealType>
+    requires(std::is_void_v<T> || std::derived_from<RealType, T>)
+  void add_singleton(RealType *pointer) {
+    using Key = std::conditional_t<std::is_void_v<T>, RealType, T>;
+
+    const auto type = std::type_index(typeid(Key));
     std::lock_guard lock(mutex_);
-    if (const auto iter = injector_.find(type); iter != injector_.end()) {
+    if (injector_.contains(type)) {
       return;
     }
 
@@ -90,7 +96,7 @@ public:
    * 移除注册服务
    */
   template <typename T>
-  void removeService() {
+  void remove_service() {
     std::lock_guard lock(mutex_);
     injector_.erase(std::type_index(typeid(T)));
   }

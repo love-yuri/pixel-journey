@@ -6,6 +6,7 @@ export module yuri.ui.widgets:window_base;
 
 import yuri.glfw.api;
 import yuri.skia.api;
+import yuri.ui.runtime;
 
 using namespace glfw;
 
@@ -14,6 +15,11 @@ export namespace ui::widgets {
 class WindowBase {
 public:
   virtual ~WindowBase() = default;
+
+  /**
+   * 设置鼠标
+   * @param type 鼠标指针类型
+   */
   void setCursor(CursorType type);
 
   /**
@@ -31,6 +37,10 @@ public:
 
   // 子类重写设置鼠标指针
   virtual void doSetCursor(CursorType type) = 0;
+
+  /** 请求窗口在下一个事件循环重新绘制。 */
+  virtual void request_redraw() {
+  }
 
 protected:
   CursorType cursor_ = CursorType::Arrow; // 当前cursor

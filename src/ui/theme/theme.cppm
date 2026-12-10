@@ -30,6 +30,13 @@ constexpr SkColor kAvatarSurface = 0xffeaf0f7;  // 浅色主题头像占位底�
 constexpr SkColor kBorder = 0xffd9e1eb;         // 浅色主题边框颜色
 constexpr SkColor kDisabledBg = 0xffe6eaf0;     // 浅色主题禁用背景颜色
 constexpr SkColor kDisabledFg = 0xff536175;     // 浅色主题禁用前景颜色
+constexpr SkColor kSuccess = 0xff2f9e6e;        // 浅色主题成功颜色
+constexpr SkColor kWarning = 0xffd08a1e;        // 浅色主题警告颜色
+constexpr SkColor kDanger = 0xffd6455d;         // 浅色主题危险颜色
+constexpr SkColor kChartLine = 0xff2f9ecc;      // 浅色主题图表曲线颜色
+constexpr SkColor kChartFill = 0x1a2f9ecc;      // 浅色主题图表填充颜色
+constexpr SkColor kChartGrid = 0x143a526e;      // 浅色主题图表网格颜色
+constexpr SkColor kChartReference = 0x66d08a1e; // 浅色主题图表参考线颜色
 
 /** 主题颜色令牌，界面颜色只从这里取值。 */
 struct ColorTokens {
@@ -53,6 +60,13 @@ struct ColorTokens {
   SkColor border = kBorder;                  // 边框颜色
   SkColor disabled_bg = kDisabledBg;         // 禁用背景颜色
   SkColor disabled_fg = kDisabledFg;         // 禁用前景颜色
+  SkColor success = kSuccess;                // 成功颜色
+  SkColor warning = kWarning;                // 警告颜色
+  SkColor danger = kDanger;                  // 危险颜色
+  SkColor chart_line = kChartLine;           // 图表曲线颜色
+  SkColor chart_fill = kChartFill;           // 图表填充颜色
+  SkColor chart_grid = kChartGrid;           // 图表网格颜色
+  SkColor chart_reference = kChartReference; // 图表参考线颜色
 };
 
 /** 主题度量令牌，控件尺寸和字号只从这里取值。 */
@@ -85,6 +99,12 @@ Theme light_theme() {
 }
 
 /**
+ * 创建深色主题，用于工具类和监控类窗口。
+ * @return 深色主题
+ */
+Theme dark_theme();
+
+/**
  * 获取当前主题。
  * @return 当前主题引用
  */
@@ -105,6 +125,38 @@ void set_theme(Theme next);
 } // namespace ui::theme
 
 namespace ui::theme {
+
+Theme dark_theme() {
+  Theme result;
+  result.colors.page = 0xff0d131e;
+  result.colors.card = 0xff182131;
+  result.colors.inset = 0xff111a27;
+  result.colors.text_title = 0xffecf3fd;
+  result.colors.text_body = 0xff98aac2;
+  result.colors.text_muted = 0xff6a7e98;
+  result.colors.accent = 0xff56ccf2;
+  result.colors.accent_hover = 0xff7ad9fa;
+  result.colors.accent_pressed = 0xff3fb4d8;
+  result.colors.accent_fg = 0xff0d131e;
+  result.colors.surface = 0xff172231;
+  result.colors.surface_hover = 0xff1e2c3f;
+  result.colors.surface_pressed = 0xff24344a;
+  result.colors.surface_solid = 0xff0f1722;
+  result.colors.track = 0xff29354b;
+  result.colors.avatar_ring = 0xff2a3a50;
+  result.colors.avatar_surface = 0xff1a2636;
+  result.colors.border = 0xff2a3850;
+  result.colors.disabled_bg = 0xff1a2432;
+  result.colors.disabled_fg = 0xff5d6f87;
+  result.colors.success = 0xff5cd6a0;
+  result.colors.warning = 0xfff5bf69;
+  result.colors.danger = 0xfff27090;
+  result.colors.chart_line = 0xff56ccf2;
+  result.colors.chart_fill = 0x1a56ccf2;
+  result.colors.chart_grid = 0x1296aac3;
+  result.colors.chart_reference = 0x78f5bf69;
+  return result;
+}
 
 /** 获取可写的当前主题状态。 */
 Theme &mutable_theme() {
