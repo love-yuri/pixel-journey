@@ -38,6 +38,11 @@ public:
   // 子类重写设置鼠标指针
   virtual void doSetCursor(CursorType type) = 0;
 
+  /** 窗口当前是否拥有输入焦点，未附着原生窗口的控件树视为没有焦点。 */
+  [[nodiscard]] virtual bool is_focused() const noexcept {
+    return false;
+  }
+
   /** 请求窗口在下一个事件循环重新绘制。 */
   virtual void request_redraw() {
   }

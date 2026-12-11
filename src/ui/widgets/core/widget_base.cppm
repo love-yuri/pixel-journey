@@ -390,6 +390,12 @@ public:
   virtual void add_widget(Widget *widget);
 
   /**
+   * 设置覆盖层并接管其所有权；覆盖层绘制在子控件之上、优先参与命中检测，不参与子控件布局。
+   * @param overlay 挂到本控件下的覆盖层，须为没有父控件的新建控件；空指针表示移除并销毁
+   */
+  void set_overlay(Widget *overlay) noexcept;
+
+  /**
    * 更新布局
    */
   void update_layout();
@@ -508,17 +514,17 @@ public:
   }
 
 protected:
-  Widget *parent_ = nullptr;                                      // 父控件
-  std::vector<Widget *> children_;                                // 子控件列表
-  Widget * overlay_ = nullptr;                                    // 覆盖层列表
-  LayoutDirty layout_dirty_ {};                                   // 脏布局类型
-  Layout<Widget> *layout_ = nullptr;                              // 布局
-  float x_ = 0.f;                                                 // 控件x 坐标
-  float y_ = 0.f;                                                 // 控件y 坐标
-  float width_ = 0.f;                                             // 控件宽度
-  float height_ = 0.f;                                            // 控件高度
-  Insets margin_;                                                 // 外边距，由父布局预留
-  SizeConstraints size_constraints_;                              // 布局约束信息
+  Widget *parent_ = nullptr;         // 父控件
+  std::vector<Widget *> children_;   // 子控件列表
+  Widget *overlay_ = nullptr;        // 覆盖层，由本控件持有，不进入子控件列表
+  LayoutDirty layout_dirty_ {};      // 脏布局类型
+  Layout<Widget> *layout_ = nullptr; // 布局
+  float x_ = 0.f;                    // 控件x 坐标
+  float y_ = 0.f;                    // 控件y 坐标
+  float width_ = 0.f;                // 控件宽度
+  float height_ = 0.f;               // 控件高度
+  Insets margin_;                    // 外边距，由父布局预留
+  SizeConstraints size_constraints_; // 布局约束信息
   HorizontalAlignment horizontal_ = HorizontalAlignment::Stretch; // 水平对齐
   VerticalAlignment vertical_ = VerticalAlignment::Stretch;       // 垂直对齐
   float flex_ = 1.0f;                                             // 弹性伸缩权重
@@ -703,11 +709,28 @@ private:
    * @return 命中的子控件，无命中时返回空指针
    */
   [[nodiscard]] Widget *hit_test_child(float x, float y) const;
+
+  /** 解除并销毁当前覆盖层，析构期间覆盖层不再回调本控件。 */
+  void release_overlay() noexcept;
 };
 
 void Widget::add_widget(Widget *widget) {
   widget->parent_ = this;
   children_.push_back(widget);
+  mark_layout_dirty(LayoutDirty::Children);
+}
+
+void Widget::set_overlay(Widget *overlay) noexcept {
+  if (overlay_ == overlay) {
+    return;
+  }
+
+  release_overlay();
+  overlay_ = overlay;
+  if (overlay_ != nullptr) {
+    // 覆盖层挂到控件树上以找到所属窗口，但不进入子控件列表
+    overlay_->parent_ = this;
+  }
   mark_layout_dirty(LayoutDirty::Children);
 }
 
@@ -780,10 +803,31 @@ void Widget::layout_children() {
     child->update_layout();
   }
 
-  // 更新覆盖层
+  // 覆盖层的定位依赖本控件的最新几何，本控件每次布局后都重新布局覆盖层
   if (overlay_) {
+    overlay_->layout_dirty_ |= LayoutDirty::Self;
     overlay_->update_layout();
   }
+}
+
+void Widget::release_overlay() noexcept {
+  auto *const overlay = std::exchange(overlay_, nullptr);
+  if (overlay == nullptr) {
+    return;
+  }
+
+  // 覆盖层可能正处于 hover 或鼠标捕获状态，先解除本控件持有的状态指针
+  if (hovered_child_ == overlay) {
+    hovered_child_ = nullptr;
+  }
+  if (mouse_capture_ == overlay) {
+    mouse_capture_ = nullptr;
+  }
+  if (right_mouse_capture_ == overlay) {
+    right_mouse_capture_ = nullptr;
+  }
+  overlay->parent_ = nullptr;
+  delete overlay;
 }
 
 Widget::~Widget() {
@@ -792,6 +836,7 @@ Widget::~Widget() {
     child->parent_ = nullptr;
     delete child;
   }
+  release_overlay();
   if (parent_) {
     // 子控件可被单独销毁，父控件不能继续持有其事件状态指针。
     if (parent_->hovered_child_ == this) {
@@ -874,6 +919,7 @@ void Widget::set_geometry(const SkRect &rect) noexcept {
 void Widget::set_geometry(const float x, const float y, const float width, const float height) noexcept {
   set_geometry(SkRect::MakeXYWH(x, y, width, height));
 }
+
 // clang-format on
 
 void Widget::apply_layout_geometry(const SkRect &rect) noexcept {
