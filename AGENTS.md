@@ -61,7 +61,7 @@ configuration (is_debug_mode, vulkan constants)
 
 ### Coding Conventions
 
-代码规范请读取 项目目录下 docs/style.md 获取
+代码规范请读取 项目目录下 docs/style.md 获取；其余专题文档（主题、DSL、信号、动画）见 docs/README.md
 
 ### File Conventions
 

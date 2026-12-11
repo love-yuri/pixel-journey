@@ -19,3 +19,12 @@ Linux 配置时还需添加 `-DCMAKE_CXX_COMPILER=clang++`。Windows 使用对�
 `BUILD_DEMO` 与 `BUILD_TESTING` 独立控制演示应用和自动化测试，分别默认为 `OFF` 和 `ON`。只构建测试时可使用 `-DBUILD_DEMO=OFF -DBUILD_TESTING=ON`，随后运行 `ctest --test-dir build --output-on-failure`。
 
 示例需要桌面显示服务与支持 Vulkan 的图形设备，字体使用库默认配置。它是持续运行的交互程序，通过关闭窗口退出，因此不注册为 CTest 自动测试。
+
+## 扩展约定
+
+- 演示代码按控件或场景拆成独立函数（如 `create_left_widget`），`main` 只负责组装。
+- 新增展示页优先用 DSL 描述界面，减少手工 `new` 与布局设置，节点用法见 [DSL 文档](dsl/README.md)。
+- 交互接线用信号，数值过渡用动画，分别见 [信号](signal.md) 与 [动画](animation.md)。
+- 新增展示页时同步更新本文件，说明入口与操作方式。
+- 手工验证清单：控件可见、布局随窗口缩放、悬停/按下状态、信号回调与动画表现。
+

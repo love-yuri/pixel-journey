@@ -1,0 +1,59 @@
+# 文档
+
+`libs/pixel-journey` 的文档入口。新接触本项目时按“代码样式 → 主题 → DSL → 信号 / 动画”的顺序
+阅读；修改代码前先读 [代码样式](style.md)。
+
+## 索引
+
+| 文档 | 内容 |
+|---|---|
+| [代码样式](style.md) | 权威代码规范：命名、成员排列、注释、函数与模块组织、提交前检查 |
+| [主题](theme.md) | `ColorTokens` / `Metrics` 令牌、`Themed<>` 混入、主题化控件接入方式 |
+| [控件样式](ui-style.md) | `ButtonStyle` / `ButtonStyles` 四态样式与自定义快照 |
+| [DSL 总览](dsl/README.md) | 挂载、通用属性、`ref`、绑定、`custom`、`dump`、错误与节点索引 |
+| [信号](signal.md) | `connect` / `forwarded_signal` / `bind` 的写法、`Scope`、生命周期、线程 |
+| [动画](animation.md) | `start_animation` 与 `animation_manager` 的用法、缓动曲线、去重与取消 |
+| [控件展示应用](demo.md) | `examples/` 下的 `yuri_demo` 演示程序 |
+| [Vulkan 示例](vulkan-hello.md) | 历史示例入口变动说明 |
+
+## DSL 节点
+
+全部节点的用法在 [dsl/](dsl/README.md) 目录，每个节点一个文件：
+
+| 类别 | 节点 |
+|---|---|
+| 布局 | [盒布局 VBox / HBox](dsl/box.md)、[堆叠 Stack](dsl/stack.md)、[等分网格 Grid](dsl/grid.md)、[滚动区域 ScrollArea](dsl/scroll_area.md) |
+| 内容 | [文字 Label](dsl/label.md)、[图片 Image](dsl/image.md)、[头像 Avatar](dsl/avatar.md) |
+| 控件 | [按钮 Button](dsl/button.md)、[卡片 Border](dsl/border.md)、[分隔线 Divider](dsl/divider.md) |
+| 数据展示 | [进度条 ProgressBar](dsl/progress_bar.md)、[折线趋势 Sparkline](dsl/sparkline.md) |
+
+## 目录结构
+
+```
+docs/
+├── README.md        # 本索引
+├── style.md         # 代码样式（权威）
+├── theme.md         # 主题令牌与 Themed<>
+├── ui-style.md      # 按钮样式
+├── signal.md        # 信号槽
+├── animation.md     # 动画
+├── demo.md          # 控件展示应用
+├── vulkan-hello.md  # 历史示例说明
+└── dsl/             # 各 DSL 节点的使用方式
+    ├── README.md
+    ├── box.md
+    ├── stack.md
+    ├── grid.md
+    ├── scroll_area.md
+    ├── label.md
+    ├── button.md
+    ├── border.md
+    ├── image.md
+    ├── avatar.md
+    ├── divider.md
+    ├── progress_bar.md
+    └── sparkline.md
+```
+
+模块划分、构建步骤与目录职责见仓库根目录的 [README](../README.md) 与
+[AGENTS.md](../AGENTS.md)。

@@ -1,7 +1,8 @@
 # Button 样式
 
 > 主题化样式（`ButtonVariant`、`make_button_styles`）与 `Themed<>` 接入方式见
-> [theme-and-dsl.md](theme-and-dsl.md)。下文的 `set_style` 自定义快照仍是逃生口。
+> [theme.md](theme.md)。DSL 里创建按钮见 [dsl/button.md](dsl/button.md)。
+> 下文的 `set_style` 自定义快照仍是逃生口。
 
 `ButtonStyle` 描述单个状态的完整外观：背景色、边框色、文字色、内边距、边框宽度、圆角和字号。
 
