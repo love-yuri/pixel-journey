@@ -2,9 +2,9 @@
 // Created by yuri on 2026/4/29.
 //
 
-export module yuri.ui.widgets:scroll_area;
+export module yuri.ui.components:scroll_area;
 
-import :base;
+import yuri.ui.core;
 import yuri.core;
 import yuri.skia.api;
 import yuri.ui.animation;
@@ -16,7 +16,7 @@ using namespace ui::animation;
 using namespace profiling;
 using namespace ui::layout;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /**
  * 滚动区域控件
@@ -464,4 +464,4 @@ void ScrollArea::set_scroll_offset(const float value) {
   scroll_changed.emit(scroll_offset_);
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

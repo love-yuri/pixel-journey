@@ -2,11 +2,10 @@
 // Created by love-yuri on 2026/1/27.
 //
 
-export module yuri.ui.widgets:text;
+export module yuri.ui.components:text;
 
 import std;
-import :base;
-import :themed;
+import yuri.ui.core;
 import yuri.skia.api;
 import yuri.skia.resource;
 import yuri.ui.layout.core;
@@ -18,7 +17,7 @@ using namespace ui::layout;
 using namespace ui::render;
 using namespace ui::theme;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 标签文字样式。 */
 struct LabelStyle {
@@ -180,4 +179,4 @@ SkSize Label::measure_content() const {
   return render_text_.measure_text();
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

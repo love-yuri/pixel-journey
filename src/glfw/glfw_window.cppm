@@ -13,7 +13,8 @@ import yuri.ui;
 import yuri.glfw.wayland_cursor;
 #endif
 
-using namespace ui::widgets;
+using namespace ui;
+using namespace ui::components;
 
 export namespace glfw {
 

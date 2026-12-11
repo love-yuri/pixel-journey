@@ -6,10 +6,9 @@ export module yuri.ui.layout:grid_layout;
 
 import std;
 import yuri.ui.layout.core;
-import yuri.ui.widgets;
+import yuri.ui.core;
 import yuri.skia.api;
 
-using ui::widgets::Widget;
 using namespace skia;
 
 export namespace ui::layout {

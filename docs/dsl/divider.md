@@ -1,12 +1,12 @@
 # Divider 分隔线
 
-`Divider` → `DividerNode`（`src/ui/dsl/divider_node.cppm`），控件 `ui::widgets::Divider`，水平线。
+`Divider` → `DividerNode`（`src/ui/dsl/divider_node.cppm`），控件 `ui::components::Divider`，水平线。
 
 ```cpp
 dsl::VBox().spacing(10).children(
   dsl::Label("播放列表").size(18),
   dsl::Divider().color(ui::theme::theme().colors.border),
-  dsl::Label("下一首").role(ui::widgets::LabelRole::Caption)
+  dsl::Label("下一首").role(ui::components::LabelRole::Caption)
 );
 ```
 

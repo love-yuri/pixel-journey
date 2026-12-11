@@ -28,11 +28,11 @@
 - 每个目录有一个聚合模块，只做重导出：
 
 ```cpp
-export module yuri.ui.widgets;
+export module yuri.ui.components;
 
-export import :property;
-export import :themed;
+export import :box;
 export import :button;
+export import :text;
 // ...
 ```
 
@@ -46,7 +46,7 @@ export import :button;
 3. `import std;`。
 4. 导入项目模块。
 5. 模块级 `using` 声明，紧跟 import 之后。
-6. 公开声明：`export namespace ui::widgets { ... }`。
+6. 公开声明：`export namespace ui::components { ... }`。
 7. 实现：重新打开同名命名空间但不加 `export`。
 
 ```cpp
@@ -56,9 +56,10 @@ import std;
 import :base;
 import yuri.skia.api;
 import yuri.ui.layout.core;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
-using namespace ui::widgets;
+using namespace ui;
+using namespace ui::components;
 
 export namespace ui::dsl {
 

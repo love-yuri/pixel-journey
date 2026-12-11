@@ -7,7 +7,7 @@ export module yuri.ui.dsl:sparkline;
 import std;
 import :base;
 import yuri.skia.api;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
 export namespace ui::dsl {
 
@@ -21,7 +21,7 @@ public:
    * 把采样数据绑定到属性。
    * @param property 采样数据属性，生命周期须长于控件
    */
-  SparklineNode &&samples(widgets::Property<std::vector<float>> &property) && noexcept;
+  SparklineNode &&samples(Property<std::vector<float>> &property) && noexcept;
 
   /**
    * 设置参考线数值。
@@ -50,7 +50,7 @@ public:
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
-  template <detail::RefTarget<widgets::Sparkline> T>
+  template <detail::RefTarget<components::Sparkline> T>
   SparklineNode &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
@@ -67,11 +67,11 @@ private:
     skia::SkColor reference; // 参考线颜色
   };
 
-  widgets::Property<std::vector<float>> *samples_ = nullptr; // 采样数据属性
+  Property<std::vector<float>> *samples_ = nullptr; // 采样数据属性
   std::optional<float> reference_;                           // 参考线数值
   std::optional<float> min_scale_;                           // 纵轴最小上限
   std::optional<Colors> colors_;                             // 颜色
-  detail::RefSlot<widgets::Sparkline> ref_;                  // 控件指针回写槽位
+  detail::RefSlot<components::Sparkline> ref_;                  // 控件指针回写槽位
 };
 
 /** 创建折线趋势节点。 */
@@ -81,10 +81,8 @@ SparklineNode Sparkline();
 
 namespace ui::dsl {
 
-using widgets::Widget;
-
 SparklineNode &&
-SparklineNode::samples(widgets::Property<std::vector<float>> &property) && noexcept {
+SparklineNode::samples(Property<std::vector<float>> &property) && noexcept {
   samples_ = &property;
   return std::move(*this);
 }
@@ -116,7 +114,7 @@ Create SparklineNode::take() && {
           min_scale = min_scale_,
           colors = colors_,
           ref = std::move(ref_)](Widget &parent) mutable {
-    auto *const self = new widgets::Sparkline(&parent);
+    auto *const self = new components::Sparkline(&parent);
     if (colors) {
       self->set_colors(colors->line, colors->fill, colors->grid, colors->reference);
     }

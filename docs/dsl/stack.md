@@ -4,7 +4,7 @@
 同一时间只显示一个子节点。
 
 ```cpp
-ui::widgets::Widget *pages = nullptr;
+ui::Widget *pages = nullptr;
 dsl::mount_into(
   parent,
   dsl::Stack().index(0).ref(pages).children(

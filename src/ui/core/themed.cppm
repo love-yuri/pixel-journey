@@ -1,10 +1,10 @@
-export module yuri.ui.widgets:themed;
+export module yuri.ui.core:themed;
 
 import std;
 import yuri.core;
 import yuri.ui.theme;
 
-export namespace ui::widgets {
+export namespace ui {
 
 /** 样式来源标记。 */
 enum class StyleSource : unsigned char {
@@ -86,4 +86,4 @@ private:
   Connection theme_conn_; // 主题订阅连接，最后析构
 };
 
-} // namespace ui::widgets
+} // namespace ui

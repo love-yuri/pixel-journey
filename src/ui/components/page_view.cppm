@@ -1,15 +1,15 @@
-export module yuri.ui.widgets:page_view;
+export module yuri.ui.components:page_view;
 
 import std;
 import yuri.core;
 import yuri.skia;
 import yuri.ui.animation;
-import :base;
+import yuri.ui.core;
 
 using namespace skia;
 using namespace ui::animation;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 按标识切换页面，并将页面绘制限制在容器内。 */
 class PageView : public Widget {
@@ -141,4 +141,4 @@ void PageView::render(SkCanvas *canvas) {
   canvas->restoreToCount(save_count);
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

@@ -1,10 +1,10 @@
 # ProgressBar 进度条
 
 `ProgressBar` → `ProgressBarNode`（`src/ui/dsl/progress_bar_node.cppm`），控件
-`ui::widgets::ProgressBar`：只读圆角进度条，取值 `0 ~ 1`。
+`ui::components::ProgressBar`：只读圆角进度条，取值 `0 ~ 1`。
 
 ```cpp
-ui::widgets::ProgressBar *download = nullptr;
+ui::components::ProgressBar *download = nullptr;
 dsl::mount_into(
   parent,
   dsl::VBox().spacing(6).children(

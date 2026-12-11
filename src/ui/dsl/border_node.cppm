@@ -4,7 +4,7 @@ import std;
 import :base;
 import yuri.skia.api;
 import yuri.ui.layout.core;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
 export namespace ui::dsl {
 
@@ -69,7 +69,7 @@ public:
    * 整个子树创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
-  template <detail::RefTarget<widgets::Border> T>
+  template <detail::RefTarget<components::Border> T>
   BorderNode &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
@@ -85,7 +85,7 @@ private:
   std::optional<float> radius_;               // 圆角半径
   std::optional<layout::Insets> padding_;     // 内边距
   Create child_;                              // 可选子控件的创建函数
-  detail::RefSlot<widgets::Border> ref_;      // 控件指针回写槽位
+  detail::RefSlot<components::Border> ref_;      // 控件指针回写槽位
 };
 
 /** 创建卡片容器节点。 */
@@ -94,8 +94,6 @@ BorderNode Border();
 } // namespace ui::dsl
 
 namespace ui::dsl {
-
-using widgets::Widget;
 
 BorderNode &&BorderNode::background(const skia::SkColor value) && noexcept {
   color_ = value;
@@ -140,7 +138,7 @@ Create BorderNode::take() && {
           padding = padding_,
           child = std::move(child_),
           ref = std::move(ref_)](Widget &parent) mutable {
-    auto *const self = new widgets::Border(&parent);
+    auto *const self = new components::Border(&parent);
     if (color) self->set_background(*color);
     if (border_color) self->set_border(*border_color, border_width.value_or(1.0f));
     if (radius) self->set_radius(*radius);

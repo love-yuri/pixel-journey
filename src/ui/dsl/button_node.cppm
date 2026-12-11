@@ -3,7 +3,7 @@ export module yuri.ui.dsl:button;
 import std;
 import :base;
 import yuri.core;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
 export namespace ui::dsl {
 
@@ -15,7 +15,7 @@ public:
    * @param text 按钮文字
    * @param variant 按钮的样式变体
    */
-  ButtonNode(std::string_view text, widgets::ButtonVariant variant);
+  ButtonNode(std::string_view text, components::ButtonVariant variant);
 
   /**
    * 将点击事件连接到对象的成员函数。
@@ -47,7 +47,7 @@ public:
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
-  template <detail::RefTarget<widgets::Button> T>
+  template <detail::RefTarget<components::Button> T>
   ButtonNode &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
@@ -58,10 +58,10 @@ public:
 
 private:
   std::string text_;                                       // 按钮文字
-  widgets::ButtonVariant variant_;                         // 样式变体
+  components::ButtonVariant variant_;                      // 样式变体
   std::optional<bool> enabled_;                            // 是否允许交互
   std::vector<std::move_only_function<void()>> callbacks_; // 点击回调
-  detail::RefSlot<widgets::Button> ref_;                   // 控件指针回写槽位
+  detail::RefSlot<components::Button> ref_;                // 控件指针回写槽位
 };
 
 /**
@@ -69,8 +69,10 @@ private:
  * @param text 按钮文字
  * @param variant 按钮的样式变体
  */
-ButtonNode
-Button(std::string_view text, widgets::ButtonVariant variant = widgets::ButtonVariant::Default);
+ButtonNode Button(
+  std::string_view text,
+  components::ButtonVariant variant = components::ButtonVariant::Default
+);
 
 /**
  * 创建主操作按钮节点。
@@ -88,9 +90,7 @@ ButtonNode SecondaryButton(std::string_view text);
 
 namespace ui::dsl {
 
-using widgets::Widget;
-
-ButtonNode::ButtonNode(const std::string_view text, const widgets::ButtonVariant variant) :
+ButtonNode::ButtonNode(const std::string_view text, const components::ButtonVariant variant) :
   text_(text), variant_(variant) {
 }
 
@@ -111,8 +111,8 @@ Create ButtonNode::take() && {
           enabled = enabled_,
           callbacks = std::move(callbacks_),
           ref = std::move(ref_)](Widget &parent) mutable {
-    auto *const self = new widgets::Button(text, &parent);
-    if (variant != widgets::ButtonVariant::Default) self->set_variant(variant);
+    auto *const self = new components::Button(text, &parent);
+    if (variant != components::ButtonVariant::Default) self->set_variant(variant);
     if (enabled) self->set_enabled(*enabled);
     props.apply(*self);
     for (auto &callback : callbacks) {
@@ -123,16 +123,16 @@ Create ButtonNode::take() && {
   };
 }
 
-ButtonNode Button(const std::string_view text, const widgets::ButtonVariant variant) {
+ButtonNode Button(const std::string_view text, const components::ButtonVariant variant) {
   return ButtonNode(text, variant);
 }
 
 ButtonNode PrimaryButton(const std::string_view text) {
-  return ButtonNode(text, widgets::ButtonVariant::Primary);
+  return ButtonNode(text, components::ButtonVariant::Primary);
 }
 
 ButtonNode SecondaryButton(const std::string_view text) {
-  return ButtonNode(text, widgets::ButtonVariant::Default);
+  return ButtonNode(text, components::ButtonVariant::Default);
 }
 
 } // namespace ui::dsl

@@ -2,12 +2,13 @@
 // Created by yuri on 2026/1/20.
 //
 
-export module yuri.ui.widgets:box;
+export module yuri.ui.components:box;
 
 import std;
 import yuri.ui.layout.core;
 import yuri.ui.render;
-import :base;
+import yuri.ui.core;
+import yuri.skia.api;
 import yuri.ui.animation;
 
 using namespace ui::render;
@@ -15,7 +16,7 @@ using namespace ui::layout;
 using namespace skia;
 using namespace ui::animation;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 class Box : public Widget {
 
@@ -60,4 +61,4 @@ Box::Box(Widget *parent): Widget(parent) {
   render_bg.radius = &radius;
 }
 
-}
+} // namespace ui::components

@@ -9,13 +9,14 @@
 `ButtonStyles` 包含 `normal`、`hovered`、`pressed`、`disabled` 四份独立的 `ButtonStyle`。这些结构体已有默认值，直接创建 Button 即可使用默认样式：
 
 ```cpp
-auto *button = new ui::widgets::Button("确定", parent);
+auto *button = new ui::components::Button("确定", parent);
 ```
 
 需要定制时，直接构造样式。同一份配置可以用于多个按钮，每个按钮保存自己的副本：
 
 ```cpp
-using namespace ui::widgets;
+using namespace ui;
+using namespace ui::components;
 
 ButtonStyle base{
   .background = 0xff7355c8,
@@ -33,8 +34,8 @@ styles.pressed = base;
 styles.pressed.background = 0xff6246b0;
 styles.pressed.radius = 4.0f;
 
-auto *save = new ui::widgets::Button("保存", parent);
-auto *confirm = new ui::widgets::Button("确定", parent);
+auto *save = new ui::components::Button("保存", parent);
+auto *confirm = new ui::components::Button("确定", parent);
 save->set_style(styles);
 confirm->set_style(styles);
 ```
@@ -57,4 +58,4 @@ button->set_style(styles);
 
 样式数值按调用者提供的值应用。按钮的宽高、min/max、margin 和对齐继续由 Widget 的布局 API 管理；改变状态样式保留这些外部尺寸设置。
 
-`ButtonState`、`ButtonStyle` 和 `ButtonStyles` 与 `Button` 一起定义在 `src/ui/widgets/components/button.cppm`，属于 `ui::widgets` 命名空间。导入 `yuri.ui.widgets` 或 `yuri.ui` 即可使用。
+`ButtonState`、`ButtonStyle` 和 `ButtonStyles` 与 `Button` 一起定义在 `src/ui/components/button.cppm`，属于 `ui::components` 命名空间。导入 `yuri.ui.components` 或 `yuri.ui` 即可使用。

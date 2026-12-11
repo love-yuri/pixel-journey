@@ -37,15 +37,16 @@ configuration (is_debug_mode, vulkan constants)
   │    │    │    │
   └────┴────┴────┘
        │
-      ui (widgets, layout, render, animation, algorithm)
+      ui (core, components, layout, render, animation, algorithm)
 ```
 
 - **core** — Signal/Slot, logging, profiling (FPS counter, frame clock), type traits, UUID
 - **vulkan** — Wraps vulkan-hpp via module barrier pattern; global singleton `vulkan_context` manages device/queue/command pool; detail helpers for Instance/Swapchain creation
-- **glfw** — Window creation + Vulkan surface + swapchain + per-frame resources (`render_frame`, `WindowContext`). `glfw::Window` inherits `ui::widgets::Widget` and runs the main loop (acquire → update → layout → render → present → poll)
+- **glfw** — Window creation + Vulkan surface + swapchain + per-frame resources (`render_frame`, `WindowContext`). `glfw::Window` inherits `ui::Widget` and runs the main loop (acquire → update → layout → render → present → poll)
 - **skia** — Re-exports Skia types via module barrier; `create_surface()` wraps Vulkan images into SkSurface; `SkPaintBuilder` fluent API; font/color resources
 - **ui** — The main framework:
-    - **widgets/** — `Widget` base class: parent-child tree, mouse event hit-testing/propagation, layout dirty flags, animation integration via `startAnimation<T>()`. Components: `Box`, `Button`, `Text`, `Splitter`
+    - **core/** — `Widget` base class: parent-child tree, mouse event hit-testing/propagation, layout dirty flags, animation integration via `startAnimation<T>()`; `WindowBase`, `Property`, `Themed`
+    - **components/** — 通用控件：`Box`, `Border`, `Button`, `Label`, `Image`, `Avatar`, `Splitter`, `ScrollArea`, `Divider`, `Sparkline`, `ProgressBar`, `Notification` 等
     - **layout/** — `Layout<Widget>` template (friend of Widget, calls `setGeometry()`). HBox/VBox distribute equally. `StackLayout` shows a single child at a time (`show(index)` / `show(child)`), owns child visibility and measures as the max of all children. `Alignment` is bitmask-based. `LayoutDirty` propagates up the tree
     - **render/** — `RenderNode` base → `RenderBackground`, `RenderBorder`, `RenderText`, `RenderSvg`. Widget owns render nodes, calls them during `paint()`
     - **animation/** — `IAnimation` interface, `LinearAnimation<T>` / `BezierAnimation<T>` (requires `CanLerp` concept). Global `AnimationManager` singleton updates per frame

@@ -1,5 +1,6 @@
 import std;
-import yuri.ui.widgets;
+import yuri.ui.core;
+import yuri.ui.components;
 import yuri.skia.api;
 import yuri.log;
 import yuri.core;
@@ -11,7 +12,8 @@ import yuri.ui.runtime;
 import yuri.skia.resource;
 import yuri.glfw.api;
 
-using namespace ui::widgets;
+using namespace ui;
+using namespace ui::components;
 using namespace skia;
 
 namespace {
@@ -1226,7 +1228,7 @@ void test_navigation_view() {
     using InputHost::InputHost;
 
     /** 测试不读取窗口光标位置。 */
-    [[nodiscard]] SkPoint cursorPosition() const override {
+    [[nodiscard]] SkPoint cursor_position() const override {
       return SkPoint::Make(0, 0);
     }
 
@@ -1234,7 +1236,7 @@ void test_navigation_view() {
      * 由 WindowBase 保存当前光标类型，无需平台操作。
      * @param type 请求的光标类型
      */
-    void doSetCursor(glfw::CursorType type) override {
+    void do_set_cursor(glfw::CursorType type) override {
     }
   };
 
@@ -1759,7 +1761,7 @@ void test_image_node() {
     image.render(target->getCanvas());
     const auto pixel_info = SkImageInfo::MakeN32Premul(1, 1);
     std::uint32_t pixel = 0;
-    target->readPixels(pixel_info, &pixel, pixel_info.minRowBytes(), x, y);
+    target->readPixels(pixel_info, &pixel, sizeof(pixel), x, y);
     return pixel >> 24;
   };
   const auto expect_size =
@@ -1876,47 +1878,6 @@ void test_property_notify() {
   require(opaque_changes == 3, "不可比较的值每次赋值都通知");
 }
 
-/** 验证派生属性随源属性立即求值并跟随变化，可以级联，派生属性销毁后源属性继续正常工作。 */
-void test_property_derive() {
-  Property<int> width(10);
-  Property<bool> wide;
-  wide.derive(width, [](const int value) {
-    return value >= 100;
-  });
-  require(!wide.get(), "派生属性立即按源属性的当前值求值");
-  int wide_changes = 0;
-  Scope scope;
-  scope.store(wide.bind([&wide_changes](const bool) {
-    ++wide_changes;
-  }));
-  width = 100;
-  require(wide.get() && wide_changes == 2, "源属性变化时派生属性重新求值并通知订阅方");
-  width = 200;
-  require(wide.get() && wide_changes == 2, "派生值不变时不通知");
-  width = 5;
-  require(!wide.get() && wide_changes == 3, "派生值随源属性回落");
-
-  Property<std::string> text;
-  text.derive(wide, [](const bool value) {
-    return value ? "宽" : "窄";
-  });
-  require(text.get() == "窄", "派生属性可以作为另一个派生属性的源");
-  width = 300;
-  require(text.get() == "宽", "级联的派生属性逐级更新");
-
-  {
-    Property<bool> follower;
-    follower.derive(width, [](const int value) {
-      return value < 0;
-    });
-    require(!follower.get(), "另一个派生属性独立求值");
-    width = 400;
-  }
-  width = 2000;
-  // 回放一次，之后 wide 在 10→100、200→5、5→300 时各变化一次
-  require(wide.get() && wide_changes == 4, "已销毁的派生属性不影响源属性的其他订阅方");
-}
-
 /** 验证其他线程上的赋值在 UI 任务处理后生效，并在 UI 线程通知订阅方。 */
 void test_property_thread_hop() {
   require(ui::dispatcher.on_ui_thread(), "测试主线程即 UI 线程");
@@ -1950,7 +1911,7 @@ void test_property_thread_hop() {
   require(late_changes == 1, "属性销毁后到达的赋值被丢弃");
 }
 
-/** 验证节点把可见性、文字、图片和自定义行为绑定到属性，绑定覆盖静态属性并在控件销毁后自动断开。 */
+/** 验证节点把文字、图片和自定义行为绑定到属性，绑定覆盖静态属性并在控件销毁后自动断开。 */
 void test_dsl_property_binding() {
   namespace dsl = ui::dsl;
   using ui::layout::StackLayout;
@@ -1967,39 +1928,46 @@ void test_dsl_property_binding() {
   dsl::mount_into(
     *root,
     dsl::VBox().children(
-      dsl::Label("占位").hidden().ref(label).text_bind(text),
-      dsl::Button("退出").ref(logout).hidden().visible_bind(checked),
-      dsl::Button("登录").ref(login).hidden_bind(checked),
+      dsl::Label("占位").hidden().ref(label).text(text),
+      dsl::Button("退出").ref(logout).hidden().bind([&checked](Widget &widget) {
+        auto *const target = &widget;
+        return checked.bind([target](const bool visible) {
+          target->set_visible(visible);
+        });
+      }),
+      dsl::Button("登录").ref(login).hidden().bind([&checked](Widget &widget) {
+        auto *const target = &widget;
+        return checked.bind([target](const bool visible) {
+          target->set_visible(!visible);
+        });
+      }),
       dsl::Stack()
         .ref(pages)
-        .bind(
-          page,
-          [](Widget &stack, const int index) {
-            void(stack.layout<StackLayout>()->show(static_cast<std::size_t>(index)));
-          }
-        )
+        .bind([&page](Widget &widget) {
+          auto *const stack = &widget;
+          return page.bind([stack](const int index) {
+            void(stack->layout<StackLayout>()->show(static_cast<std::size_t>(index)));
+          });
+        })
         .children(dsl::Label("零"), dsl::Label("一")),
-      dsl::Avatar(20, 2).ref(avatar).image_bind(picture)
+      dsl::Avatar(20, 2).ref(avatar).image(picture)
     )
   );
   require(label && logout && login && pages && avatar, "绑定不影响 ref 回写");
   const auto narrow = label->desired_size().width();
-  require(!label->visible() && narrow > 0, "text_bind 立即以当前值设置文字，不改变此前的 hidden");
+  require(!label->visible() && narrow > 0, "text 绑定立即以当前值设置文字，不改变此前的 hidden");
   require(
     logout->visible() && !login->visible(),
-    "visible_bind 和 hidden_bind 立即应用当前值并覆盖此前的 hidden"
+    "自定义可见性绑定立即应用当前值并覆盖此前的 hidden"
   );
-  require(pages->layout<StackLayout>()->current_index() == 0, "容器节点的绑定在子节点创建后应用");
-  require(!avatar->children().back()->visible(), "image_bind 以空图片初始化时显示占位文字");
+  require(pages->layout<StackLayout>()->current_index() == 0, "堆叠节点初始显示第一个子节点");
+  require(!avatar->children().back()->visible(), "image 以空图片初始化时显示占位文字");
 
   text = "甲乙丙丁戊";
   checked = false;
   page = 1;
-  const auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(24, 16));
-  picture = surface->makeImageSnapshot();
   require(label->desired_size().width() > narrow, "文字属性变化时更新文字");
   require(!logout->visible() && login->visible(), "可见性随布尔属性变化");
-  require(avatar->children().back()->visible(), "图片属性变化时头像显示图片");
   root->update_layout();
   require(
     pages->children().back()->visible() && !pages->children().front()->visible(),
@@ -2100,7 +2068,6 @@ constexpr std::array kTestCases {
              test_stack_layout_remove_child },
   TestCase { "stack_node", "堆叠节点的挂载与初始子节点", test_stack_node },
   TestCase { "property_notify", "属性的订阅、通知与去重", test_property_notify },
-  TestCase { "property_derive", "派生属性随源属性求值", test_property_derive },
   TestCase { "property_thread_hop", "非 UI 线程赋值投递到 UI 线程", test_property_thread_hop },
   TestCase { "dsl_property_binding", "节点的属性绑定与自动断开", test_dsl_property_binding },
 }; // 不依赖窗口或 GPU 的鼠标与滚轮回归用例

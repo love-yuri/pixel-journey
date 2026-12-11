@@ -1,7 +1,7 @@
 //
 // Created by love-yuri on 2026/1/16.
 //
-export module yuri.ui.widgets:base;
+export module yuri.ui.core:widget_base;
 
 import :window_base;
 import yuri.skia.api;
@@ -14,7 +14,7 @@ using namespace skia;
 using namespace ui::layout;
 using namespace ui::animation;
 
-export namespace ui::widgets {
+export namespace ui {
 
 /**
  * 控件基类
@@ -775,7 +775,7 @@ void Widget::mark_layout_dirty(const LayoutDirty reason) {
 }
 
 void Widget::request_repaint() {
-  if (auto *const owner = window()) {
+  if (auto *const owner = attached_window()) {
     owner->request_redraw();
   }
 }
@@ -1241,4 +1241,4 @@ void Widget::clear_hover_state(const float x, const float y) {
   }
 }
 
-} // namespace ui::widgets
+} // namespace ui

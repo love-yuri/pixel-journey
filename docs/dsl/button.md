@@ -1,17 +1,17 @@
 # Button 按钮
 
 `Button` / `PrimaryButton` / `SecondaryButton` → `ButtonNode`（`src/ui/dsl/button_node.cppm`），
-控件 `ui::widgets::Button`，四态样式（Normal / Hovered / Pressed / Disabled）跟随主题。
+控件 `ui::components::Button`，四态样式（Normal / Hovered / Pressed / Disabled）跟随主题。
 
 ```cpp
 dsl::HBox().spacing(8).children(
   dsl::PrimaryButton("保存").on_click([this] { save(); }),
   dsl::SecondaryButton("取消").on_click<&Dialog::cancel>(this),
-  dsl::Button("更多", ui::widgets::ButtonVariant::Ghost).enabled(false)
+  dsl::Button("更多", ui::components::ButtonVariant::Ghost).enabled(false)
 );
 
 // 需要动态接线就直接连信号，连接归按钮
-ui::widgets::Button *refresh = nullptr;
+ui::components::Button *refresh = nullptr;
 dsl::mount_into(parent, dsl::Button("刷新").ref(refresh));
 connect(refresh->clicked, [this] { reload(); });
 ```

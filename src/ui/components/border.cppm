@@ -1,8 +1,7 @@
-export module yuri.ui.widgets:border;
+export module yuri.ui.components:border;
 
 import std;
-import :base;
-import :themed;
+import yuri.ui.core;
 import yuri.ui.layout.core;
 import yuri.ui.render;
 import yuri.ui.theme;
@@ -13,28 +12,25 @@ using namespace ui::layout;
 using namespace ui::render;
 using namespace ui::theme;
 
-namespace {
-
 /** 在 Border 的内边距区域中排列唯一的子控件。 */
-class BorderLayout final : public Layout<ui::widgets::Widget> {
+class BorderLayout final : public Layout<ui::Widget> {
 public:
   /**
    * 从内容区域左上角排列子控件，扣除外边距后应用尺寸约束。
    * @param parent 拥有此布局的 Border 控件
    */
-  void apply(ui::widgets::Widget &parent) const override;
+  void apply(ui::Widget &parent) const override;
 
   /**
    * 测量唯一可见子控件的占用尺寸。
    * @param parent 拥有此布局的 Border 控件
    * @return 包含子控件外边距的期望尺寸
    */
-  [[nodiscard]] SkSize measure(const ui::widgets::Widget &parent) const override;
+  [[nodiscard]] SkSize measure(const ui::Widget &parent) const override;
 };
 
-} // namespace
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 卡片样式。 */
 struct CardStyle {
@@ -274,12 +270,11 @@ SkSize Border::measure_content() const {
   );
 }
 
-} // namespace ui::widgets
+} // namespace ui::components
 
-namespace {
 
-void BorderLayout::apply(ui::widgets::Widget &parent) const {
-  const auto &border = static_cast<const ui::widgets::Border &>(parent);
+void BorderLayout::apply(ui::Widget &parent) const {
+  const auto &border = static_cast<const ui::components::Border &>(parent);
   auto *const child = border.child();
   if (child == nullptr || !child->visible()) return;
 
@@ -293,8 +288,8 @@ void BorderLayout::apply(ui::widgets::Widget &parent) const {
   child->apply_layout_geometry(SkRect::MakeXYWH(x, y, width, height));
 }
 
-SkSize BorderLayout::measure(const ui::widgets::Widget &parent) const {
-  const auto *const child = static_cast<const ui::widgets::Border &>(parent).child();
+SkSize BorderLayout::measure(const ui::Widget &parent) const {
+  const auto *const child = static_cast<const ui::components::Border &>(parent).child();
   if (child == nullptr || !child->visible()) return SkSize::MakeEmpty();
 
   const auto desired = child->desired_size();
@@ -305,5 +300,3 @@ SkSize BorderLayout::measure(const ui::widgets::Widget &parent) const {
     std::max(0.f, constraints.clamp_height(desired.height()) + margin.top + margin.bottom)
   );
 }
-
-} // namespace

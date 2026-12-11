@@ -8,7 +8,7 @@ import std;
 import :base;
 import yuri.skia.api;
 import yuri.ui.layout.core;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
 export namespace ui::dsl {
 
@@ -57,7 +57,7 @@ public:
    * 子节点全部创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
-  template <detail::RefTarget<widgets::ScrollArea> T>
+  template <detail::RefTarget<components::ScrollArea> T>
   ScrollAreaNode &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
@@ -70,7 +70,7 @@ private:
   float spacing_ = 0.0f;                     // 子控件间距
   std::optional<layout::Insets> padding_;    // 内容内边距
   std::vector<Create> children_;             // 子控件创建函数
-  detail::RefSlot<widgets::ScrollArea> ref_; // 控件指针回写槽位
+  detail::RefSlot<components::ScrollArea> ref_; // 控件指针回写槽位
 };
 
 /** 创建滚动区域节点。 */
@@ -79,8 +79,6 @@ ScrollAreaNode ScrollArea();
 } // namespace ui::dsl
 
 namespace ui::dsl {
-
-using widgets::Widget;
 
 ScrollAreaNode &&ScrollAreaNode::spacing(const float value) && noexcept {
   spacing_ = std::max(0.0f, value);
@@ -109,7 +107,7 @@ Create ScrollAreaNode::take() && {
           padding = padding_,
           children = std::move(children_),
           ref = std::move(ref_)](Widget &parent) mutable {
-    auto *const self = new widgets::ScrollArea(&parent);
+    auto *const self = new components::ScrollArea(&parent);
     self->set_spacing(spacing);
     if (padding) self->set_padding(*padding);
     props.apply(*self);

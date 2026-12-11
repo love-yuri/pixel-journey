@@ -1,10 +1,10 @@
 # Image 图片
 
-`Image` → `ImageNode`（`src/ui/dsl/image_node.cppm`），控件 `ui::widgets::Image`：
+`Image` → `ImageNode`（`src/ui/dsl/image_node.cppm`），控件 `ui::components::Image`：
 按圆角裁剪、铺满控件；不给图就先建空控件。
 
 ```cpp
-ui::widgets::Image *cover = nullptr;
+ui::components::Image *cover = nullptr;
 dsl::mount_into(
   parent,
   dsl::HBox().spacing(12).children(

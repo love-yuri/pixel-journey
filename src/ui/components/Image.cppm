@@ -2,10 +2,10 @@
 // Created by yuri on 2026/11/29.
 //
 
-export module yuri.ui.widgets:image;
+export module yuri.ui.components:image;
 
 import std;
-import :base;
+import yuri.ui.core;
 import yuri.skia.api;
 import yuri.ui.layout.core;
 import yuri.ui.render;
@@ -14,7 +14,7 @@ using namespace skia;
 using namespace ui::layout;
 using namespace ui::render;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /**
  * 图片控件
@@ -105,4 +105,4 @@ SkSize Image::measure_content() const {
   };
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

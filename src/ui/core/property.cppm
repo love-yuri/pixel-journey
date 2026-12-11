@@ -2,14 +2,13 @@
 // Created by yuri on 2026/12/5.
 //
 
-export module yuri.ui.widgets:property;
+export module yuri.ui.core:property;
 
 import std;
-import :base;
 import yuri.core;
 import yuri.ui.runtime;
 
-export namespace ui::widgets {
+export namespace ui {
 
 /**
  * 可观察的属性，是状态与界面之间的单向数据源。
@@ -101,4 +100,4 @@ Connection Property<T>::bind(Slot &&slot) {
   return changed.connect(std::forward<Slot>(slot));
 }
 
-} // namespace ui::widgets
+} // namespace ui

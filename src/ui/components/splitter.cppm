@@ -1,17 +1,19 @@
 //
 // Created by love-yuri on 2026/1/29.
 //
-export module yuri.ui.widgets:splitter;
+export module yuri.ui.components:splitter;
 
 import std;
 import yuri.skia;
 import yuri.ui.layout.core;
-import :base;
+import yuri.glfw.api;
+import yuri.ui.core;
 
 using namespace ui::layout;
 using namespace skia;
+using namespace glfw;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 enum class SplitterOrientation {
   Horizontal,
@@ -263,4 +265,4 @@ SkSize SplitterLayout::measure(const Widget &parent) const {
   return SkSize::Make(width, height);
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

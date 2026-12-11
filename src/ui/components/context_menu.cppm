@@ -2,18 +2,20 @@
 // Created by yuri on 2026/7/13.
 //
 
-export module yuri.ui.widgets:context_menu;
+export module yuri.ui.components:context_menu;
 
-import :base;
+import yuri.ui.core;
 import yuri.core;
 import yuri.skia;
 import yuri.ui.render;
 import yuri.ui.layout.core;
+import yuri.glfw.api;
 import std;
 
 using namespace skia;
 using namespace ui::layout;
 using namespace ui::render;
+using glfw::CursorType;
 
 namespace {
 
@@ -29,7 +31,7 @@ constexpr SkColor kMenuTextColor = ColorFromARGB(255, 35, 43, 56);  // 菜单文
 
 } // namespace
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 上下文菜单项 */
 class ContextMenuItem {
@@ -273,4 +275,4 @@ float ContextMenu::menu_height() const noexcept {
   return kMenuPadding * 2.0f + static_cast<float>(items_.size()) * kMenuItemHeight;
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

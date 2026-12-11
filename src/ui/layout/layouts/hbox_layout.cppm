@@ -5,11 +5,9 @@
 export module yuri.ui.layout:hbox_layout;
 
 import yuri.ui.layout.core;
-import yuri.ui.widgets;
+import yuri.ui.core;
 import yuri.skia.api;
 import std;
-
-using ui::widgets::Widget;
 
 export namespace ui::layout {
 

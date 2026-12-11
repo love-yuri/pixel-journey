@@ -1,14 +1,14 @@
-export module yuri.ui.widgets:progress_bar;
+export module yuri.ui.components:progress_bar;
 
 import std;
 import yuri.skia.api;
 import yuri.ui.render;
-import :base;
+import yuri.ui.core;
 
 using namespace skia;
 using ui::render::RenderBackground;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 显示零到一之间的只读进度。 */
 class ProgressBar final : public Widget {
@@ -77,4 +77,4 @@ void ProgressBar::paint(SkCanvas *canvas) {
   if (progress_ > 0.0f) fill_.draw(canvas);
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

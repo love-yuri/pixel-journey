@@ -4,7 +4,7 @@
 节点只记录属性，挂载时才创建控件；节点只能消费一次，子控件由父控件持有。
 
 ```cpp
-ui::widgets::Widget *content = nullptr;
+ui::Widget *content = nullptr;
 auto *root = dsl::mount_into(
   parent,
   dsl::VBox().spacing(8).ref(content).children(
@@ -53,7 +53,7 @@ dsl::ScrollArea().children(std::move(rows));
 ## ref
 
 ```cpp
-ui::widgets::Label *title = nullptr;
+ui::components::Label *title = nullptr;
 dsl::mount_into(parent, dsl::Label("标题").ref(title));
 title->set_text("新标题");
 ```
@@ -67,8 +67,8 @@ title->set_text("新标题");
 ```cpp
 auto *card = dsl::mount_into(
   parent,
-  dsl::Border().radius(12).bind([this](ui::widgets::Widget &widget) {
-    auto *const border = static_cast<ui::widgets::Border *>(&widget);
+  dsl::Border().radius(12).bind([this](ui::Widget &widget) {
+    auto *const border = static_cast<ui::components::Border *>(&widget);
     return accent_color.bind([border](const skia::SkColor color) {
       border->set_background(color);
     });
@@ -83,7 +83,7 @@ auto *card = dsl::mount_into(
 ## custom
 
 ```cpp
-auto *card = dsl::mount_into(parent, dsl::custom([](ui::widgets::Widget &parent) {
+auto *card = dsl::mount_into(parent, dsl::custom([](ui::Widget &parent) {
   auto *const widget = new MyWidget(&parent);
   widget->setup();
   return widget;

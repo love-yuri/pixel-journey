@@ -1,13 +1,13 @@
-export module yuri.ui.widgets:navigation_view;
+export module yuri.ui.components:navigation_view;
 
 import std;
-import :base;
+import yuri.ui.core;
 import :border;
 import :button;
 import :page_view;
 import :splitter;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 将可调宽度的侧栏、导航按钮和页面容器组合为一个控件。 */
 class NavigationView : public Splitter {
@@ -78,4 +78,4 @@ void NavigationView::Link::activate() const {
   pages.show_page(id);
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

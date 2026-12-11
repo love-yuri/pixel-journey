@@ -4,9 +4,9 @@ import std;
 import :base;
 import yuri.skia.api;
 import yuri.ui.layout.core;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
-using namespace ui::widgets;
+using namespace ui::components;
 
 export namespace ui::dsl {
 
@@ -104,8 +104,6 @@ TextNode Label(std::string_view text);
 
 namespace ui::dsl {
 
-using widgets::Widget;
-
 TextNode::TextNode(const std::string_view text) : text_(text) {
 }
 
@@ -131,7 +129,7 @@ TextNode &&TextNode::role(const LabelRole role) && noexcept {
 
 TextNode &&TextNode::text(Property<std::string> &property) && {
   return std::move(*this).bind([&property](Widget &widget) {
-    const auto ptr = static_cast<widgets::Label*>(&widget);
+    const auto ptr = static_cast<components::Label*>(&widget);
     auto ref = function_ref<void(std::string_view)>::from<&Label::set_text>(ptr);
     return property.bind(ref);
   });
@@ -145,7 +143,7 @@ Create TextNode::take() && {
           content_align = content_align_,
           role = role_,
           ref = std::move(ref_)](Widget &parent) mutable {
-    auto *const self = new widgets::Label(text, &parent);
+    auto *const self = new components::Label(text, &parent);
     if (font_size) self->set_font_size(*font_size);
     if (color) self->set_color(*color);
     if (content_align) self->set_context_alignment(*content_align);

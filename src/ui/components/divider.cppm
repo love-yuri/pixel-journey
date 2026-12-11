@@ -2,15 +2,15 @@
 // 分隔线组件
 //
 
-export module yuri.ui.widgets:divider;
+export module yuri.ui.components:divider;
 
 import std;
-import :base;
+import yuri.ui.core;
 import yuri.skia.api;
 
 using namespace skia;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 水平分隔线，用于分隔相邻内容区域。 */
 class Divider final : public Widget {
@@ -87,4 +87,4 @@ void Divider::paint(SkCanvas *const canvas) {
   canvas->drawRect(SkRect::MakeXYWH(0.0f, y, width(), thickness_), paint);
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

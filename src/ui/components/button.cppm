@@ -3,7 +3,7 @@
 //
 module;
 
-export module yuri.ui.widgets:button;
+export module yuri.ui.components:button;
 
 import std;
 import yuri.ui.layout.core;
@@ -11,8 +11,8 @@ import yuri.ui.render;
 import yuri.ui.animation;
 import yuri.ui.theme;
 import yuri.skia.resource;
-import :base;
-import :themed;
+import yuri.skia.api;
+import yuri.ui.core;
 import yuri.core;
 
 using namespace ui::render;
@@ -21,7 +21,7 @@ using namespace ui::animation;
 using namespace ui::theme;
 using namespace skia;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 按钮的交互状态。 */
 enum class ButtonState : unsigned char {
@@ -482,4 +482,4 @@ void Button::on_mouse_left_released(const float x, const float y) {
   }
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

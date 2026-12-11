@@ -2,7 +2,7 @@
 // Created by yuri on 2026/1/29.
 //
 
-export module yuri.ui.widgets:window_base;
+export module yuri.ui.core:window_base;
 
 import yuri.glfw.api;
 import yuri.skia.api;
@@ -10,7 +10,7 @@ import yuri.ui.runtime;
 
 using namespace glfw;
 
-export namespace ui::widgets {
+export namespace ui {
 
 class WindowBase {
 public:
@@ -59,4 +59,4 @@ void WindowBase::set_cursor(const CursorType type) {
   do_set_cursor(type);
 }
 
-} // namespace ui::widgets
+} // namespace ui

@@ -1,16 +1,16 @@
 # Border 卡片
 
-`Border` → `BorderNode`（`src/ui/dsl/border_node.cppm`），控件 `ui::widgets::Border`：
+`Border` → `BorderNode`（`src/ui/dsl/border_node.cppm`），控件 `ui::components::Border`：
 背景 + 统一圆角 + 内边距，最多一个子节点。
 
 ```cpp
-ui::widgets::Border *card = nullptr;
+ui::components::Border *card = nullptr;
 dsl::mount_into(
   parent,
   dsl::Border().background(0xffffffff).border(0xffd9e1eb).radius(16).padding(20, 16).ref(card)
     .children(
       dsl::VBox().spacing(8).children(   // 多内容就放一个容器，Border 只收一个子节点
-        dsl::Label("正在播放").role(ui::widgets::LabelRole::Caption),
+        dsl::Label("正在播放").role(ui::components::LabelRole::Caption),
         dsl::Label("晴天").size(20)
       )
     )

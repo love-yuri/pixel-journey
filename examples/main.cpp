@@ -1,10 +1,12 @@
 
 import yuri.ui;
 import yuri.glfw;
+import yuri.application;
 import yuri.skia;
 import yuri.log;
 
-using namespace ui::widgets;
+using namespace ui;
+using namespace ui::components;
 using namespace skia;
 using namespace glfw;
 using namespace ui::layout;
@@ -34,9 +36,9 @@ static void create_right_widget(Splitter* splitter) {
   widget->set_layout(layout);
 }
 
-/** 打开两个可独立交互的窗口，演示共享事件循环。 */
+/** 打开窗口，演示控件树与事件循环。 */
 int main() {
-  Application app;
+  Application::init();
   Window window(1080, 720, "Pixel Journey");
   window.set_layout(new HBoxLayout());
 
@@ -50,7 +52,6 @@ int main() {
   create_right_widget(splitter);
 
   window.show();
-  app.add(&window);
-
-  app.run();
+  Application::instance()->add(&window);
+  Application::exec();
 }

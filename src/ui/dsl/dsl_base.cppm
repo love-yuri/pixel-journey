@@ -7,7 +7,7 @@ export module yuri.ui.dsl:base;
 import std;
 import yuri.skia.api;
 import yuri.ui.layout.core;
-import yuri.ui.widgets;
+import yuri.ui.core;
 import yuri.core;
 
 namespace ui::dsl {
@@ -16,7 +16,7 @@ namespace ui::dsl {
  * 以 parent 为父控件创建并挂载控件，返回非空指针，所有权归 parent。
  * 构建失败后 parent 状态未定义，调用方应视其为程序错误。
  */
-export using Create = std::move_only_function<widgets::Widget *(widgets::Widget &parent)>;
+export using Create = std::move_only_function<Widget *(Widget &parent)>;
 
 /** 可以通过右值传入的创建函数或具有 take() 的节点。 */
 export template <typename T>
@@ -48,7 +48,7 @@ concept MutableRvalue =
 
 /** 已知控件类型可隐式转换到回写目标类型。 */
 template <typename T, typename W>
-concept RefTarget = std::derived_from<T, widgets::Widget> && std::convertible_to<W *, T *>;
+concept RefTarget = std::derived_from<T, Widget> && std::convertible_to<W *, T *>;
 
 /** 保存节点的唯一回写目标，控件及其子节点创建成功后调用。 */
 template <typename W>
@@ -60,8 +60,8 @@ public:
    * @throws std::logic_error 槽位已经设置
    */
   template <typename T>
-    requires std::derived_from<T, widgets::Widget>
-             && (std::same_as<W, widgets::Widget> || RefTarget<T, W>)
+    requires std::derived_from<T, Widget>
+             && (std::same_as<W, Widget> || RefTarget<T, W>)
   void set(T *&out) {
     if (assign_) {
       throw std::logic_error("每个界面节点只能设置一个 ref");
@@ -104,13 +104,13 @@ private:
  * @return 新建控件
  */
 export template <Buildable T>
-widgets::Widget *mount_into(widgets::Widget &parent, T &&node) {
+Widget *mount_into(Widget &parent, T &&node) {
   return detail::to_create(std::forward<T>(node))(parent);
 }
 
 /** 通用属性，同一属性多次设置保留最后一次。 */
 export struct CommonProps {
-  using BindingFn = std::move_only_function<Connection(widgets::Widget &)>;
+  using BindingFn = std::move_only_function<Connection(Widget &)>;
 
   std::optional<layout::Insets> margin;                            // 外边距
   std::optional<float> width;                                      // 期望宽度
@@ -130,7 +130,7 @@ export struct CommonProps {
    * 仅将已设置的属性应用到控件。
    * @param widget 目标控件
    */
-  void apply(widgets::Widget &widget) noexcept;
+  void apply(Widget &widget) noexcept;
 };
 
 /** 为节点记录通用属性，供节点创建控件时使用。 */
@@ -314,7 +314,7 @@ public:
 
   /** 绑定事件到控件 */
   template <detail::MutableRvalue Self>
-  Self &&bind(this Self &&self, std::move_only_function<Connection(widgets::Widget &)> binding) {
+  Self &&bind(this Self &&self, std::move_only_function<Connection(Widget &)> binding) {
     self.props_.bindings_.push_back(std::move(binding));
     return std::move(self);
   }
@@ -344,7 +344,7 @@ public:
    * @param out 接收控件指针的变量
    * @throws std::logic_error 重复设置，或创建出的控件与目标类型不匹配
    */
-  template <std::derived_from<widgets::Widget> T>
+  template <std::derived_from<Widget> T>
   Custom &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
@@ -355,7 +355,7 @@ public:
 
 private:
   Create create_;                        // 自定义控件创建函数
-  detail::RefSlot<widgets::Widget> ref_; // 控件指针回写槽位
+  detail::RefSlot<Widget> ref_; // 控件指针回写槽位
 };
 
 /**
@@ -370,13 +370,11 @@ export Custom custom(Create create);
  * @param root 控件树根节点
  * @return 控件树快照
  */
-export std::string dump(const widgets::Widget &root);
+export std::string dump(const Widget &root);
 
 } // namespace ui::dsl
 
 namespace ui::dsl {
-
-using widgets::Widget;
 
 /**
  * 读取控件的动态类型名，去除编译器附加的类型和模块标记。

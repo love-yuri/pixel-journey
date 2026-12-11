@@ -2,14 +2,10 @@
 // Created by yuri on 2026/1/14.
 //
 
-export module yuri.ui.widgets;
+export module yuri.ui.components;
 
-export import :property;
-export import :themed;
 export import :button;
 export import :icon_button;
-export import :base;
-export import :window_base;
 export import :box;
 export import :border;
 export import :text;

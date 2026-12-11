@@ -2,16 +2,16 @@
 // 按主键同步子控件的列表组件
 //
 
-export module yuri.ui.widgets:keyed_repeater;
+export module yuri.ui.components:keyed_repeater;
 
 import std;
-import :base;
+import yuri.ui.core;
 import yuri.skia.api;
 import yuri.ui.layout.core;
 
 using namespace skia;
 using ui::layout::Layout;
-using ui::widgets::Widget;
+using ui::Widget;
 
 /** 按可见子控件的期望高度垂直堆叠的动态列表布局。 */
 class RepeaterLayout final : public Layout<Widget> {
@@ -30,7 +30,7 @@ public:
   [[nodiscard]] SkSize measure(const Widget &parent) const override;
 };
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 按稳定主键创建、复用和销毁子控件的动态列表。 */
 class KeyedRepeater final : public Widget {
@@ -74,9 +74,9 @@ private:
   std::unordered_map<Key, Widget *> items_; // 主键到子控件的映射
 };
 
-} // namespace ui::widgets
+} // namespace ui::components
 
-namespace ui::widgets {
+namespace ui::components {
 
 KeyedRepeater::KeyedRepeater(Factory factory, Widget *parent) :
   Widget(parent), factory_(std::move(factory)) {
@@ -116,7 +116,7 @@ void KeyedRepeater::set_spacing(const float spacing) const {
   layout<RepeaterLayout>()->set_spacing(std::max(0.0f, spacing));
 }
 
-} // namespace ui::widgets
+} // namespace ui::components
 
 void RepeaterLayout::apply(Widget &parent) const {
   float y = 0.0f;

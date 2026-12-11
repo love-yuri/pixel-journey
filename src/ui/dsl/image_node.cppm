@@ -3,7 +3,7 @@ export module yuri.ui.dsl:image;
 import std;
 import :base;
 import yuri.skia.api;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
 export namespace ui::dsl {
 
@@ -32,7 +32,7 @@ public:
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
-  template <detail::RefTarget<widgets::Image> T>
+  template <detail::RefTarget<components::Image> T>
   ImageNode &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
@@ -45,7 +45,7 @@ private:
   std::optional<skia::sk_sp<skia::SkImage>> image_; // 已解码的图片
   std::optional<std::string> data_;                 // 编码的图片数据
   std::optional<float> radius_;                     // 圆角半径
-  detail::RefSlot<widgets::Image> ref_;             // 控件指针回写槽位
+  detail::RefSlot<components::Image> ref_;          // 控件指针回写槽位
 };
 
 /** 创建图片节点。 */
@@ -54,8 +54,6 @@ ImageNode Image();
 } // namespace ui::dsl
 
 namespace ui::dsl {
-
-using widgets::Widget;
 
 ImageNode &&ImageNode::image(const skia::sk_sp<skia::SkImage> image) && noexcept {
   image_ = image;
@@ -80,7 +78,7 @@ Create ImageNode::take() && {
           data = std::move(data_),
           radius = radius_,
           ref = std::move(ref_)](Widget &parent) mutable {
-    auto *const self = new widgets::Image(&parent);
+    auto *const self = new components::Image(&parent);
     // 设置图片会清空图片控件的期望尺寸，通用属性需在其后应用
     if (data) self->load_from_data(data->data(), data->size());
     if (image) self->set_image(std::move(*image));

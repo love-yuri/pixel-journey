@@ -5,7 +5,8 @@
 export module yuri.ui;
 
 export import yuri.ui.render;
-export import yuri.ui.widgets;
+export import yuri.ui.core;
+export import yuri.ui.components;
 export import yuri.ui.layout;
 export import yuri.ui.animation;
 export import yuri.ui.algorithm;

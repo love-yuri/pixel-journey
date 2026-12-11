@@ -7,7 +7,7 @@ export module yuri.ui.dsl:divider;
 import std;
 import :base;
 import yuri.skia.api;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
 export namespace ui::dsl {
 
@@ -33,7 +33,7 @@ public:
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
-  template <detail::RefTarget<widgets::Divider> T>
+  template <detail::RefTarget<components::Divider> T>
   DividerNode &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
@@ -43,9 +43,9 @@ public:
   Create take() &&;
 
 private:
-  std::optional<skia::SkColor> color_;    // 线条颜色
-  std::optional<float> thickness_;        // 线条粗细
-  detail::RefSlot<widgets::Divider> ref_; // 控件指针回写槽位
+  std::optional<skia::SkColor> color_;       // 线条颜色
+  std::optional<float> thickness_;           // 线条粗细
+  detail::RefSlot<components::Divider> ref_; // 控件指针回写槽位
 };
 
 /** 创建水平分隔线节点。 */
@@ -54,8 +54,6 @@ DividerNode Divider();
 } // namespace ui::dsl
 
 namespace ui::dsl {
-
-using widgets::Widget;
 
 DividerNode &&DividerNode::color(const skia::SkColor value) && noexcept {
   color_ = value;
@@ -71,7 +69,7 @@ Create DividerNode::take() && {
   return [props = take_props(), color = color_, thickness = thickness_, ref = std::move(ref_)](
            Widget &parent
          ) mutable {
-    auto *const self = new widgets::Divider(&parent);
+    auto *const self = new components::Divider(&parent);
     if (color) self->set_color(*color);
     if (thickness) self->set_thickness(*thickness);
     props.apply(*self);

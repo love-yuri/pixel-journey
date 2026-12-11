@@ -3,9 +3,8 @@ export module yuri.ui.dsl:stack;
 import std;
 import :base;
 import yuri.ui.layout;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
-using namespace ui::widgets;
 
 export namespace ui::dsl {
 

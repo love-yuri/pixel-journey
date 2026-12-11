@@ -3,7 +3,7 @@ export module yuri.ui.dsl:avatar;
 import std;
 import :base;
 import yuri.skia.api;
-import yuri.ui.widgets;
+import yuri.ui.components;
 
 export namespace ui::dsl {
 
@@ -36,13 +36,13 @@ public:
    * 把头像图片绑定到图片属性，空图片时显示占位文字。
    * @param property 属性来源，生命周期须长于控件
    */
-  AvatarNode &&image(widgets::Property<skia::sk_sp<skia::SkImage>> &property) &&;
+  AvatarNode &&image(Property<skia::sk_sp<skia::SkImage>> &property) &&;
 
   /**
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
    * @param out 接收控件指针的变量
    */
-  template <detail::RefTarget<widgets::Avatar> T>
+  template <detail::RefTarget<components::Avatar> T>
   AvatarNode &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
@@ -58,11 +58,11 @@ private:
     skia::SkColor foreground; // 占位文字颜色
   };
 
-  float diameter_;                       // 头像直径
-  float ring_width_;                     // 外环宽度
-  std::optional<std::string> fallback_;  // 占位文字
-  std::optional<Colors> colors_;         // 覆盖颜色
-  detail::RefSlot<widgets::Avatar> ref_; // 控件指针回写槽位
+  float diameter_;                          // 头像直径
+  float ring_width_;                        // 外环宽度
+  std::optional<std::string> fallback_;     // 占位文字
+  std::optional<Colors> colors_;            // 覆盖颜色
+  detail::RefSlot<components::Avatar> ref_; // 控件指针回写槽位
 };
 
 /**
@@ -75,8 +75,6 @@ AvatarNode Avatar(float diameter, float ring_width);
 } // namespace ui::dsl
 
 namespace ui::dsl {
-
-using widgets::Widget;
 
 AvatarNode::AvatarNode(const float diameter, const float ring_width) noexcept :
   diameter_(diameter), ring_width_(ring_width) {
@@ -96,10 +94,11 @@ AvatarNode &&AvatarNode::colors(
   return std::move(*this);
 }
 
-AvatarNode &&AvatarNode::image(widgets::Property<skia::sk_sp<skia::SkImage>> &property) && {
+AvatarNode &&AvatarNode::image(Property<skia::sk_sp<skia::SkImage>> &property) && {
   return std::move(*this).bind([&property](Widget &widget) {
-    const auto ptr = static_cast<widgets::Avatar*>(&widget);
-    auto ref = function_ref<void(skia::sk_sp<skia::SkImage>)>::from<&widgets::Avatar::set_image>(ptr);
+    const auto ptr = static_cast<components::Avatar *>(&widget);
+    auto ref =
+      function_ref<void(skia::sk_sp<skia::SkImage>)>::from<&components::Avatar::set_image>(ptr);
     return property.bind(ref);
   });
 }
@@ -111,7 +110,7 @@ Create AvatarNode::take() && {
           fallback = std::move(fallback_),
           colors = colors_,
           ref = std::move(ref_)](Widget &parent) mutable {
-    auto *const self = new widgets::Avatar(diameter, ring_width, &parent);
+    auto *const self = new components::Avatar(diameter, ring_width, &parent);
     if (fallback) self->set_fallback(*fallback);
     if (colors) self->set_colors(colors->ring, colors->background, colors->foreground);
     props.apply(*self);

@@ -2,23 +2,24 @@
 // Created by love-yuri on 2026/12/8.
 //
 
-export module yuri.ui.widgets:notification;
+export module yuri.ui.components:notification;
 
 import std;
 import yuri.core;
 import yuri.skia.api;
 import yuri.ui.animation;
-import yuri.ui.layout.core;
+import yuri.ui.layout;
 import yuri.ui.render;
 import yuri.ui.runtime;
 import yuri.ui.theme;
-import :base;
+import yuri.ui.core;
 import :border;
 import :text;
 
 using namespace skia;
 using namespace ui::layout;
 using namespace ui::animation;
+using namespace ui::components;
 
 constexpr SkColor kCardShadow = ColorFromARGB(42, 20, 26, 36);       // 卡片阴影颜色
 constexpr float kShadowSigma = 8.0f;                                 // 阴影模糊半径
@@ -43,23 +44,23 @@ constexpr float kFadeOutMs = static_cast<float>(kFadeOut.count());   // 淡出�
 constexpr float kSlideDistance = 16.0f;                              // 淡入时从右侧滑入的距离
 
 /** 把通知卡片从顶部向下按期望高度堆叠，并拉伸到容器宽度的布局。 */
-class NotificationStackLayout final : public Layout<ui::widgets::Widget> {
+class NotificationStackLayout final : public Layout<ui::Widget> {
 public:
   /**
    * 从顶部依次排列可见的子控件。
    * @param parent 拥有此布局的通知容器
    */
-  void apply(ui::widgets::Widget &parent) const override;
+  void apply(ui::Widget &parent) const override;
 
   /**
    * 汇总可见子控件的高度和最大宽度。
    * @param parent 拥有此布局的通知容器
    * @return 通知堆叠的期望尺寸
    */
-  [[nodiscard]] SkSize measure(const ui::widgets::Widget &parent) const override;
+  [[nodiscard]] SkSize measure(const ui::Widget &parent) const override;
 };
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /**
  * 通知类型
@@ -228,7 +229,7 @@ private:
   std::vector<NotificationContainer *> containers_; // 已注册的通知容器，按注册顺序排列
 };
 
-} // namespace ui::widgets
+} // namespace ui::components
 
 /**
  * 返回通知类型对应的强调色。
@@ -237,8 +238,7 @@ private:
  * @return 强调色
  */
 SkColor
-notification_color(const ui::widgets::NotificationType type, const ColorTokens &colors) {
-  using ui::widgets::NotificationType;
+notification_color(const NotificationType type, const ColorTokens &colors) {
   switch (type) {
     case NotificationType::Success: return colors.success;
     case NotificationType::Info: return colors.accent;
@@ -249,7 +249,7 @@ notification_color(const ui::widgets::NotificationType type, const ColorTokens &
   return colors.text_muted;
 }
 
-void NotificationStackLayout::apply(ui::widgets::Widget &parent) const {
+void NotificationStackLayout::apply(ui::Widget &parent) const {
   float y = 0.0f;
   for (auto *const child : parent.children()) {
     if (!child->visible()) continue;
@@ -268,7 +268,7 @@ void NotificationStackLayout::apply(ui::widgets::Widget &parent) const {
   }
 }
 
-SkSize NotificationStackLayout::measure(const ui::widgets::Widget &parent) const {
+SkSize NotificationStackLayout::measure(const ui::Widget &parent) const {
   float width = 0.0f;
   float height = 0.0f;
   bool first = true;
@@ -286,7 +286,7 @@ SkSize NotificationStackLayout::measure(const ui::widgets::Widget &parent) const
   return SkSize::Make(width, height);
 }
 
-namespace ui::widgets {
+namespace ui::components {
 
 NotificationCard::NotificationCard(
   const std::string_view message,
@@ -490,4 +490,4 @@ void NotificationService::unregister_container(NotificationContainer *container)
   std::erase(containers_, container);
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

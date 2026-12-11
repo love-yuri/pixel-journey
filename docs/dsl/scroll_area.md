@@ -1,10 +1,10 @@
 # ScrollArea 滚动区域
 
 `ScrollArea` → `ScrollAreaNode`（`src/ui/dsl/scroll_area_node.cppm`），控件
-`ui::widgets::ScrollArea`：子节点垂直堆叠，超出高度时滚轮滚动并显示自动淡出的滚动条。
+`ui::components::ScrollArea`：子节点垂直堆叠，超出高度时滚轮滚动并显示自动淡出的滚动条。
 
 ```cpp
-ui::widgets::ScrollArea *list = nullptr;
+ui::components::ScrollArea *list = nullptr;
 dsl::mount_into(
   parent,
   dsl::ScrollArea()

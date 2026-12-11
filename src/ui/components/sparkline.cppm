@@ -2,10 +2,10 @@
 // 折线趋势组件
 //
 
-export module yuri.ui.widgets:sparkline;
+export module yuri.ui.components:sparkline;
 
 import std;
-import :base;
+import yuri.ui.core;
 import yuri.skia.api;
 import yuri.skia.resource;
 import yuri.ui.render;
@@ -13,7 +13,7 @@ import yuri.ui.render;
 using namespace skia;
 using namespace ui::render;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 绘制固定长度采样数据的轻量折线趋势组件。 */
 class Sparkline final : public Widget {
@@ -161,4 +161,4 @@ void Sparkline::paint(SkCanvas *const canvas) {
   );
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

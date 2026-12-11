@@ -1,4 +1,4 @@
-export module yuri.ui.widgets:avatar;
+export module yuri.ui.components:avatar;
 
 import std;
 import yuri.skia.api;
@@ -7,13 +7,13 @@ import yuri.ui.theme;
 import :border;
 import :image;
 import :text;
-import :themed;
+import yuri.ui.core;
 
 using namespace skia;
 using namespace ui::layout;
 using namespace ui::theme;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 头像颜色组。 */
 struct AvatarColors {
@@ -121,4 +121,4 @@ void Avatar::layout_children() {
   Widget::layout_children();
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

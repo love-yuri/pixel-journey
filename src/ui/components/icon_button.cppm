@@ -1,17 +1,17 @@
-export module yuri.ui.widgets:icon_button;
+export module yuri.ui.components:icon_button;
 
 import std;
 import yuri.ui.layout.core;
 import yuri.ui.render;
 import yuri.skia.resource;
-import :base;
+import yuri.ui.core;
 import :button;
 
 using namespace ui::render;
 using namespace ui::layout;
 using namespace skia;
 
-export namespace ui::widgets {
+export namespace ui::components {
 
 /** 在文字左侧显示 SVG 图标，复用普通按钮的样式和交互。 */
 class IconButton : public Button {
@@ -108,4 +108,4 @@ void IconButton::layout_children() {
   );
 }
 
-} // namespace ui::widgets
+} // namespace ui::components

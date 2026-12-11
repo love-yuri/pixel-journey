@@ -1,10 +1,10 @@
 # Avatar 头像
 
 `Avatar(diameter, ring_width)` → `AvatarNode`（`src/ui/dsl/avatar_node.cppm`），控件
-`ui::widgets::Avatar`：外环 + 圆形内底 + 占位文字 + 图片。
+`ui::components::Avatar`：外环 + 圆形内底 + 占位文字 + 图片。
 
 ```cpp
-ui::widgets::Avatar *avatar = nullptr;
+ui::components::Avatar *avatar = nullptr;
 dsl::mount_into(
   parent,
   dsl::HBox().spacing(12).children(
