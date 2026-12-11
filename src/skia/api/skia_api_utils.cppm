@@ -112,6 +112,34 @@ sk_sp<SkSurface> create_surface(
   return surface;
 }
 
+/**
+ * 创建离屏渲染目标，像素为预乘 Alpha 的 BGRA，与交换链图像格式一致，可以直接读回内存。
+ * @param width 宽度
+ * @param height 高度
+ * @param context Skia 上下文
+ * @return 离屏 surface
+ */
+sk_sp<SkSurface>
+create_offscreen_surface(const int width, const int height, GrDirectContext *context) {
+  if (context == nullptr) {
+    throw std::runtime_error("创建离屏 Skia Surface 失败: GrDirectContext 为空");
+  }
+
+  const SkSurfaceProps props(0, kRGB_H_SkPixelGeometry);
+  const auto surface = SkSurfaces::RenderTarget(
+    context,
+    skgpu::Budgeted::kYes,
+    SkImageInfo::Make(width, height, kBGRA_8888_SkColorType, kPremul_SkAlphaType),
+    0,
+    kTopLeft_GrSurfaceOrigin,
+    &props
+  );
+  if (!surface) {
+    throw std::runtime_error(std::format("创建离屏 Skia Surface 失败: {}x{}", width, height));
+  }
+  return surface;
+}
+
 class SkPaintBuilder {
 public:
   SkPaintBuilder() = default;

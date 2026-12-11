@@ -5,4 +5,5 @@
 export module yuri.glfw;
 
 export import :window;
+export import :transparent_window;
 export import yuri.glfw.api;

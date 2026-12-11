@@ -235,6 +235,8 @@ export class WindowContext {
   int current_frame_index = -1;              // 当前使用的frame index
   std::unique_ptr<GpuFrameTimer> gpu_timer_; // GPU 帧耗时计时器
   float gpu_frame_ms_ = -1.0f;               // 上一次读取到的 GPU 耗时
+  vk::CompositeAlphaFlagBitsKHR composite_alpha_ = vk::CompositeAlphaFlagBitsKHR::eOpaque;
+  // 交换链请求的合成 Alpha 模式
 public:
   // 当前帧正在使用的frame
   std::unique_ptr<render_frame> current_frame {};
@@ -251,7 +253,15 @@ public:
   std::vector<vk::Fence> frame_fences;                   // 帧槽位完成栅栏
   std::vector<skia::sk_sp<skia::SkSurface>> sk_surfaces; // skia surface
 
-  explicit WindowContext(glfw::GLFWwindow *window);
+  /**
+   * 创建窗口的 Surface 和交换链。
+   * @param window 窗口句柄
+   * @param composite_alpha 交换链请求的合成 Alpha 模式，透明窗口使用预乘模式
+   */
+  explicit WindowContext(
+    glfw::GLFWwindow *window,
+    vk::CompositeAlphaFlagBitsKHR composite_alpha = vk::CompositeAlphaFlagBitsKHR::eOpaque
+  );
 
   /**
    * 析构函数，释放资源
@@ -321,8 +331,11 @@ bool render_frame::present() {
   return suboptimal;
 }
 
-WindowContext::WindowContext(glfw::GLFWwindow *window) :
-  window(window), format(vk::defaults::default_surface_format),
+WindowContext::WindowContext(
+  glfw::GLFWwindow *window,
+  const vk::CompositeAlphaFlagBitsKHR composite_alpha
+) :
+  composite_alpha_(composite_alpha), window(window), format(vk::defaults::default_surface_format),
   color_space(vk::defaults::default_surface_color_space) {
   // 创建surface
   vk::VkSurfaceKHR surface {};
@@ -366,6 +379,12 @@ void WindowContext::create_swapchain() {
     selected_image_count = std::min(selected_image_count, capabilities.maxImageCount);
   }
 
+  // 平台不支持请求的合成 Alpha 模式时退回不透明
+  const auto composite_alpha =
+    capabilities.supportedCompositeAlpha & composite_alpha_ ?
+      composite_alpha_ :
+      vk::CompositeAlphaFlagBitsKHR::eOpaque;
+
   if constexpr (is_debug_mode) {
     yuri::info("Surface capabilities:");
     yuri::info("  minImageCount: {}", capabilities.minImageCount);
@@ -384,12 +403,17 @@ void WindowContext::create_swapchain() {
       vk::to_string(format),
       vk::to_string(color_space)
     );
+    yuri::info(
+      "  supportedCompositeAlpha: {}", vk::to_string(capabilities.supportedCompositeAlpha)
+    );
+    yuri::info("  compositeAlpha: {}", vk::to_string(composite_alpha));
   }
 
   // 创建
   image_count = selected_image_count;
   const vk::detail::swapchain_create_info info {
-    surface, image_count, format, color_space, extent, capabilities.currentTransform,
+    surface,         image_count, format, color_space, extent, capabilities.currentTransform,
+    composite_alpha,
   };
 
   swapchain =

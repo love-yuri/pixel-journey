@@ -23,7 +23,6 @@ export namespace vk::detail {
  * 可在此结构基础上继续扩展
  */
 struct swapchain_create_info : SwapchainCreateInfoKHR {
-
   /**
    * @brief 构造 SwapchainCreateInfoKHR
    *
@@ -56,6 +55,11 @@ struct swapchain_create_info : SwapchainCreateInfoKHR {
    * Surface 变换方式（preTransform）
    * - 通常直接使用 surface capabilities 的 currentTransform
    * - 用于处理旋转、翻转等窗口变换
+   *
+   * @param composite_alpha
+   * 合成 Alpha 模式（compositeAlpha）
+   * - 默认 eOpaque，忽略帧缓冲透明度
+   * - 透明窗口使用预乘模式，使桌面合成器保留透明通道
    */
   explicit swapchain_create_info(
     const SurfaceKHR surface_khr,
@@ -63,7 +67,8 @@ struct swapchain_create_info : SwapchainCreateInfoKHR {
     const Format format,
     const ColorSpaceKHR color_space,
     const Extent2D &image_extent,
-    const SurfaceTransformFlagBitsKHR pre_transform
+    const SurfaceTransformFlagBitsKHR pre_transform,
+    const CompositeAlphaFlagBitsKHR composite_alpha = CompositeAlphaFlagBitsKHR::eOpaque
   ) {
     /// 目标呈现 Surface
     surface = surface_khr;
@@ -98,8 +103,8 @@ struct swapchain_create_info : SwapchainCreateInfoKHR {
     /// Surface 预变换方式
     preTransform = pre_transform;
 
-    /// 合成 Alpha 模式（忽略窗口透明度）
-    compositeAlpha = CompositeAlphaFlagBitsKHR::eOpaque;
+    /// 合成 Alpha 模式，透明窗口由调用方传入预乘模式
+    compositeAlpha = composite_alpha;
 
     /// 呈现模式：FIFO（垂直同步，保证可用）
     presentMode = PresentModeKHR::eFifo;

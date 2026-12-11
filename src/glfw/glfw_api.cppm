@@ -78,6 +78,44 @@ enum class CursorType {
   NotAllowed = GLFW_NOT_ALLOWED_CURSOR,
 };
 
+/**
+ * 创建窗口时生效的原生窗口样式，默认值与 GLFW 一致。
+ */
+struct WindowHints {
+  bool decorated = true;     // 是否显示系统标题栏和边框
+  bool resizable = true;     // 是否允许拖动边框调整大小
+  bool floating = false;     // 是否始终显示在其他窗口之上
+  bool transparent = false;  // 帧缓冲是否保留透明通道并与桌面合成
+  bool focus_on_show = true; // 显示窗口时是否获取输入焦点
+  bool tool_window = false;  // 是否作为不占用任务栏和 Alt+Tab 的工具窗口，仅 Windows 生效
+};
+
+/**
+ * 恢复框架的默认窗口提示：窗口初始隐藏，且不创建 OpenGL 上下文。
+ */
+void reset_window_hints() {
+  glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+  glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+}
+
+/**
+ * 将窗口设为不占用任务栏和 Alt+Tab 的工具窗口（仅 Windows 生效）。
+ * @param window 窗口指针
+ */
+void set_window_tool_window(GLFWwindow *window) {
+#ifdef _WIN32
+  if (window == nullptr) {
+    return;
+  }
+  // GLFW 创建的窗口默认带 WS_EX_APPWINDOW，换成工具窗口样式
+  const auto handle = glfwGetWin32Window(window);
+  const auto style = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+  SetWindowLongPtrW(handle, GWL_EXSTYLE, (style & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW);
+#else
+  static_cast<void>(window);
+#endif
+}
+
 class GlfwApplication final {
 public:
   /** 初始化 GLFW 并设置窗口创建选项。 */
@@ -112,8 +150,7 @@ GlfwApplication::GlfwApplication() {
 #endif
   }
 
-  glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
-  glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+  reset_window_hints();
 }
 
 GlfwApplication::~GlfwApplication() {
@@ -152,10 +189,27 @@ std::vector<const char *> get_vk_extensions() {
  * @param width 窗口宽度
  * @param height 窗口高度
  * @param title 窗口标题
+ * @param hints 原生窗口样式
  * @return 窗口指针
  */
-GLFWwindow *create_window(const int width, const int height, const std::string &title) {
-  if (auto *const window = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr)) {
+GLFWwindow *create_window(
+  const int width,
+  const int height,
+  const std::string &title,
+  const WindowHints &hints = {}
+) {
+  // 窗口提示是 GLFW 的全局状态，创建后恢复框架默认值，避免影响之后创建的窗口。
+  glfwWindowHint(GLFW_DECORATED, hints.decorated);
+  glfwWindowHint(GLFW_RESIZABLE, hints.resizable);
+  glfwWindowHint(GLFW_FLOATING, hints.floating);
+  glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, hints.transparent);
+  glfwWindowHint(GLFW_FOCUS_ON_SHOW, hints.focus_on_show);
+  auto *const window = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
+  reset_window_hints();
+  if (window) {
+    if (hints.tool_window) {
+      set_window_tool_window(window);
+    }
     return window;
   }
   const char *description = nullptr;
@@ -179,6 +233,38 @@ void destroy_window(GLFWwindow *window) {
  */
 bool is_window_drawable(GLFWwindow *window) {
   return glfwGetWindowAttrib(window, GLFW_VISIBLE) && !glfwGetWindowAttrib(window, GLFW_ICONIFIED);
+}
+
+/**
+ * 检查 GLFW 窗口是否拥有输入焦点。
+ * @param window 窗口指针。
+ */
+bool is_window_focused(GLFWwindow *window) {
+  return glfwGetWindowAttrib(window, GLFW_FOCUSED);
+}
+
+/**
+ * 获取窗口客户区在屏幕上的位置和大小。
+ * @param window 窗口指针。
+ * @return <x, y, width, height>
+ */
+std::tuple<int, int, int, int> get_window_bounds(GLFWwindow *window) {
+  int x = 0, y = 0, width = 0, height = 0;
+  glfwGetWindowPos(window, &x, &y);
+  glfwGetWindowSize(window, &width, &height);
+  return { x, y, width, height };
+}
+
+/**
+ * 按屏幕坐标调整窗口客户区的大小，非正的尺寸被忽略。
+ * @param window 窗口指针。
+ * @param width 客户区宽度。
+ * @param height 客户区高度。
+ */
+void resize_window(GLFWwindow *window, const int width, const int height) {
+  if (width > 0 && height > 0) {
+    glfwSetWindowSize(window, width, height);
+  }
 }
 
 /**

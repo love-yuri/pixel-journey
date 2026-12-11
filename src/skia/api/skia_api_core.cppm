@@ -199,6 +199,15 @@ using ::GrBackendRenderTargets::MakeVk;
 }
 
 /**
+ * skgpu
+ */
+export namespace skgpu {
+
+using ::skgpu::Budgeted;
+
+}
+
+/**
  * SkSurfaces
  */
 export namespace SkSurfaces {

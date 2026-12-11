@@ -70,6 +70,7 @@ using vk::SwapchainKHR;
 using vk::ImageUsageFlagBits;
 using vk::PresentModeKHR;
 using vk::CompositeAlphaFlagBitsKHR;
+using vk::CompositeAlphaFlagsKHR;
 using vk::SurfaceTransformFlagBitsKHR;
 using vk::Image;
 using vk::ImageView;
