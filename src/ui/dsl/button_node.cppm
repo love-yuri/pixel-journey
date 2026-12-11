@@ -116,7 +116,7 @@ Create ButtonNode::take() && {
     if (enabled) self->set_enabled(*enabled);
     props.apply(*self);
     for (auto &callback : callbacks) {
-      self->events().append(self->clicked.connect(std::move(callback)));
+      self->connect(self->clicked, std::move(callback));
     }
     ref.assign(self);
     return self;

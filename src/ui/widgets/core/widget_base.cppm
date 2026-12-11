@@ -450,16 +450,61 @@ public:
   }
 
   /**
-   * 连接信号，连接归控件所有，控件销毁时自动断开。成员函数版
+   * 连接信号，连接归控件所有，控件销毁时自动断开。成员函数版，槽为本控件的成员函数。
    * 等价于 events().store(signal.connect(slot))；槽在发射线程同步执行，
    * 后台线程发射的信号需自行切换到 UI 线程。
+   * @tparam ptr 本控件的成员函数
    * @tparam Args 信号参数类型列表
    * @param signal 待连接的信号
    */
   template <auto ptr, typename... Args>
   void connect(Signal<Args...> &signal) {
     using ClassType = meta::member_class_t<decltype(ptr)>;
-    scope_.store(signal.connect(function_ref<void(Args...)>::template from<ptr>(static_cast<ClassType *>(this))));
+    scope_.store(signal.connect(
+      function_ref<void(Args...)>::template from<ptr>(static_cast<ClassType *>(this))
+    ));
+  }
+
+  /**
+   * 连接信号，连接归控件所有，控件销毁时自动断开。成员函数版，槽为指定对象的成员函数。
+   * 等价于 events().store(signal.connect(slot))；槽在发射线程同步执行，
+   * 后台线程发射的信号需自行切换到 UI 线程。
+   * @tparam ptr 目标对象的成员函数
+   * @tparam T 目标对象类型
+   * @tparam Args 信号参数类型列表
+   * @param signal 待连接的信号
+   * @param object 目标对象
+   */
+  template <auto ptr, typename T, typename... Args>
+  void connect(Signal<Args...> &signal, T *object) {
+    scope_.store(signal.connect(function_ref<void(Args...)>::template from<ptr>(object)));
+  }
+
+  /**
+   * 转发信号，连接归控件所有，控件销毁时自动断开。
+   * 原信号发射时把参数原样传给目标信号，用于把子控件的信号汇总到本控件。
+   * @tparam Args 信号参数类型列表
+   * @param origin 原信号
+   * @param target 待转发的信号
+   */
+  template <typename... Args>
+  void forwarded_signal(Signal<Args...> &origin, Signal<Args...> &target) {
+    connect<&Signal<Args...>::emit>(origin, &target);
+  }
+
+  /**
+   * 订阅属性变化，连接归控件所有，控件销毁时自动断开。
+   * 订阅时立即以当前值回调一次；回调在属性写入线程同步执行，
+   * 后台线程写入的属性需自行切换到 UI 线程。
+   * @tparam Source 提供 bind(slot) 的订阅源，例如 Property<T>
+   * @tparam Slot 槽函数类型
+   * @param source 订阅源
+   * @param slot 槽函数
+   */
+  template <typename Source, typename Slot>
+    requires requires(Source &source, Slot &slot) { source.bind(std::move(slot)); }
+  void bind(Source &source, Slot &&slot) {
+    scope_.store(source.bind(std::forward<Slot>(slot)));
   }
 
 protected:

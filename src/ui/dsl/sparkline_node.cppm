@@ -123,9 +123,9 @@ Create SparklineNode::take() && {
     if (reference) self->set_reference(*reference);
     if (min_scale) self->set_min_scale(*min_scale);
     if (samples) {
-      self->events().store(samples->bind([self](const std::vector<float> &values) {
+      self->bind(*samples, [self](const std::vector<float> &values) {
         self->set_samples(values);
-      }));
+      });
     }
     props.apply(*self);
     ref.assign(self);

@@ -107,14 +107,14 @@ Create ProgressBarNode::take() && {
     if (colors) self->set_colors(colors->first, colors->second);
     if (progress) self->set_progress(*progress);
     if (progress_binding) {
-      self->events().store(progress_binding->bind([self](const float value) {
+      self->bind(*progress_binding, [self](const float value) {
         self->set_progress(value);
-      }));
+      });
     }
     if (fill_binding) {
-      self->events().store(fill_binding->bind([self, track](const skia::SkColor color) {
+      self->bind(*fill_binding, [self, track](const skia::SkColor color) {
         self->set_colors(track, color);
-      }));
+      });
     }
     props.apply(*self);
     ref.assign(self);
