@@ -107,19 +107,19 @@ protected:
       const auto max_left = std::min(configured_max_left(), width());
       set_split_position(std::min(x, max_left));
       Widget::mouse_move(x, y);
-      window()->setCursor(CursorType::HResize);
+      window()->set_cursor(CursorType::HResize);
       return;
     }
 
     const bool near = hovered_ && near_handle(x);
     handle_width_ = near ? kActiveHandleWidth : kDefaultHandleWidth;
     if (has_near_set_ && !near) {
-      window()->setCursor(CursorType::Arrow);
+      window()->set_cursor(CursorType::Arrow);
     }
     has_near_set_ = near;
     Widget::mouse_move(x, y);
     if (near) {
-      window()->setCursor(CursorType::HResize);
+      window()->set_cursor(CursorType::HResize);
     }
   }
 
@@ -137,7 +137,7 @@ protected:
     pressed_ = true;
     dragging_ = true;
     handle_width_ = kActiveHandleWidth;
-    window()->setCursor(CursorType::HResize);
+    window()->set_cursor(CursorType::HResize);
   }
 
   /**
@@ -147,7 +147,7 @@ protected:
    */
   void on_mouse_leave(float x, float y) override {
     if (has_near_set_ && !dragging_) {
-      window()->setCursor(CursorType::Arrow);
+      window()->set_cursor(CursorType::Arrow);
     }
 
     if (!dragging_) {
@@ -166,7 +166,7 @@ protected:
     dragging_ = false;
     has_near_set_ = hovered_ && near_handle(x);
     handle_width_ = has_near_set_ ? kActiveHandleWidth : kDefaultHandleWidth;
-    window()->setCursor(has_near_set_ ? CursorType::HResize : CursorType::Arrow);
+    window()->set_cursor(has_near_set_ ? CursorType::HResize : CursorType::Arrow);
   }
 
 public:

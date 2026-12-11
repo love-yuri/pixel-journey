@@ -24,7 +24,7 @@ constexpr SkColor kCardShadow = ColorFromARGB(42, 20, 26, 36);       // 卡片�
 constexpr float kShadowSigma = 8.0f;                                 // 阴影模糊半径
 constexpr float kShadowOffset = 3.0f;                                // 阴影相对卡片的下移距离
 constexpr float kCardRadius = 12.0f;                                 // 卡片圆角
-constexpr float kCardInset = 6.0f;                                   // 面板四周留给阴影的空白
+constexpr float kCardInset = 1.0f;                                   // 面板四周留给阴影的空白
 constexpr float kCardPaddingX = 14.0f;                               // 面板左右内边距
 constexpr float kCardPaddingY = 10.0f;                               // 面板上下内边距
 constexpr float kMarkLeft = 14.0f;                                   // 类型标记与面板左边缘的距离
@@ -372,8 +372,7 @@ void NotificationCard::set_opacity(const float opacity) noexcept {
   opacity_ = opacity;
 }
 
-NotificationContainer::NotificationContainer(const ColorTokens &colors) :
-  Widget(), colors_(colors) {
+NotificationContainer::NotificationContainer(const ColorTokens &colors) : colors_(colors) {
   auto *const stack = new NotificationStackLayout();
   stack->set_spacing(kCardInset);
   set_layout(stack);

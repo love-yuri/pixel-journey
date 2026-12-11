@@ -149,7 +149,7 @@ void ContextMenu::set_items(std::vector<ContextMenuItem> items) {
 }
 
 void ContextMenu::popup_at_cursor() {
-  const auto cursor_position = window()->cursorPosition();
+  const auto cursor_position = window()->cursor_position();
   popup(cursor_position.x(), cursor_position.y());
 }
 
@@ -177,7 +177,7 @@ void ContextMenu::popup(const float x, const float y) {
 void ContextMenu::hide() {
   set_visible(false);
   hovered_item_ = -1;
-  window()->setCursor(CursorType::Arrow);
+  window()->set_cursor(CursorType::Arrow);
   if (active_menu_ == this) {
     active_menu_ = nullptr;
   }
@@ -240,7 +240,7 @@ void ContextMenu::paint(SkCanvas *canvas) {
 
 void ContextMenu::on_mouse_move(const float x, const float y) {
   hovered_item_ = item_index_at(x, y);
-  window()->setCursor(hovered_item_ >= 0 ? CursorType::Hand : CursorType::Arrow);
+  window()->set_cursor(hovered_item_ >= 0 ? CursorType::Hand : CursorType::Arrow);
 }
 
 void ContextMenu::on_mouse_leave(float x, float y) {

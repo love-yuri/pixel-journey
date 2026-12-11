@@ -126,13 +126,13 @@ public:
    * 获取当前鼠标指针位置
    * @return 鼠标位置
    */
-  [[nodiscard]] skia::SkPoint cursorPosition() const override;
+  [[nodiscard]] skia::SkPoint cursor_position() const override;
 
   /**
    * 设置鼠标指针。
    * @param type 光标样式。
    */
-  void doSetCursor(CursorType type) override;
+  void do_set_cursor(CursorType type) override;
 
 protected:
   /**
@@ -570,7 +570,7 @@ bool Window::draw_frame() {
   return rebuild_swapchain_ = rebuild_swapchain;
 }
 
-skia::SkPoint Window::cursorPosition() const {
+skia::SkPoint Window::cursor_position() const {
   return { cursor_x_, cursor_y_ };
 }
 
@@ -586,7 +586,7 @@ void Window::show_debug_info() const {
   yuri::info("format: {}, space_khr: {} 支持情况 -> {}", vk::to_string(vk::defaults::default_surface_format), vk::to_string(vk::defaults::default_surface_color_space), res);
 }
 
-void Window::doSetCursor(const CursorType type) {
+void Window::do_set_cursor(const CursorType type) {
   if (!window_) {
     return;
   }
