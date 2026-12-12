@@ -390,6 +390,17 @@ public:
   virtual void add_widget(Widget *widget);
 
   /**
+   * 从父控件中移除控件 并delete
+   * @param widget 控件指针
+   */
+  void remove_widget(Widget *widget);
+
+  /**
+   * 从父控件中移除自身并delete
+   */
+  void remove_this();
+
+  /**
    * 设置覆盖层并接管其所有权；覆盖层绘制在子控件之上、优先参与命中检测，不参与子控件布局。
    * @param overlay 挂到本控件下的覆盖层，须为没有父控件的新建控件；空指针表示移除并销毁
    */
@@ -718,6 +729,45 @@ void Widget::add_widget(Widget *widget) {
   widget->parent_ = this;
   children_.push_back(widget);
   mark_layout_dirty(LayoutDirty::Children);
+}
+
+void Widget::remove_widget(Widget *widget) {
+  if (widget == nullptr) {
+    return;
+  }
+
+  // 覆盖层不进入 children_，单独摘除
+  if (widget == overlay_) {
+    overlay_ = nullptr;
+    if (hovered_child_ == widget) hovered_child_ = nullptr;
+    if (mouse_capture_ == widget) mouse_capture_ = nullptr;
+    if (right_mouse_capture_ == widget) right_mouse_capture_ = nullptr;
+    widget->parent_ = nullptr;
+    mark_layout_dirty(LayoutDirty::Children);
+    dispatcher.post([widget] { delete widget; });
+    return;
+  }
+
+  const auto it = std::ranges::find(children_, widget);
+  if (it == children_.end()) {
+    return;
+  }
+
+  // 立即脱离控件树，本帧后续的布局、绘制、命中检测不再访问它；
+  // 对象本身延迟到任务队列销毁，避免在事件/定时器回调里 delete this。
+  children_.erase(it);
+  if (hovered_child_ == widget) hovered_child_ = nullptr;
+  if (mouse_capture_ == widget) mouse_capture_ = nullptr;
+  if (right_mouse_capture_ == widget) right_mouse_capture_ = nullptr;
+  widget->parent_ = nullptr;
+  mark_layout_dirty(LayoutDirty::Children);
+  dispatcher.post([widget] { delete widget; });
+}
+
+void Widget::remove_this() {
+  if (parent_ != nullptr) {
+    parent_->remove_widget(this);
+  }
 }
 
 void Widget::set_overlay(Widget *overlay) noexcept {
