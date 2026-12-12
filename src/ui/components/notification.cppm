@@ -15,50 +15,15 @@ import yuri.ui.theme;
 import yuri.ui.core;
 import :border;
 import :text;
+import :button;
+import :box;
+import :progress_bar;
 
 using namespace skia;
 using namespace ui::layout;
 using namespace ui::animation;
+using namespace ui::theme;
 using namespace ui::components;
-
-constexpr SkColor kCardShadow = ColorFromARGB(42, 20, 26, 36);       // 卡片阴影颜色
-constexpr float kShadowSigma = 8.0f;                                 // 阴影模糊半径
-constexpr float kShadowOffset = 3.0f;                                // 阴影相对卡片的下移距离
-constexpr float kCardRadius = 12.0f;                                 // 卡片圆角
-constexpr float kCardInset = 1.0f;                                   // 面板四周留给阴影的空白
-constexpr float kCardPaddingX = 14.0f;                               // 面板左右内边距
-constexpr float kCardPaddingY = 10.0f;                               // 面板上下内边距
-constexpr float kMarkLeft = 14.0f;                                   // 类型标记与面板左边缘的距离
-constexpr float kMarkWidth = 4.0f;                                   // 类型标记宽度
-constexpr float kMarkHeight = 18.0f;                                 // 类型标记高度
-constexpr float kMarkRadius = 2.0f;                                  // 类型标记圆角
-constexpr float kMarkSpacing = 10.0f;                                // 类型标记与文字的间距
-constexpr std::size_t kMaxVisible = 5;                               // 同时显示的通知上限
-constexpr float kMinWidth = 220.0f;                                  // 通知容器最小宽度
-constexpr float kMaxWidth = 360.0f;                                  // 通知容器最大宽度
-constexpr auto kLifetime = std::chrono::milliseconds(4000);          // 通知停留时间
-constexpr auto kExpiryCheckInterval = std::chrono::milliseconds(40); // 超时检查间隔
-constexpr auto kFadeOut = std::chrono::milliseconds(150);            // 淡出时长
-constexpr float kFadeInMs = 180.0f;                                  // 淡入动画时长（毫秒）
-constexpr float kFadeOutMs = static_cast<float>(kFadeOut.count());   // 淡出动画时长（毫秒）
-constexpr float kSlideDistance = 16.0f;                              // 淡入时从右侧滑入的距离
-
-/** 把通知卡片从顶部向下按期望高度堆叠，并拉伸到容器宽度的布局。 */
-class NotificationStackLayout final : public Layout<ui::Widget> {
-public:
-  /**
-   * 从顶部依次排列可见的子控件。
-   * @param parent 拥有此布局的通知容器
-   */
-  void apply(ui::Widget &parent) const override;
-
-  /**
-   * 汇总可见子控件的高度和最大宽度。
-   * @param parent 拥有此布局的通知容器
-   * @return 通知堆叠的期望尺寸
-   */
-  [[nodiscard]] SkSize measure(const ui::Widget &parent) const override;
-};
 
 export namespace ui::components {
 
@@ -67,78 +32,47 @@ export namespace ui::components {
  */
 enum class NotificationType : std::uint8_t { Normal, Success, Info, Warning, Error };
 
+/** 通知布局配置。 */
+struct NotificationOptions {
+  float spacing = 10.0f;                     // 卡片之间的间距
+  float opacity = 1.0f;                      // 卡片背景不透明度
+  float min_width = 260.0f;                  // 最小宽度
+  float max_width = 380.0f;                  // 最大宽度
+  Alignment alignment = Alignment::TopRight; // 对齐方式
+};
+
 /**
  * 通知消息
  */
 struct NotificationMessage {
   std::string message;      // 通知内容
   NotificationType type {}; // 通知类型
+  int duration_ms = 0;      // 停留时长（毫秒），零表示使用类型默认值
 };
 
-/** 单条通知卡片，左侧用强调色标记类型，到达停留时间后淡出。 */
+/** 单条通知卡片，左侧用类型图形标记反馈类型，底部细线显示剩余停留时间。 */
 class NotificationCard final : public Border {
 public:
   /**
-   * 创建通知卡片并开始淡入。
-   * @param message 通知内容
-   * @param type 通知类型
+   * 创建通知卡片并开始停留计时。
+   * @param notification 通知消息
+   * @param options 布局配置
    * @param colors 卡片使用的主题颜色
    * @param parent 父控件
    */
   NotificationCard(
-    std::string_view message,
-    NotificationType type,
+    const NotificationMessage &notification,
+    const NotificationOptions &options,
     const ColorTokens &colors,
     Widget *parent
   );
 
-  /** 取消尚未结束的淡入或淡出动画。 */
+  /** 取消剩余时间动画。 */
   ~NotificationCard() override;
 
-  /**
-   * 绘制卡片阴影、背景、边框和类型标记。
-   * @param canvas 目标画布
-   */
-  void paint(SkCanvas *canvas) override;
-
-  /**
-   * 按透明度绘制整张卡片，淡入期间同时从右侧滑入。
-   * @param canvas 目标画布
-   */
-  void render(SkCanvas *canvas) override;
-
-  /**
-   * 通知是否已到停留时间。
-   * @param now 当前时间
-   * @return 已到停留时间时返回 true
-   */
-  [[nodiscard]] bool expired(std::chrono::steady_clock::time_point now) const noexcept {
-    return now >= expires_at_;
-  }
-
-  /**
-   * 淡出是否已经结束。
-   * @param now 当前时间
-   * @return 淡出已结束时返回 true
-   */
-  [[nodiscard]] bool faded(std::chrono::steady_clock::time_point now) const noexcept {
-    return gone_at_ != std::chrono::steady_clock::time_point {} && now >= gone_at_;
-  }
-
-  /** 开始淡出，淡出期间重复调用不会重新计时。 */
-  void fade_out();
-
 private:
-  /**
-   * 更新淡入淡出的透明度。
-   * @param opacity 透明度，范围为 0 到 1
-   */
-  void set_opacity(float opacity) noexcept;
-
-  SkColor mark_color_;                               // 类型标记颜色
-  std::chrono::steady_clock::time_point expires_at_; // 停留截止时间
-  std::chrono::steady_clock::time_point gone_at_ {}; // 淡出结束时间
-  float opacity_ = 0.0f;                             // 当前透明度
+  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(); // 延迟任务使用的卡片存活标记
+  ProgressBar *progress_ = nullptr;                           // 剩余时间指示
 };
 
 /** 通知容器，作为窗口的覆盖层把通知从右上角向下堆叠。 */
@@ -164,16 +98,13 @@ public:
   void layout_children() override;
 
 private:
-  /** 移除超时的通知，没有剩余通知时停止计时。 */
-  void expire_notifications();
-
   /** 当前是否没有通知。 */
   [[nodiscard]] bool empty() const noexcept {
     return children_.empty();
   }
 
-  ColorTokens colors_;                 // 卡片使用的主题颜色
-  std::unique_ptr<UiTimer> expiry_timer_; // 通知超时检查
+  ColorTokens colors_;          // 卡片使用的主题颜色
+  NotificationOptions options_; // 默认配置
 };
 
 /**
@@ -195,8 +126,13 @@ public:
    * 可以在任意线程调用，非 UI 线程的调用会投递到 UI 线程。
    * @param message 通知内容
    * @param type 通知类型
+   * @param duration_ms 自定义停留时长，单位毫秒，零表示使用类型默认值
    */
-  void notify(std::string_view message, NotificationType type = NotificationType::Normal) const;
+  void notify(
+    std::string_view message,
+    NotificationType type = NotificationType::Normal,
+    int duration_ms = 0
+  ) const;
 
   /**
    * 注册通知容器。
@@ -231,14 +167,54 @@ private:
 
 } // namespace ui::components
 
+/** 绘制通知类型图形标记，形状和颜色共同区分不同类型。 */
+class NotificationBadge final : public ui::Widget {
+public:
+  /**
+   * 创建类型标记。
+   * @param type 通知类型
+   * @param accent 标记底色
+   * @param glyph 图形颜色
+   * @param parent 父控件
+   */
+  NotificationBadge(NotificationType type, SkColor accent, SkColor glyph, ui::Widget *parent);
+
+  /**
+   * 绘制圆形或三角形底色及对应的类型图形。
+   * @param canvas 目标画布
+   */
+  void paint(SkCanvas *canvas) override;
+
+private:
+  NotificationType type_; // 通知类型
+  SkColor accent_;        // 标记底色
+  SkColor glyph_;         // 图形颜色
+};
+
+/**
+ * 返回通知类型的默认停留时长。
+ * 反馈越重要停留越久：成功确认可以很快消失，错误需要足够时间阅读。
+ * @param type 通知类型
+ * @return 默认停留时长，单位毫秒
+ */
+constexpr int notification_duration_ms(const NotificationType type) {
+  switch (type) {
+    case NotificationType::Success: return 2500; // 成功确认
+    case NotificationType::Info: return 3500;    // 一般信息
+    case NotificationType::Warning: return 4500; // 需要留意的警告
+    case NotificationType::Error: return 5500;   // 需要阅读的错误
+    case NotificationType::Normal: break;
+  }
+  return 3000; // 普通消息
+}
+
 /**
  * 返回通知类型对应的强调色。
  * @param type 通知类型
  * @param colors 主题颜色
  * @return 强调色
  */
-SkColor
-notification_color(const NotificationType type, const ColorTokens &colors) {
+SkColor notification_color(const NotificationType type, const ColorTokens &colors) {
   switch (type) {
     case NotificationType::Success: return colors.success;
     case NotificationType::Info: return colors.accent;
@@ -249,137 +225,271 @@ notification_color(const NotificationType type, const ColorTokens &colors) {
   return colors.text_muted;
 }
 
-void NotificationStackLayout::apply(ui::Widget &parent) const {
-  float y = 0.0f;
-  for (auto *const child : parent.children()) {
-    if (!child->visible()) continue;
-    const auto desired = child->desired_size();
-    const auto margin = child->margin();
-    const auto &constraints = child->size_constraints();
-    // 卡片宽度跟随最宽的一条通知，高度保持各自的期望高度
-    const auto available_width = std::max(0.0f, parent.width() - margin.left - margin.right);
-    const auto height = constraints.clamp_height(desired.height());
-    child->apply_layout_geometry(
-      SkRect::MakeXYWH(
-        margin.left, y + margin.top, constraints.clamp_width(available_width), height
-      )
-    );
-    y += height + margin.top + margin.bottom + spacing();
-  }
+/**
+ * 取出颜色中的一个 8 位通道。
+ * @param color 源颜色
+ * @param shift 通道位移，24 为透明度、16 为红、8 为绿、0 为蓝
+ * @return 通道值
+ */
+constexpr U8CPU color_channel(const SkColor color, const int shift) noexcept {
+  return (color >> shift) & 0xFF;
 }
 
-SkSize NotificationStackLayout::measure(const ui::Widget &parent) const {
-  float width = 0.0f;
-  float height = 0.0f;
-  bool first = true;
-  for (const auto *const child : parent.children()) {
-    if (!child->visible()) continue;
-    const auto desired = child->desired_size();
-    const auto margin = child->margin();
-    width = std::max(width, desired.width() + margin.left + margin.right);
-    height += desired.height() + margin.top + margin.bottom;
-    if (!first) {
-      height += spacing();
-    }
-    first = false;
+/**
+ * 按比例混合单个颜色通道。
+ * @param from 起始通道值
+ * @param to 目标通道值
+ * @param amount 目标值占比，范围 [0, 1]
+ * @return 混合后的通道值
+ */
+constexpr U8CPU mix_channel(const U8CPU from, const U8CPU to, const float amount) noexcept {
+  const auto value =
+    static_cast<float>(from) + (static_cast<float>(to) - static_cast<float>(from)) * amount;
+  return static_cast<U8CPU>(std::clamp(value, 0.0f, 255.0f));
+}
+
+/**
+ * 按比例混合前景色到底色，保留底色的透明度。
+ * @param base 底色
+ * @param formard 前景色
+ * @param amount 前景色占比，范围 [0, 1]
+ * @return 混合后的颜色
+ */
+SkColor blend_color(const SkColor base, const SkColor formard, const float amount) {
+  return ColorFromARGB(
+    color_channel(base, 24),
+    mix_channel(color_channel(base, 16), color_channel(formard, 16), amount),
+    mix_channel(color_channel(base, 8), color_channel(formard, 8), amount),
+    mix_channel(color_channel(base, 0), color_channel(formard, 0), amount)
+  );
+}
+
+/**
+ * 修改颜色的不透明度，保留色相。
+ * @param color 原颜色
+ * @param opacity 不透明度，范围 [0, 1]
+ * @return 调整透明度后的颜色
+ */
+SkColor with_opacity(const SkColor color, const float opacity) {
+  const auto alpha = static_cast<U8CPU>(std::lround(std::clamp(opacity, 0.0f, 1.0f) * 255.0f));
+  return ColorFromARGB(
+    alpha, color_channel(color, 16), color_channel(color, 8), color_channel(color, 0)
+  );
+}
+
+/**
+ * 计算颜色的相对亮度，用于比较图形与背景的对比度。
+ * @param color 待计算颜色
+ * @return 相对亮度，范围 [0, 1]
+ */
+float relative_luminance(const SkColor color) {
+  const auto linear = [](const U8CPU channel) {
+    const auto value = static_cast<float>(channel) / 255.0f;
+    return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
+  };
+  return 0.2126f * linear(color_channel(color, 16)) + 0.7152f * linear(color_channel(color, 8))
+         + 0.0722f * linear(color_channel(color, 0));
+}
+
+/**
+ * 计算两个颜色的 WCAG 对比度。
+ * @param first 第一个颜色
+ * @param second 第二个颜色
+ * @return 对比度，范围 [1, 21]
+ */
+float contrast_ratio(const SkColor first, const SkColor second) {
+  const auto high = std::max(relative_luminance(first), relative_luminance(second));
+  const auto low = std::min(relative_luminance(first), relative_luminance(second));
+  return (high + 0.05f) / (low + 0.05f);
+}
+
+constexpr SkColor kDarkGlyph = ColorFromARGB(0xFF, 0x1D, 0x1D, 0x1F); // 浅色强调色上的深色图形
+constexpr float kMinGraphicContrast = 3.0f;                           // 非文本图形的最低对比度
+
+/**
+ * 为强调色选择足够对比的图形颜色。
+ * @param accent 标记底色
+ * @param colors 主题颜色
+ * @return 图形颜色
+ */
+SkColor badge_glyph_color(const SkColor accent, const ColorTokens &colors) {
+  const auto surface_contrast = contrast_ratio(accent, colors.surface_solid);
+  return surface_contrast >= kMinGraphicContrast ? colors.surface_solid : kDarkGlyph;
+}
+
+/** 通知卡片配色。 */
+struct NotificationPalette {
+  SkColor accent;  // 强调色
+  SkColor surface; // 卡片底色
+  SkColor border;  // 边框颜色
+  SkColor track;   // 倒计时轨道颜色
+  SkColor glyph;   // 类型图形颜色
+};
+
+/**
+ * 按通知类型生成强调色、背景和边框等颜色。
+ * @param type 通知类型
+ * @param colors 主题颜色
+ * @return 通知卡片配色
+ */
+NotificationPalette notification_palette(const NotificationType type, const ColorTokens &colors) {
+  const auto accent = notification_color(type, colors);
+  // 普通消息几乎保持中性，状态类型用很低的颜色占比表达语义
+  const auto tint = type == NotificationType::Normal ? 0.04f : 0.07f;
+  return {
+    .accent = accent,
+    .surface = blend_color(colors.surface_solid, accent, tint),
+    .border = blend_color(colors.border, accent, 0.32f),
+    .track = blend_color(colors.surface_solid, accent, 0.16f),
+    .glyph = badge_glyph_color(accent, colors),
+  };
+}
+
+NotificationBadge::NotificationBadge(
+  const NotificationType type,
+  const SkColor accent,
+  const SkColor glyph,
+  Widget *const parent
+) : Widget(parent), type_(type), accent_(accent), glyph_(glyph) {
+}
+
+void NotificationBadge::paint(SkCanvas *const canvas) {
+  const auto radius = std::min(width(), height()) * 0.5f;
+  const auto center_x = width() * 0.5f;
+  const auto center_y = height() * 0.5f;
+
+  SkPaint shape;
+  shape.setAntiAlias(true);
+  shape.setColor(accent_);
+  shape.setStyle(SkPaint::kFill_Style);
+
+  // 警告使用三角形，其余类型使用圆形，让类型不只依赖颜色区分
+  if (type_ == NotificationType::Warning) {
+    SkPathBuilder triangle;
+    triangle.moveTo(center_x, center_y - radius);
+    triangle.lineTo(center_x + radius * 0.95f, center_y + radius * 0.78f);
+    triangle.lineTo(center_x - radius * 0.95f, center_y + radius * 0.78f);
+    triangle.close();
+    canvas->drawPath(triangle.detach(), shape);
+  } else {
+    canvas->drawCircle(center_x, center_y, radius, shape);
   }
-  return SkSize::Make(width, height);
+
+  SkPaint stroke;
+  stroke.setAntiAlias(true);
+  stroke.setColor(glyph_);
+  stroke.setStyle(SkPaint::kStroke_Style);
+  stroke.setStrokeWidth(1.6f);
+  stroke.setStrokeCap(SkPaint::kRound_Cap);
+  stroke.setStrokeJoin(SkPaint::kRound_Join);
+
+  auto dot = stroke;
+  dot.setStyle(SkPaint::kFill_Style);
+
+  switch (type_) {
+    case NotificationType::Success: {
+      SkPathBuilder check;
+      check.moveTo(center_x - 3.4f, center_y + 0.2f);
+      check.lineTo(center_x - 1.1f, center_y + 2.4f);
+      check.lineTo(center_x + 3.6f, center_y - 2.6f);
+      canvas->drawPath(check.detach(), stroke);
+      break;
+    }
+    case NotificationType::Info:
+      canvas->drawLine(center_x, center_y - 0.8f, center_x, center_y + 3.4f, stroke);
+      canvas->drawCircle(center_x, center_y - 3.4f, 1.1f, dot);
+      break;
+    case NotificationType::Warning:
+      canvas->drawLine(center_x, center_y - 3.6f, center_x, center_y + 0.4f, stroke);
+      canvas->drawCircle(center_x, center_y + 3.0f, 1.1f, dot);
+      break;
+    case NotificationType::Error:
+      canvas->drawLine(center_x - 3.0f, center_y - 3.0f, center_x + 3.0f, center_y + 3.0f, stroke);
+      canvas->drawLine(center_x + 3.0f, center_y - 3.0f, center_x - 3.0f, center_y + 3.0f, stroke);
+      break;
+    case NotificationType::Normal: canvas->drawCircle(center_x, center_y, 1.6f, dot); break;
+  }
 }
 
 namespace ui::components {
 
 NotificationCard::NotificationCard(
-  const std::string_view message,
-  const NotificationType type,
+  const NotificationMessage &notification,
+  const NotificationOptions &options,
   const ColorTokens &colors,
-  Widget *parent
-) :
-  Border(parent), mark_color_(notification_color(type, colors)),
-  expires_at_(std::chrono::steady_clock::now() + kLifetime) {
-  set_margin(kCardInset);
-  set_background(colors.surface_solid);
-  set_border(colors.border, 1.0f);
-  set_radius(kCardRadius);
-  // 左侧内边距为类型标记留出位置
-  set_padding(
-    Insets(kMarkLeft + kMarkWidth + kMarkSpacing, kCardPaddingY, kCardPaddingX, kCardPaddingY)
-  );
+  Widget *const parent
+) : Border(parent) {
+  const auto palette = notification_palette(notification.type, colors);
 
-  auto *const label = new Label(message, this);
+  set_background(with_opacity(palette.surface, options.opacity));
+  set_border(palette.border, 1.0f);
+  set_radius(theme::theme().metrics.radius);
+  set_padding(Insets(14.0f, 9.0f));
+
+  // 图标与文字横向排列，卡片高度由内容决定
+  const auto content = new Widget(this);
+  const auto stack = new VBoxLayout();
+  stack->set_spacing(6.0f);
+  content->set_layout(stack);
+
+  const auto info = new Widget(content);
+  const auto row = new HBoxLayout();
+  row->set_spacing(10.0f);
+  info->set_layout(row);
+
+  const auto badge = new NotificationBadge(notification.type, palette.accent, palette.glyph, info);
+  badge->set_fixed_size(18.0f, 18.0f);
+  badge->set_vertical_alignment(VerticalAlignment::Center);
+
+  const auto label = new Label(notification.message, info);
   label->set_font_size(theme::theme().metrics.font_body);
   label->set_color(colors.text_title);
   label->set_context_alignment(Alignment::CenterLeft);
+  label->set_vertical_alignment(VerticalAlignment::Center);
 
-  start_animation<&NotificationCard::set_opacity>(
-    opacity_, 1.0f, kFadeInMs, CubicBezier::EaseOut()
+  // 细线展示剩余停留时间，和文字一起构成轻量的倒计时反馈
+  progress_ = new ProgressBar(content);
+  progress_->set_preferred_height(2.0f);
+  progress_->set_colors(palette.track, palette.accent);
+
+  const auto duration_ms =
+    notification.duration_ms > 0 ?
+      notification.duration_ms :
+      notification_duration_ms(notification.type);
+  const auto timeout_ms = std::max(duration_ms, 1);
+  progress_->start_animation<&ProgressBar::set_progress>(
+    1.0f, 0.0f, static_cast<float>(timeout_ms)
+  );
+
+  // 定时任务在后台线程触发，回到 UI 线程后才能移除卡片
+  timer::timeout(
+    static_cast<std::uint64_t>(timeout_ms), [this, lifetime = std::weak_ptr(lifetime_)] {
+      dispatcher.post([this, lifetime] {
+        if (!lifetime.expired()) {
+          remove_this();
+        }
+      });
+    }
   );
 }
 
 NotificationCard::~NotificationCard() {
   animation_manager->cancel(this);
-}
-
-void NotificationCard::paint(SkCanvas *canvas) {
-  // 柔和阴影把卡片从页面内容中托起，模糊限制在独立图层内
-  const auto panel = local_bounds().makeInset(kCardInset, kCardInset);
-  const auto bounds = panel.makeOutset(3.0f * kShadowSigma, 3.0f * kShadowSigma);
-  SkPaint blur;
-  blur.setImageFilter(SkImageFilters::Blur(kShadowSigma, kShadowSigma, nullptr));
-  canvas->saveLayer(&bounds, &blur);
-  canvas->drawRoundRect(
-    panel.makeOffset(0.0f, kShadowOffset),
-    kCardRadius,
-    kCardRadius,
-    PaintDesc { .color = kCardShadow }
-  );
-  canvas->restore();
-
-  Border::paint(canvas);
-
-  // 左侧强调色标记区分通知类型
-  const auto mark =
-    SkRect::MakeXYWH(kMarkLeft, (height() - kMarkHeight) * 0.5f, kMarkWidth, kMarkHeight);
-  canvas->drawRoundRect(mark, kMarkRadius, kMarkRadius, PaintDesc { .color = mark_color_ });
-}
-
-void NotificationCard::render(SkCanvas *canvas) {
-  canvas->save();
-  // 透明度与位移共用同一个进度，通知从右侧滑入、原地淡出
-  canvas->translate((1.0f - opacity_) * kSlideDistance, 0.0f);
-  if (opacity_ < 1.0f) {
-    canvas->saveLayerAlphaf(nullptr, opacity_);
+  if (progress_ != nullptr) {
+    animation_manager->cancel(progress_);
   }
-  Widget::render(canvas);
-  if (opacity_ < 1.0f) {
-    canvas->restore();
-  }
-  canvas->restore();
-}
-
-void NotificationCard::fade_out() {
-  if (gone_at_ != std::chrono::steady_clock::time_point {}) {
-    return;
-  }
-
-  gone_at_ = std::chrono::steady_clock::now() + kFadeOut;
-  // 同一目标上正在进行的淡入会被动画管理器的去重逻辑取消
-  start_animation<&NotificationCard::set_opacity>(
-    opacity_, 0.0f, kFadeOutMs, CubicBezier::EaseIn()
-  );
-}
-
-void NotificationCard::set_opacity(const float opacity) noexcept {
-  opacity_ = opacity;
 }
 
 NotificationContainer::NotificationContainer(const ColorTokens &colors) : colors_(colors) {
-  auto *const stack = new NotificationStackLayout();
-  stack->set_spacing(kCardInset);
+  const auto stack = new VBoxLayout(VerticalAlignment::Top);
+  stack->set_spacing(options_.spacing);
   set_layout(stack);
+
   // 宽度随最宽的一条通知收缩，过长或过短的文字都保持在合理范围内
-  set_min_width(kMinWidth);
-  set_max_width(kMaxWidth);
-  // 没有通知时不参与绘制和命中检测
+  set_min_width(options_.min_width);
+  set_max_width(options_.max_width);
+  set_margin(Insets(16.0f));
+
   set_visible(false);
   NotificationService::service().register_container(this);
 }
@@ -390,21 +500,8 @@ NotificationContainer::~NotificationContainer() {
 }
 
 void NotificationContainer::show_notification(const NotificationMessage &notification) {
-  // 同时显示的通知有上限，超出时最早的一条立即让出位置
-  while (children_.size() >= kMaxVisible) {
-    delete children_.front();
-  }
-
-  new NotificationCard(notification.message, notification.type, colors_, this);
+  new NotificationCard(notification, options_, colors_, this);
   set_visible(true);
-  // 计时器由事件循环驱动，只在有通知显示时运行
-  if (expiry_timer_) {
-    expiry_timer_->start();
-  } else {
-    expiry_timer_ = std::make_unique<UiTimer>(kExpiryCheckInterval, [this] {
-      expire_notifications();
-    });
-  }
 }
 
 void NotificationContainer::layout_children() {
@@ -417,44 +514,22 @@ void NotificationContainer::layout_children() {
     host.right() - margin_.right,
     host.bottom() - margin_.bottom
   );
-  const auto position = Alignment::TopRight.calc_aligned_position(area, SkRect::MakeSize(size));
+
+  const auto position = options_.alignment.calc_aligned_position(area, SkRect::MakeSize(size));
   apply_layout_geometry(SkRect::MakeXYWH(position.x(), position.y(), size.width(), size.height()));
 
   Widget::layout_children();
 }
 
-void NotificationContainer::expire_notifications() {
-  const auto now = std::chrono::steady_clock::now();
-
-  // 通知按加入顺序超时，遇到尚未超时或仍在淡出的卡片即可停止
-  for (constexpr std::size_t index = 0; index < children_.size();) {
-    auto *const card = static_cast<NotificationCard *>(children_[index]);
-    if (!card->expired(now)) {
-      break;
-    }
-    card->fade_out();
-    if (!card->faded(now)) {
-      break;
-    }
-    // 卡片析构时把自己从容器的子控件列表中移除，下一条通知随之下标不变
-    delete card;
-  }
-
-  if (!empty()) {
-    return;
-  }
-  expiry_timer_->stop();
-  set_visible(false);
-}
-
 void NotificationService::notify(
   const std::string_view message,
-  const NotificationType type
+  const NotificationType type,
+  const int duration_ms
 ) const {
-  NotificationMessage notification { std::string(message), type };
+  NotificationMessage notification { std::string(message), type, duration_ms };
   if (!dispatcher.on_ui_thread()) {
     // 后台线程只负责投递，控件只在 UI 线程访问
-    dispatcher.post([notification = std::move(notification)] mutable {
+    dispatcher.post([notification = std::move(notification)] {
       service().deliver(notification);
     });
     return;
@@ -471,8 +546,10 @@ void NotificationService::deliver(const NotificationMessage &notification) const
 NotificationContainer *NotificationService::target_container() const noexcept {
   // 用户正在查看哪个窗口，通知就出现在哪个窗口
   for (auto *const container : containers_) {
-    const auto *const window = container->attached_window();
-    if (window != nullptr && window->is_focused()) {
+    if (
+      const auto *const window = container->attached_window();
+      window != nullptr && window->is_focused()
+    ) {
       return container;
     }
   }
@@ -491,3 +568,53 @@ void NotificationService::unregister_container(NotificationContainer *container)
 }
 
 } // namespace ui::components
+
+/** 按通知类型发送通知的便捷入口，停留时长统一使用毫秒。 */
+export namespace notification {
+
+/**
+ * 显示普通通知。
+ * @param message 通知内容
+ * @param duration_ms 停留时长，单位毫秒，零表示使用类型默认值
+ */
+void normal(const std::string_view message, const int duration_ms = 0) {
+  NotificationService::service().notify(message, NotificationType::Normal, duration_ms);
+}
+
+/**
+ * 显示成功通知。
+ * @param message 通知内容
+ * @param duration_ms 停留时长，单位毫秒，零表示使用类型默认值
+ */
+void success(const std::string_view message, const int duration_ms = 0) {
+  NotificationService::service().notify(message, NotificationType::Success, duration_ms);
+}
+
+/**
+ * 显示信息通知。
+ * @param message 通知内容
+ * @param duration_ms 停留时长，单位毫秒，零表示使用类型默认值
+ */
+void info(const std::string_view message, const int duration_ms = 0) {
+  NotificationService::service().notify(message, NotificationType::Info, duration_ms);
+}
+
+/**
+ * 显示警告通知。
+ * @param message 通知内容
+ * @param duration_ms 停留时长，单位毫秒，零表示使用类型默认值
+ */
+void warning(const std::string_view message, const int duration_ms = 0) {
+  NotificationService::service().notify(message, NotificationType::Warning, duration_ms);
+}
+
+/**
+ * 显示错误通知。
+ * @param message 通知内容
+ * @param duration_ms 停留时长，单位毫秒，零表示使用类型默认值
+ */
+void error(const std::string_view message, const int duration_ms = 0) {
+  NotificationService::service().notify(message, NotificationType::Error, duration_ms);
+}
+
+} // namespace notification
