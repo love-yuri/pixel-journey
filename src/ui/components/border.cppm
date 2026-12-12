@@ -6,6 +6,7 @@ import yuri.ui.layout.core;
 import yuri.ui.render;
 import yuri.ui.theme;
 import yuri.skia.resource;
+import yuri.skia.api;
 
 using namespace skia;
 using namespace ui::layout;

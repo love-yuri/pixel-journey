@@ -112,6 +112,7 @@ using ::SkScalar;
 using ::SkImageFilters;
 using ::SkImageFilter;
 using ::SkTileMode;
+using ::SkAlphaType::kPremul_SkAlphaType;
 
 /* 字体相关 */
 #ifdef _WIN32
@@ -134,7 +135,7 @@ constexpr SkColor ColorFromARGB(const U8CPU a,const U8CPU r, const U8CPU g, cons
  * @param hsv hsv数组
  */
 void ColorToHSV(const SkColor color, SkScalar hsv[3]) {
-  return SkColorToHSV(color, hsv);
+  SkColorToHSV(color, hsv);
 }
 
 /**
