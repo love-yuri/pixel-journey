@@ -45,4 +45,6 @@ CubicBezier(0.2f, 0.8f, 0.2f, 1.0f); // 自定义 x1, y1, x2, y2
 - 最后一帧的终值在 `update()` 里写入，而这一帧 `update()` 已经返回 `false`；setter 不请求重绘
   时终值要等下一次自然重绘才显示。
 
-固定间隔任务用 `ui::UiTimer`，一次性延后到下一轮用 `ui::dispatcher.post`，都不是动画。
+定时任务用 `timer::interval`（固定间隔）或 `timer::timeout`（延时一次），回调在后台线程执行，
+访问控件前用 `ui::dispatcher.post` 回到 UI 线程并带上控件存活标记；一次性延后到下一轮直接用
+`ui::dispatcher.post`。这些都不是动画。

@@ -89,7 +89,6 @@ void Application::run() {
     // 更新时钟并处理ui任务
     profiling::frame_clock.update();
     ui::dispatcher.processPending();
-    ui::tick_timers();
 
     // 检查是否有需要关闭
     std::erase_if(windows_, [] (Window *window) {
@@ -128,14 +127,7 @@ void Application::run() {
       continue;
     }
 
-    // 按最近的 UI 定时器安排等待，没有定时器时保持事件驱动
-    const double timer_delay = ui::next_timer_delay();
-    if (timer_delay == 0.0) {
-      glfwPollEvents();
-    } else if (timer_delay > 0.0) {
-      glfwWaitEventsTimeout(timer_delay);
-    } else {
-      glfwWaitEvents();
-    }
+    // 保持事件驱动，后台任务和定时任务触发时由 glfwPostEmptyEvent 唤醒
+    glfwWaitEvents();
   }
 }
