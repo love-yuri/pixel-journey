@@ -22,9 +22,29 @@
 
 ### 2.1 文件
 
-- 文件名使用 `snake_case`：`render_text.cppm`、`widget_base.cppm`、`progress_bar_node.cppm`。
+- 文件名使用 `snake_case`：`text.cppm`、`widget_base.cppm`、`progress_bar.cppm`。
 - 现有源码全部是 `.cppm`（模块接口单元或实现单元），新增文件沿用 `.cppm`；`.ixx` 属历史遗留，
   不再新增。
+- 目录路径、模块路径、命名空间路径一一对应，全部挂在根 `yuri` 下：
+
+| 对象 | 模块 | 接口单元 | 命名空间 |
+|---|---|---|---|
+| 顶层区域 | `yuri.a` | `src/a/a.cppm` | `yuri::a` |
+| 顶层区域的分区 | `yuri.a:p` | `src/a/p.cppm` | 与所属模块相同 |
+| 子模块 | `yuri.a.b` | `src/a/b/b.cppm` | `yuri::a::b` |
+| 子模块的分区 | `yuri.a.b:p` | `src/a/b/p.cppm` | 与所属模块相同 |
+
+  单文件模块同样放在自己的目录里（`src/log/log.cppm`、`src/application/application.cppm`）。
+- 基础层（`yuri.core`、`yuri.utils`、`yuri.log`、`yuri.configuration`、`yuri.application`）的类与函数直接放在根
+  命名空间 `yuri` 下（`yuri::Signal`、`yuri::Application`），成组的工具另起子空间（`yuri::timer`、`yuri::uuid`、
+  `yuri::profiling`、`yuri::meta`）。
+- 对外的主 API 可以平铺在区域命名空间里，不必跟着子模块再分一层：`yuri::graphics::Canvas`（声明在
+  `yuri.graphics.canvas`）、`yuri::graphics::Font`（声明在 `yuri.graphics.text`）、`yuri::ui::Widget`
+  （声明在 `yuri.ui.core`）。
+- 第三方库的命名空间保持原样，不强行改挂：vulkan-hpp 的 `vk::`（`yuri.vulkan` 的辅助类型也放在其中）、
+  waylandpp 的 `wayland::`、Win32 API 的全局 C 名字。后两者只出现在平台后端的全局模块片段里，不向上层导出。
+- 文件名与模块叶子名或分区名一致。唯一的例外是 `src/graphics/canvas/canvas2d.cppm`：它是分区
+  `yuri.graphics.canvas:canvas`，而 `canvas.cppm` 已被接口单元占用。
 - 每个目录有一个聚合模块，只做重导出：
 
 ```cpp
@@ -36,8 +56,8 @@ export import :text;
 // ...
 ```
 
-- 应用代码只导入聚合模块（`import yuri.ui;`、`import yuri.core;`），库内部使用分区
-  （`import :base;`）或具体模块（`import yuri.ui.layout;`）。
+- 应用代码只导入聚合模块（`import yuri.ui;`、`import yuri.graphics;`、`import yuri.core;`），库内部使用分区
+  （`import :base;`）或具体模块（`import yuri.ui.layout;`、`import yuri.graphics.types;`）。
 
 ### 2.2 单元内的声明顺序
 
@@ -46,7 +66,7 @@ export import :text;
 3. `import std;`。
 4. 导入项目模块。
 5. 模块级 `using` 声明，紧跟 import 之后。
-6. 公开声明：`export namespace ui::components { ... }`。
+6. 公开声明：`export namespace yuri::ui::components { ... }`。
 7. 实现：重新打开同名命名空间但不加 `export`。
 
 ```cpp
@@ -54,14 +74,14 @@ export module yuri.ui.dsl:label;
 
 import std;
 import :base;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.layout.core;
 import yuri.ui.components;
 
-using namespace ui;
-using namespace ui::components;
+using namespace yuri::ui;
+using namespace yuri::ui::components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 文字节点。 */
 class TextNode final : public NodeBase {
@@ -71,15 +91,15 @@ class TextNode final : public NodeBase {
 /** 创建文字节点。 */
 TextNode Label(std::string_view text);
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 TextNode Label(const std::string_view text) {
   return TextNode(text);
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 ```
 
 ### 2.3 模块内可见性
@@ -96,8 +116,21 @@ export AnimationManager *animation_manager = animation_manager_instance.get(); /
 
 ### 2.4 模块屏障
 
-Vulkan、Skia、GLFW、平台头文件只在模块全局片段中包含，随后以 C++ 模块重新导出，业务代码
-不直接 `#include` 第三方头文件。
+Vulkan、waylandpp、xkbcommon、Windows 头文件、FreeType、Fontconfig、libpng 只在模块全局片段中包含，业务代码
+不直接 `#include` 第三方头文件。上层需要的名字由屏障逐个导出（`vulkan/api/core.cppm` 的 `using vk::Instance;`、
+`text/freetype.cppm` 的 `using ::FT_Bitmap;`）；平台后端不导出任何第三方名字，对外只有一个 `connect()`。
+
+模块语法上容易踩的几个点：
+
+- **不能导入别的模块的分区**。`import yuri.ui.core:widget_base;` 的冒号写法只在 `yuri.ui.core` 自己的单元里有效，
+  其他模块写 `import yuri.ui.core;`。模块内部跨分区使用的不导出函数，在靠前的分区声明、靠后的分区定义，
+  定义放在不加 `export` 的命名空间块里（见 `window_base.cppm` 末尾的 `attach_tree`）。
+- **接口模块和它的后端不能互相导入**。CMake 把 `yuri.platform` → `yuri.platform.wayland` → `yuri.platform` 的分区
+  判定为循环依赖，所以后端不挂在接口模块下面，由上层在编译期选择（`Application` 选平台后端）。
+- **前置声明与定义的导出必须一致**。先声明后定义的导出类，前置声明也要写 `export class Widget;`，否则定义处报
+  “cannot export redeclaration”。
+- **全局片段里的第三方名字在模块里逐个引入**。写 `using ::wayland::surface_t;` 这样的声明，不用 `using namespace`；
+  外层命名空间与第三方命名空间同名时（`yuri::platform::wayland` 与 `wayland`），不带 `::` 的名字会解析到自己。
 
 ## 3. 命名规范
 
@@ -113,6 +146,9 @@ Vulkan、Skia、GLFW、平台头文件只在模块全局片段中包含，随后
    - 简单属性读取直接用属性名，不加 `get_` 前缀，如 `height()`、`size_constraints()`；
      对应 setter 使用 `set_` 前缀。
    - 返回布尔值的判断函数使用 `is_` / `has_` / `can_` 前缀，如 `is_focused()`、`needs_redraw()`。
+   - 鼠标处理器统一为 `on_mouse_<动作>`，坐标是本控件坐标；能向外传播的处理器
+     （`on_mouse_press`、`on_mouse_release`、`on_mouse_move`、`on_mouse_wheel`）返回 `bool`，`true` 表示已处理。
+     左右键不各写一个函数，用 `MouseButton` 参数区分。
    - 构造函数、析构函数、运算符遵循 C++ 语法；重写虚函数与第三方接口保留其要求的名称。
    - 例外：DSL 节点工厂函数按类型命名（`Label`、`Button`、`VBox`、`Stack`），使声明式写法
      读起来接近构造器；返回节点对象的工厂不加 `make_` 前缀。
@@ -124,6 +160,46 @@ Vulkan、Skia、GLFW、平台头文件只在模块全局片段中包含，随后
      `player_bar`、`cover_image`。
    - 常量按常量规则命名，不因访问权限添加 `_` 后缀。
 4. **常量**：`constexpr` 优先于 `const`，命名用 `k` 前缀大驼峰。
+
+### 跨模块内联
+
+**命名模块的 purview 里，类内定义的成员函数不再隐式 `inline`**。这是 C++20 的语言规则而不是编译器的优化选择：
+[class.mfct]/1 规定类内定义的成员函数只有在附着于全局模块时才是 inline 成员函数。头文件里的老经验“写在类里就是
+inline”在 `.cppm` 里不成立，所以下面这样的函数是一个普通的非 inline 函数：
+
+```cpp
+[[nodiscard]] bool contains(const float x, const float y) const noexcept { ... }
+```
+
+定义它的模块单元里有函数体，照常内联；**其他任何模块单元**（别的模块，以及同模块的另一个分区）只拿到一条声明，
+调用它就是真实的函数调用。显式写 `inline`、`constexpr`、`consteval`，或者类外定义时写上 `inline`，它才重新成为
+inline 函数，各个模块单元都能内联它。
+
+实测 Clang 23 与 GCC 16 结果相同：对 32 个对象逐个调用 `contains()` 的扫描循环，不写 `inline` 时约 45 ns，
+写 `inline` 后约 17 ns。
+
+因此：
+
+- **只给热路径上的调用加**：每个绘制项、每个文本块、每个控件每帧的绘制、每个输入事件、每个动画步会执行的调用。
+  每帧只有一次的调用（`Canvas::begin`、`DrawList::reset`）、布局、初始化和状态变更里的调用不加，收益为零。
+  其中的小成员函数（取值、坐标包含判断、简单状态查询）显式写 `inline`，能在编译期求值的写 `constexpr`。
+  按这条处理过的有 `Canvas`/`DrawList`/`Matrix`、`TextBlob`/`Font`/字形图集、`Path`/`SvgDocument` 的访问器、
+  渲染节点的 `draw`、`MouseRouter::hover()`/`leave()`、`WindowBase::handle_event()` 和 `CubicBezier::solve()`。
+- 非字面类型（有非平凡析构的类，例如 `Widget`）的成员函数用 `inline` 而不是 `constexpr`。
+- 判断某个函数有没有被内联，看**链接后的可执行文件**的反汇编里有没有对它的 `call`：
+  `objdump -d -C <可执行文件> | grep 'call.*函数名'`。模块里的函数在输出中带模块名，形如
+  `Widget@yuri.ui.core::contains`，所以要按函数名去找，而不是按 `类名::函数名`。
+- **不要在 `.o` 文件上这样查**：可重定位目标文件里 objdump 把外部调用打印成 `call <当前函数+偏移>`，被调函数名
+  只在加了 `-r` 之后的重定位行里出现，按函数名 grep 永远是 0 个结果，看起来像“全部内联”。要查目标文件就用
+  `objdump -dr`，或者用 `llvm-nm -C <目标文件>` 看它有没有对该函数的未定义引用（`U`）。
+- `inline` 只是允许内联，加完要在可执行文件里确认调用点的 `call` 真的消失了。函数体大的（几百字节以上，例如带
+  vector 扩容路径的 `DrawList::allocate_atlas_quads()`）标了也不会内联，不要留一个不起作用的 `inline`。
+- 声明和调用它的代码在一个分区、定义在另一个分区的函数不能标 `inline`：调用方所在的分区看不到函数体，编译直接
+  报 `inline function not defined`。`frame_sink` 就是这种（声明在 `:widget_base`，定义在 `:window_base`）。
+- clang-tidy 的 `readability-redundant-inline-specifier` 在 `.clang-tidy` 里是禁用的。它按头文件世界的规则认为类内
+  定义的成员函数已经隐式 inline，于是把显式的 `inline` 报成多余；在命名模块里这是误报，不要重新打开。
+- GCC 有一个恢复旧行为的开关 `-fmodule-implicit-inline`，但在 GCC 16.2.1 上实测没有效果，不要依赖它。
+  MSVC 没有验证过，按语言规则应当相同。
 
 ### 渐进统一命名
 
@@ -207,7 +283,7 @@ A::A() : value_(default_value()) {
 
    ```cpp
    // BAD：参数拆行但不够美观
-   void PlayerBar::draw_volume_bar(SkCanvas *canvas, const float x, const float cy,
+   void PlayerBar::draw_volume_bar(yuri::graphics::Canvas *canvas, const float x, const float cy,
      const float w) const {
    ```
 

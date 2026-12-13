@@ -2,14 +2,14 @@ export module yuri.ui.components:page_view;
 
 import std;
 import yuri.core;
-import yuri.skia;
+import yuri.graphics;
 import yuri.ui.animation;
 import yuri.ui.core;
 
-using namespace skia;
-using namespace ui::animation;
+using namespace yuri::graphics;
+using namespace yuri::ui::animation;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /** 按标识切换页面，并将页面绘制限制在容器内。 */
 class PageView : public Widget {
@@ -53,7 +53,7 @@ public:
    * 裁剪并绘制当前页面，动画期间应用淡入、平移和缩放。
    * @param canvas 目标画布
    */
-  void render(SkCanvas *canvas) override;
+  void render(Canvas *canvas) override;
 
 private:
   using PageMap = std::map<std::string, Widget *, std::less<>>;
@@ -79,7 +79,12 @@ void PageView::add_widget(Widget *widget) {
 bool PageView::add_page(const std::string_view id, Widget &page) {
   if (id.empty() || std::ranges::find(children_, &page) == children_.end()) return false;
   if (
-    std::ranges::find_if(pages_, [&page](const auto &entry) { return entry.second == &page; })
+    std::ranges::find_if(
+      pages_,
+      [&page](const auto &entry) {
+        return entry.second == &page;
+      }
+    )
     != pages_.end()
   )
     return false;
@@ -118,19 +123,19 @@ void PageView::layout_children() {
   page.update_layout();
 }
 
-void PageView::render(SkCanvas *canvas) {
+void PageView::render(Canvas *canvas) {
   if (current_ == pages_.end() || !current_->second->visible()) return;
 
   const auto save_count = canvas->save();
   canvas->translate(x_, y_);
-  canvas->clipRect(local_bounds());
+  canvas->clip_rect(local_bounds());
   paint(canvas);
 
   if (transition_progress_ < 1.0f) {
     const float remaining = 1.0f - transition_progress_;
     const float t = 1.0f - remaining * remaining * remaining * remaining;
     const float scale = std::lerp(kScaleFrom, 1.0f, t);
-    canvas->saveLayerAlphaf(nullptr, t);
+    canvas->save_layer_alpha(t);
     canvas->translate(0.0f, (1.0f - t) * kSlideOffset);
     canvas->translate(width_ * 0.5f, height_ * 0.5f);
     canvas->scale(scale, scale);
@@ -138,7 +143,7 @@ void PageView::render(SkCanvas *canvas) {
   }
 
   current_->second->render(canvas);
-  canvas->restoreToCount(save_count);
+  canvas->restore_to_count(save_count);
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components

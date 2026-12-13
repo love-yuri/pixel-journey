@@ -6,13 +6,13 @@ export module yuri.ui.layout:vbox_layout;
 
 import yuri.ui.layout.core;
 import yuri.ui.core;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.log;
 import std;
 
-using namespace skia;
+using namespace yuri::graphics;
 
-export namespace ui::layout {
+export namespace yuri::ui::layout {
 
 /** 垂直排列子控件的布局策略。 */
 class VBoxLayout : public Layout<Widget> {
@@ -38,7 +38,7 @@ public:
    * @param parent 待测量的父控件
    * @return 容器内容的期望尺寸
    */
-  [[nodiscard]] SkSize measure(const Widget &parent) const override;
+  [[nodiscard]] Size measure(const Widget &parent) const override;
 
 private:
   VerticalAlignment vertical_alignment_ = VerticalAlignment::Stretch; // 整组子控件的垂直对齐
@@ -67,12 +67,12 @@ void VBoxLayout::apply(Widget &parent) const {
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     reserved_height += margin.top + margin.bottom;
-    total_height += desired.height();
+    total_height += desired.height;
     items.push_back(
       {
         .child = child,
-        .desired_width = desired.width(),
-        .height = desired.height(),
+        .desired_width = desired.width,
+        .height = desired.height,
       }
     );
   }
@@ -153,27 +153,27 @@ void VBoxLayout::apply(Widget &parent) const {
     const auto child_width = item.child->size_constraints().clamp_width(width);
     const auto x = margin.left + calc_aligned_offset(alignment, available_width, child_width);
     y += margin.top;
-    item.child->apply_layout_geometry(SkRect::MakeXYWH(x, y, child_width, item.height));
+    item.child->apply_layout_geometry(Rect::make_xywh(x, y, child_width, item.height));
     y += item.height + margin.bottom + spacing_;
   }
 }
 
-SkSize VBoxLayout::measure(const Widget &parent) const {
+Size VBoxLayout::measure(const Widget &parent) const {
   float h = 0.f, w = 0.f;
   std::size_t count = 0;
   for (const auto *const child : parent.children()) {
     if (!child->visible()) continue;
     const auto desired = child->desired_size();
     const auto margin = child->margin();
-    const auto width = std::max(0.f, desired.width() + margin.left + margin.right);
-    const auto height = std::max(0.f, desired.height() + margin.top + margin.bottom);
+    const auto width = std::max(0.f, desired.width + margin.left + margin.right);
+    const auto height = std::max(0.f, desired.height + margin.top + margin.bottom);
     h += height;
     w = std::max(w, width);
     if (count++ > 0) {
       h += spacing_;
     }
   }
-  return SkSize::Make(w, h);
+  return Size::make(w, h);
 }
 
-} // namespace ui::layout
+} // namespace yuri::ui::layout

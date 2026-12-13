@@ -7,11 +7,11 @@ export module yuri.ui.layout:grid_layout;
 import std;
 import yuri.ui.layout.core;
 import yuri.ui.core;
-import yuri.skia.api;
+import yuri.graphics.types;
 
-using namespace skia;
+using namespace yuri::graphics;
 
-export namespace ui::layout {
+export namespace yuri::ui::layout {
 
 /** 将可用区域按列等分的网格布局，每个单元等宽等高。 */
 class UniformGridLayout final : public Layout<Widget> {
@@ -45,15 +45,15 @@ public:
    * @param parent 待测量的父控件
    * @return 网格内容的期望尺寸
    */
-  [[nodiscard]] SkSize measure(const Widget &parent) const override;
+  [[nodiscard]] Size measure(const Widget &parent) const override;
 
 private:
   int columns_ = 1; // 列数
 };
 
-} // namespace ui::layout
+} // namespace yuri::ui::layout
 
-namespace ui::layout {
+namespace yuri::ui::layout {
 
 UniformGridLayout::UniformGridLayout(const int columns, const float spacing) :
   columns_(std::max(1, columns)) {
@@ -105,11 +105,11 @@ void UniformGridLayout::apply(Widget &parent) const {
       constraints.clamp_width(std::max(0.0f, cell_width - margin.left - margin.right));
     const float height =
       constraints.clamp_height(std::max(0.0f, cell_height - margin.top - margin.bottom));
-    child->apply_layout_geometry(SkRect::MakeXYWH(x, y, width, height));
+    child->apply_layout_geometry(Rect::make_xywh(x, y, width, height));
   }
 }
 
-SkSize UniformGridLayout::measure(const Widget &parent) const {
+Size UniformGridLayout::measure(const Widget &parent) const {
   float cell_width = 0.0f;
   float cell_height = 0.0f;
   std::size_t count = 0;
@@ -119,22 +119,22 @@ SkSize UniformGridLayout::measure(const Widget &parent) const {
     }
     const auto desired = child->desired_size();
     const auto margin = child->margin();
-    cell_width = std::max(cell_width, desired.width() + margin.left + margin.right);
-    cell_height = std::max(cell_height, desired.height() + margin.top + margin.bottom);
+    cell_width = std::max(cell_width, desired.width + margin.left + margin.right);
+    cell_height = std::max(cell_height, desired.height + margin.top + margin.bottom);
     ++count;
   }
   if (count == 0) {
-    return SkSize::MakeEmpty();
+    return Size::make_empty();
   }
 
   const int columns = columns_;
   const int rows = static_cast<int>(
     (count + static_cast<std::size_t>(columns) - 1) / static_cast<std::size_t>(columns)
   );
-  return SkSize::Make(
+  return Size::make(
     static_cast<float>(columns) * cell_width + spacing_ * static_cast<float>(columns - 1),
     static_cast<float>(rows) * cell_height + spacing_ * static_cast<float>(rows - 1)
   );
 }
 
-} // namespace ui::layout
+} // namespace yuri::ui::layout

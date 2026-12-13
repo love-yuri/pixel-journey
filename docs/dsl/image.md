@@ -1,10 +1,10 @@
 # Image 图片
 
-`Image` → `ImageNode`（`src/ui/dsl/image_node.cppm`），控件 `ui::components::Image`：
+`Image` → `ImageNode`（`src/ui/dsl/image.cppm`），控件 `yuri::ui::components::Image`：
 按圆角裁剪、铺满控件；不给图就先建空控件。
 
 ```cpp
-ui::components::Image *cover = nullptr;
+yuri::ui::components::Image *cover = nullptr;
 dsl::mount_into(
   parent,
   dsl::HBox().spacing(12).children(
@@ -16,7 +16,7 @@ dsl::mount_into(
 
 | 方法 | 说明 |
 |---|---|
-| `image(sk_sp<SkImage>)` | 已解码图片，空指针表示不显示 |
+| `image(yuri::graphics::ImagePtr)` | 已解码图片，空指针表示不显示 |
 | `data(std::string_view)` | 编码后的字节，延迟解码；与 `image` 互斥，后设置者生效 |
 | `radius(float)` | 圆角，只影响绘制裁剪 |
 | `ref(Image *&)` | 回写指针 |

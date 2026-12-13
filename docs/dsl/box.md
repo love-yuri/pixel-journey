@@ -1,6 +1,6 @@
 # Box 盒布局
 
-`VBox` / `HBox` → `BoxNode`（`src/ui/dsl/box_node.cppm`），创建通用 `Widget` 并设置
+`VBox` / `HBox` → `BoxNode`（`src/ui/dsl/box.cppm`），创建通用 `Widget` 并设置
 `VBoxLayout` / `HBoxLayout`。
 
 ```cpp

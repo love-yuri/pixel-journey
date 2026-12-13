@@ -1,10 +1,10 @@
 # Stack 堆叠
 
-`Stack` → `StackNode`（`src/ui/dsl/stack_node.cppm`），创建通用 `Widget` 并设置 `StackLayout`。
+`Stack` → `StackNode`（`src/ui/dsl/stack.cppm`），创建通用 `Widget` 并设置 `StackLayout`。
 同一时间只显示一个子节点。
 
 ```cpp
-ui::Widget *pages = nullptr;
+yuri::ui::Widget *pages = nullptr;
 dsl::mount_into(
   parent,
   dsl::Stack().index(0).ref(pages).children(
@@ -13,7 +13,7 @@ dsl::mount_into(
   )
 );
 
-auto *const stack = pages->layout<ui::layout::StackLayout>();
+auto *const stack = pages->layout<yuri::ui::layout::StackLayout>();
 stack->show(1);                  // 按位置，越界返回 false
 stack->show(*pages->children()[1]); // 按控件，不是直接子节点返回 false
 ```

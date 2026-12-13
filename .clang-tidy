@@ -3,7 +3,7 @@ Checks:
   - 'readability-*'                          # 启用所有 readability 类检查
   - '-readability-qualified-auto'            # 禁用：不要求为 auto 推导的指针显式添加 *
   - '-readability-make-member-function-const' # 禁用：不提示将成员函数改为 const
-  - '-readability-non-const-parameter'       # 禁用：误报，Skia 接口 const 修饰不完善
+  - '-readability-redundant-inline-specifier' # 禁用：误报，命名模块里类内定义的成员函数不再隐式 inline，显式 inline 并不多余
   - '-readability-uppercase-literal-suffix'  # 禁用：不强制浮点字面量后缀大写 F
   - '-readability-identifier-length'         # 禁用：不检查变量名长度（如 x、y）
   - '-readability-isolate-declaration'       # 禁用：不强制单条语句只声明一个变量

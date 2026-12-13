@@ -3,11 +3,12 @@ export module yuri.vulkan.detail:instance_create_info;
 import yuri.configuration;
 import yuri.vulkan.api;
 import yuri.log;
-import yuri.glfw.api;
 import std;
 
 export namespace vk::detail {
-constexpr auto default_application_version = makeVersion(default_application_major, default_application_minor, default_application_patch);
+
+constexpr auto default_application_version =
+  makeVersion(default_application_major, default_application_minor, default_application_patch);
 
 /**
  * @brief Vulkan Instance 创建信息封装
@@ -17,11 +18,11 @@ constexpr auto default_application_version = makeVersion(default_application_maj
  *
  * 设计目标：
  * - 大部分参数使用推荐或默认值
- * - 自动从 GLFW 获取所需 Instance extensions
+ * - 启用当前窗口系统创建 Surface 所需的 Instance extensions
  * - 在 Debug 模式下自动启用 validation layer 和 debug 扩展
  *
  * 适用于：
- * - 基于 GLFW 的窗口系统
+ * - 不依赖窗口库、窗口系统在编译期确定的程序
  * - 单 Instance 的常规 Vulkan 应用
  */
 struct instance_create_info : InstanceCreateInfo {
@@ -31,7 +32,7 @@ struct instance_create_info : InstanceCreateInfo {
    * 用于向 Vulkan 驱动描述当前应用及引擎的基本信息，
    * 主要用于驱动内部统计和调试，对功能无直接影响。
    */
-  ApplicationInfo application_info{
+  ApplicationInfo application_info {
     default_application_name,    // 应用程序名称
     default_application_version, // 应用程序版本
     default_engin_name,          // 引擎名称
@@ -42,10 +43,11 @@ struct instance_create_info : InstanceCreateInfo {
   /**
    * @brief Instance 启用的扩展列表
    *
-   * - 默认从 GLFW 获取创建 Surface 所必需的扩展
+   * - 当前窗口系统创建 Surface 所必需的扩展
    * - 在 Debug 模式下会额外添加调试扩展
    */
-  std::vector<const char *> extensions = glfw::get_vk_extensions();
+  std::vector<const char *> extensions = { defaults::surface_instance_extensions.begin(),
+                                           defaults::surface_instance_extensions.end() };
 
   /**
    * @brief Instance 启用的 Validation Layers
@@ -64,7 +66,7 @@ struct instance_create_info : InstanceCreateInfo {
    * - Instance 创建所需的扩展与层信息
    */
   instance_create_info() {
-    if constexpr (is_debug_mode) {
+    if constexpr (yuri::is_debug_mode) {
       /// 启用 validation layer 数量
       enabledLayerCount = 1;
 
@@ -72,7 +74,7 @@ struct instance_create_info : InstanceCreateInfo {
       extensions.push_back(defaults::vulkan_debug_extension_name);
 
       /// 输出当前环境所需的 Instance extensions（调试用）
-      yuri::info("GLFW 当前环境所需 extensions: {}", extensions.size());
+      yuri::info("窗口系统所需的 Instance extensions: {}", extensions.size());
       for (auto &instanceExtension : extensions) {
         yuri::info("  extension {}", instanceExtension);
       }
@@ -95,4 +97,4 @@ struct instance_create_info : InstanceCreateInfo {
   }
 };
 
-}
+} // namespace vk::detail

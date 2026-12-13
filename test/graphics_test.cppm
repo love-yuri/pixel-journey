@@ -1,0 +1,578 @@
+//
+// 渲染器功能测试：图像解码与
+// mipmap、路径填充与描边、旋转、椭圆、描边文字、图层与模糊、SVG、字体度量 像素断言通过离屏 GPU
+// 目标读回，需要可用的 Vulkan 设备和显示会话。
+//
+
+export module yuri.test.graphics;
+
+import std;
+import yuri.graphics;
+import yuri.ui.render;
+import yuri.core;
+
+using namespace yuri;
+
+using namespace yuri::graphics;
+
+namespace {
+
+/** 检查测试条件，失败时抛出带源码位置的异常。 */
+void require(
+  const bool condition,
+  const std::string_view message,
+  const std::source_location location = std::source_location::current()
+) {
+  if (!condition) {
+    throw std::runtime_error(
+      std::format("{}:{} {}", location.file_name(), location.line(), message)
+    );
+  }
+}
+
+/** 离屏测试表面：渲染一帧后可按 0xAARRGGBB 读取像素。 */
+class Surface final {
+public:
+  explicit Surface(const std::uint32_t width, const std::uint32_t height) :
+    width_(width), height_(height),
+    target_(rhi::default_device().create_offscreen_target(width, height, 1)) {
+  }
+
+  /** 清为透明后录制一帧并提交。 */
+  template <typename Draw>
+  void draw(Draw &&fn) {
+    auto *const canvas = target_->begin_frame();
+    canvas->clear(colors::transparent);
+    fn(canvas);
+    target_->submit(false);
+  }
+
+  /** 读回整帧像素。 */
+  void readback() {
+    pixels_.assign(static_cast<std::size_t>(width_) * height_, 0);
+    require(
+      target_->readback_bgra(pixels_.data(), static_cast<std::size_t>(width_) * 4u), "读回像素"
+    );
+  }
+
+  /** 读取 0xAARRGGBB 像素。 */
+  [[nodiscard]] std::uint32_t pixel(const std::uint32_t x, const std::uint32_t y) const noexcept {
+    return pixels_[static_cast<std::size_t>(y) * width_ + x];
+  }
+
+  /** 读取像素透明度。 */
+  [[nodiscard]] std::uint32_t alpha(const std::uint32_t x, const std::uint32_t y) const noexcept {
+    return pixel(x, y) >> 24u;
+  }
+
+  /** 统计透明度超过阈值的像素数量。 */
+  [[nodiscard]] std::size_t ink(const std::uint32_t threshold = 0u) const noexcept {
+    return static_cast<std::size_t>(
+      std::ranges::count_if(pixels_, [threshold](const std::uint32_t value) {
+        return (value >> 24u) > threshold;
+      })
+    );
+  }
+
+  /** 透明度总和，用于检查模糊前后的能量守恒。 */
+  [[nodiscard]] double alpha_sum() const noexcept {
+    double total = 0.0;
+    for (const auto value : pixels_) {
+      total += static_cast<double>(value >> 24u);
+    }
+    return total;
+  }
+
+  /** 写入临时 SVG 文件并返回路径。 */
+  [[nodiscard]] static std::filesystem::path write_svg(const std::string_view content) {
+    const auto path = std::filesystem::temp_directory_path()
+                      / std::format("pixel-journey-render-{}.svg", yuri::uuid::generate());
+    std::ofstream(path) << content;
+    return path;
+  }
+
+private:
+  std::uint32_t width_;                          // 表面宽度
+  std::uint32_t height_;                         // 表面高度
+  std::unique_ptr<rhi::OffscreenTarget> target_; // 离屏渲染目标
+  std::vector<std::uint32_t> pixels_;            // 读回的像素
+};
+
+// 共 457 字节：4x2，第一行红绿蓝白，第二行全黑，质量 100、无色度抽样
+constexpr std::array<std::uint8_t, 457> kJpeg {
+  0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
+  0x00, 0x01, 0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+  0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+  0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+  0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+  0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0xFF, 0xDB, 0x00, 0x43, 0x01, 0x01, 0x01,
+  0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+  0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+  0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
+  0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0xFF, 0xC0,
+  0x00, 0x11, 0x08, 0x00, 0x02, 0x00, 0x04, 0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11,
+  0x01, 0xFF, 0xC4, 0x00, 0x14, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, 0xFF, 0xC4, 0x00, 0x1B, 0x10, 0x00, 0x02, 0x03, 0x01,
+  0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x06, 0x03, 0x04,
+  0x07, 0x08, 0x02, 0x09, 0xFF, 0xC4, 0x00, 0x14, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xC4, 0x00, 0x1D, 0x11, 0x00,
+  0x03, 0x01, 0x00, 0x02, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04,
+  0x05, 0x06, 0x03, 0x02, 0x23, 0x11, 0x12, 0x24, 0x22, 0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00,
+  0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00, 0x17, 0xD9, 0xD7, 0xD0, 0x9E, 0xFA, 0xC8, 0x05, 0x11,
+  0x05, 0x92, 0xF7, 0x0F, 0x5F, 0xE5, 0xC0, 0xCB, 0x93, 0x80, 0xD1, 0x60, 0xD9, 0xD7, 0x4B, 0x6D,
+  0x09, 0x22, 0x89, 0x99, 0xAA, 0xBE, 0x09, 0x4E, 0xB1, 0x62, 0x23, 0x96, 0x9D, 0x46, 0x54, 0xBA,
+  0x4E, 0xB2, 0xAA, 0xBA, 0xCA, 0xCC, 0x17, 0xEC, 0xC3, 0x2D, 0xA8, 0x57, 0xD7, 0x41, 0x06, 0x8E,
+  0x5F, 0x23, 0x84, 0x0F, 0xAD, 0x5D, 0x87, 0xCA, 0xA9, 0x32, 0x11, 0x7E, 0x64, 0x73, 0x82, 0x1E,
+  0x04, 0xF2, 0x6C, 0x3A, 0x55, 0x21, 0x05, 0xA5, 0x03, 0xAA, 0xC6, 0x61, 0x26, 0x5D, 0x9F, 0xA8,
+  0x6A, 0xC4, 0x63, 0x53, 0x47, 0x43, 0x4A, 0x78, 0xC0, 0xE3, 0x86, 0x26, 0x50, 0x3E, 0x74, 0xE4,
+  0x8E, 0x1A, 0x31, 0x68, 0x71, 0x3B, 0xB4, 0xEE, 0x3D, 0xD3, 0x5D, 0xBB, 0x5A, 0x52, 0x50, 0x3E,
+  0xAC, 0xA2, 0x65, 0xA7, 0xEC, 0xF7, 0xF5, 0x55, 0x4D, 0xCC, 0x7F, 0x51, 0x4C, 0xE8, 0xCE, 0x5E,
+  0x48, 0x69, 0x41, 0x48, 0xF9, 0x81, 0xEE, 0xDF, 0x39, 0x3B, 0x4D, 0xD8, 0xB8, 0x6E, 0x71, 0x8C,
+  0x98, 0x12, 0x41, 0x84, 0xED, 0xB7, 0x3F, 0xFF, 0xD9,
+};
+
+/** 验证 JPEG 解码与无法识别数据的处理。 */
+void test_jpeg_decode() {
+  const std::string_view bytes(reinterpret_cast<const char *>(kJpeg.data()), kJpeg.size());
+  const auto image = Image::from_encoded(bytes);
+  require(image && image->width() == 4 && image->height() == 2, "解码出 4x2 的 JPEG");
+  const auto pixels = image->pixels();
+  require(pixels[0] > 230 && pixels[1] < 30 && pixels[2] < 30, "第一个像素为红色");
+  require(pixels[4] < 30 && pixels[5] > 220 && pixels[6] < 30, "第二个像素为绿色");
+  require(pixels[8] < 30 && pixels[9] < 30 && pixels[10] > 220, "第三个像素为蓝色");
+  require(pixels[15] == 255 && pixels[19] == 255, "白色与黑色像素不透明");
+  require(Image::from_encoded("not an image") == nullptr, "无法识别的数据返回空");
+}
+
+/** 验证 mipmap 链的层数、尺寸、降采样结果与缩小绘制时的采样。 */
+void test_mipmap_chain() {
+  std::vector<std::uint8_t> rgba(4 * 4 * 4);
+  for (int y = 0; y < 4; ++y) {
+    for (int x = 0; x < 4; ++x) {
+      const bool red = x < 2;
+      std::uint8_t *const px = rgba.data() + (y * 4 + x) * 4;
+      px[0] = red ? 255 : 0;
+      px[1] = 0;
+      px[2] = red ? 0 : 255;
+      px[3] = 255;
+    }
+  }
+  const auto image = Image::from_rgba(4, 4, rgba, true);
+  require(image->level_count() == 3, "4x4 图像有 3 级 mipmap");
+  std::uint32_t width = 0;
+  std::uint32_t height = 0;
+  const auto second = image->level(1, &width, &height);
+  require(width == 2 && height == 2, "第二级为 2x2");
+  require(second[0] > 240 && second[2] < 16, "第二级在纯色区块内保持原色");
+  const auto third = image->level(2, &width, &height);
+  require(width == 1 && height == 1 && third[0] > 120 && third[0] < 136, "第三级为 1x1 的紫色");
+  require(image->level(9).size() == 4, "越界层级取最后一层");
+
+  // 缩小到 1x1 时应取到平均色，而不是红蓝中的某一种
+  Surface surface(1, 1);
+  surface.draw([&](Canvas *canvas) {
+    canvas->draw_image_rect(image, Rect::make_wh(1.0f, 1.0f));
+  });
+  surface.readback();
+  const auto color = surface.pixel(0, 0);
+  const auto red = (color >> 16u) & 0xFFu;
+  const auto blue = color & 0xFFu;
+  require(red > 118 && red < 138 && blue > 118 && blue < 138, "缩小绘制使用 mipmap 得到平均色");
+}
+
+/** 验证路径填充的抗锯齿，以及半透明折线描边在拐角处不叠加变深。 */
+void test_path_fill_and_stroke() {
+  PathBuilder triangle_builder;
+  triangle_builder.move_to(2, 2).line_to(30, 2).line_to(2, 30).close();
+  Surface fill(32, 32);
+  fill.draw([&](Canvas *canvas) {
+    Paint paint;
+    paint.set_color(colors::white);
+    canvas->draw_path(triangle_builder.detach(), paint);
+  });
+  fill.readback();
+  require(fill.alpha(4, 4) == 255, "三角形内部被填充");
+  require(fill.alpha(28, 28) == 0, "三角形外部保持透明");
+  require(fill.ink(20) - fill.ink(235) > 10, "斜边存在抗锯齿过渡像素");
+
+  PathBuilder line_builder;
+  line_builder.move_to(4, 16).line_to(16, 6).line_to(28, 16);
+  Surface stroke(32, 32);
+  stroke.draw([&](Canvas *canvas) {
+    Paint paint;
+    paint.set_color(from_argb(128, 255, 0, 0));
+    paint.set_style(PaintStyle::Stroke);
+    paint.set_stroke_width(4.0f);
+    paint.set_stroke_cap(StrokeCap::Round);
+    paint.set_stroke_join(StrokeJoin::Round);
+    canvas->draw_path(line_builder.detach(), paint);
+  });
+  stroke.readback();
+  // 该像素同时落在两条线段的圆头范围之内，是描边片段的接缝处
+  {
+    std::string row;
+    for (std::uint32_t x = 11; x <= 20; ++x) {
+      row += std::format(" {:3}", stroke.alpha(x, 7));
+    }
+    const auto joint = stroke.alpha(15, 7);
+    require(
+      joint >= 120 && joint <= 136,
+      std::format("拐角处透明度不被叠加，实际 {}，第 7 行{}", joint, row)
+    );
+  }
+  require(stroke.alpha(10, 12) >= 120 && stroke.alpha(10, 12) <= 136, "线段中部透明度正确");
+  require(stroke.alpha(16, 20) == 0 && stroke.alpha(16, 30) == 0, "折线之外没有像素");
+}
+
+/** 验证旋转变换下的矩形，以及椭圆的范围。 */
+void test_rotate_and_oval() {
+  Surface surface(40, 40);
+  surface.draw([&](Canvas *canvas) {
+    canvas->save();
+    canvas->translate(20, 20);
+    canvas->rotate(90.0f);
+    Paint paint;
+    paint.set_color(colors::white);
+    // 竖长条旋转 90 度后成为横长条
+    canvas->draw_rect(Rect::make_xywh(-4, -14, 8, 28), paint);
+    canvas->restore();
+    Paint red;
+    red.set_color(colors::red);
+    canvas->draw_oval(Rect::make_xywh(2, 2, 8, 16), red);
+  });
+  surface.readback();
+  require(surface.pixel(20, 20) == 0xFFFFFFFFu, "旋转矩形中心被填充");
+  require(surface.alpha(32, 20) == 255 && surface.alpha(8, 20) == 255, "旋转后矩形横向延伸");
+  require(surface.alpha(20, 26) == 0 && surface.alpha(20, 13) == 0, "旋转后矩形纵向只有 8 像素");
+  require(surface.pixel(6, 10) == 0xFFFF0000u, "椭圆内部为红色");
+  require(surface.alpha(8, 10) == 255, "椭圆右侧内部被填充");
+  require(surface.alpha(2, 2) == 0, "椭圆外接矩形角落透明");
+}
+
+/** 验证描边文字沿字形轮廓展开，而不是同色重复填充。 */
+void test_stroked_text() {
+  const auto blob = TextBlob::make("国A", font::default_font());
+  require(blob != nullptr, "创建文本块");
+  Surface plain(120, 48);
+  Surface outlined(120, 48);
+  plain.draw([&](Canvas *canvas) {
+    Paint paint;
+    paint.set_color(colors::white);
+    canvas->draw_text_blob(blob, 8, 36, paint);
+  });
+  outlined.draw([&](Canvas *canvas) {
+    Paint paint;
+    paint.set_color(colors::white);
+    paint.set_style(PaintStyle::Stroke);
+    paint.set_stroke_width(4.0f);
+    canvas->draw_text_blob(blob, 8, 36, paint);
+  });
+  plain.readback();
+  outlined.readback();
+  require(plain.ink() > 200, "填充文字有输出");
+  require(outlined.ink() > plain.ink() * 13 / 10, "描边显著扩大字形的覆盖范围");
+}
+
+/** 验证模糊图层：中心保持不透明，边缘外侧出现过渡，总不透明度守恒。 */
+void test_blur_layer() {
+  Surface surface(64, 64);
+  surface.draw([&](Canvas *canvas) {
+    const Rect bounds = Rect::make_xywh(8, 8, 48, 48);
+    Paint layer;
+    layer.set_blur_sigma(4.0f);
+    canvas->save_layer(&bounds, &layer);
+    Paint white;
+    white.set_color(colors::white);
+    canvas->draw_rect(Rect::make_xywh(24, 24, 16, 16), white);
+    canvas->restore();
+  });
+  surface.readback();
+  // 16x16 的方块用 sigma 4 模糊后，中心仍接近不透明：两个方向各剩约 95.4%
+  const auto center = surface.alpha(32, 32);
+  require(center > 220 && center < 245, std::format("模糊图层中心接近不透明，实际 {}", center));
+  const auto edge = surface.alpha(41, 32);
+  require(edge > 20 && edge < 235, std::format("矩形边缘外侧出现模糊过渡，实际 {}", edge));
+  require(surface.alpha(56, 32) == 0 && surface.alpha(2, 2) == 0, "远离矩形处透明");
+  require(
+    std::abs(surface.alpha_sum() - 16.0 * 16.0 * 255.0) < 0.12 * 16.0 * 16.0 * 255.0,
+    std::format("模糊前后总不透明度守恒，实际 {}", surface.alpha_sum())
+  );
+}
+
+/** 验证大半径模糊按模糊半径降低图层分辨率后，结果与高斯公式一致。 */
+void test_blur_downscaled() {
+  Surface surface(160, 160);
+  surface.draw([&](Canvas *canvas) {
+    const Rect bounds = Rect::make_xywh(24, 24, 112, 112);
+    Paint layer;
+    layer.set_blur_sigma(16.0f);
+    canvas->save_layer(&bounds, &layer);
+    Paint white;
+    white.set_color(colors::white);
+    canvas->draw_rect(Rect::make_xywh(72, 72, 16, 16), white);
+    canvas->restore();
+  });
+  surface.readback();
+  // 两个方向各剩 2 * Φ(0.5) - 1 ≈ 38.3%，乘积约 14.7%
+  const auto center = surface.alpha(80, 80);
+  require(
+    center > 25 && center < 50, std::format("降采样模糊的中心亮度符合高斯公式，实际 {}", center)
+  );
+  require(surface.alpha(28, 80) == 0, "超出核半径的位置没有输出");
+  require(
+    std::abs(surface.alpha_sum() - 16.0 * 16.0 * 255.0) < 0.12 * 16.0 * 16.0 * 255.0,
+    std::format("降采样模糊前后总不透明度守恒，实际 {}", surface.alpha_sum())
+  );
+}
+
+/** 验证同一帧内先后打开尺寸不同的两个模糊图层，各自的输出都保留在目标上。 */
+void test_blur_layer_sequence() {
+  Surface surface(360, 250);
+  surface.draw([&](Canvas *canvas) {
+    Paint background;
+    background.set_color(0xFF1E2228);
+    canvas->draw_rect(Rect::make_wh(360.0f, 250.0f), background);
+
+    const Rect glow_bounds = Rect::make_xywh(30, 10, 320, 230);
+    Paint glow_layer;
+    glow_layer.set_blur_sigma(16.0f);
+    canvas->save_layer(&glow_bounds, &glow_layer);
+    Paint glow;
+    glow.set_color(from_argb(255, 255, 76, 119));
+    canvas->draw_oval(Rect::make_xywh(40, 20, 140, 90), glow);
+    canvas->restore();
+
+    const Rect shadow_bounds = Rect::make_xywh(30, 30, 320, 220);
+    Paint shadow_layer;
+    shadow_layer.set_blur_sigma(6.0f);
+    canvas->save_layer(&shadow_bounds, &shadow_layer);
+    Paint shadow;
+    shadow.set_color(0xFF000000);
+    canvas->draw_round_rect(Rect::make_xywh(50, 46, 280, 170), 14.0f, 14.0f, shadow);
+    canvas->restore();
+  });
+  surface.readback();
+  const auto above = surface.pixel(100, 26);
+  require(
+    (above >> 16u & 0xFFu) > (above & 0xFFu) + 40,
+    std::format("第一个图层的粉色辉光保留在目标上，实际 {:08X}", above)
+  );
+}
+
+/**
+ * 验证路径抗锯齿的边缘覆盖率以真实轮廓为中心：形状不会被撑粗或在平滑拐角处发虚，
+ * 被切成两个三角形的细描边梯形两侧都参与覆盖计算。
+ */
+void test_stroke_edge_coverage() {
+  const auto check =
+    [&](
+      const std::uint32_t actual,
+      const std::uint32_t low,
+      const std::uint32_t high,
+      const std::string_view what
+    ) {
+      require(
+        actual >= low && actual <= high,
+        std::format("{}，实际 {}，应在 [{}, {}]", what, actual, low, high)
+      );
+    };
+  {
+    // 整数坐标上的 2px 直线恰好覆盖两行像素，相邻行完全透明
+    Surface surface(16, 16);
+    surface.draw([&](Canvas *canvas) {
+      PathBuilder line;
+      line.move_to(2, 4).line_to(14, 4);
+      Paint paint;
+      paint.set_color(colors::red);
+      paint.set_style(PaintStyle::Stroke);
+      paint.set_stroke_width(2.0f);
+      canvas->draw_path(line.detach(), paint);
+    });
+    surface.readback();
+    check(surface.alpha(8, 2), 0, 0, "直线上方一行应透明");
+    check(surface.alpha(8, 3), 255, 255, "直线第一行应不透明");
+    check(surface.alpha(8, 4), 255, 255, "直线第二行应不透明");
+    check(surface.alpha(8, 5), 0, 0, "直线下方一行应透明");
+  }
+  {
+    // 半透明 1px 圆环：顶部内外各一行约半覆盖，圆心空洞透明
+    Surface surface(16, 16);
+    surface.draw([&](Canvas *canvas) {
+      PathBuilder circle;
+      circle.move_to(14, 8);
+      circle.cubic_to(14, 11.3f, 11.3f, 14, 8, 14);
+      circle.cubic_to(4.7f, 14, 2, 11.3f, 2, 8);
+      circle.cubic_to(2, 4.7f, 4.7f, 2, 8, 2);
+      circle.cubic_to(11.3f, 2, 14, 4.7f, 14, 8);
+      circle.close();
+      Paint paint;
+      paint.set_color(from_argb(128, 0, 255, 0));
+      paint.set_style(PaintStyle::Stroke);
+      paint.set_stroke_width(1.0f);
+      canvas->draw_path(circle.detach(), paint);
+    });
+    surface.readback();
+    check(surface.alpha(8, 0), 0, 0, "圆环外侧应透明");
+    check(surface.alpha(8, 1), 35, 95, "圆环顶部外行半覆盖");
+    check(surface.alpha(8, 2), 35, 95, "圆环顶部内行半覆盖");
+    check(surface.alpha(8, 3), 0, 0, "圆环内侧应透明");
+    check(surface.alpha(8, 8), 0, 0, "圆环圆心应透明");
+  }
+  {
+    // 显式正 64 边形：顶点在 (8,2)，外偏移线在 x=7.5 与 8.5 处均距像素中心约 0.02px
+    Surface surface(16, 16);
+    surface.draw([&](Canvas *canvas) {
+      PathBuilder polygon;
+      constexpr int kSides = 64;
+      for (int i = 0; i < kSides; ++i) {
+        const float angle = 6.2831853f * static_cast<float>(i) / static_cast<float>(kSides);
+        const float x = 8.0f + 6.0f * std::cos(angle);
+        const float y = 8.0f + 6.0f * std::sin(angle);
+        if (i == 0) {
+          polygon.move_to(x, y);
+        } else {
+          polygon.line_to(x, y);
+        }
+      }
+      polygon.close();
+      Paint paint;
+      paint.set_color(from_argb(128, 0, 255, 0));
+      paint.set_style(PaintStyle::Stroke);
+      paint.set_stroke_width(1.0f);
+      canvas->draw_path(polygon.detach(), paint);
+    });
+    surface.readback();
+    check(surface.alpha(7, 1), 50, 72, "64 边形顶部左侧半覆盖");
+    check(surface.alpha(8, 1), 50, 72, "64 边形顶部右侧半覆盖");
+    check(surface.alpha(6, 2), 80, 100, "64 边形左上内缘");
+    check(surface.alpha(9, 2), 80, 100, "64 边形右上内缘");
+    check(surface.alpha(8, 8), 0, 0, "64 边形圆心应透明");
+  }
+}
+
+/** 验证透明度图层把内容作为整体合成，重叠部分不叠加变深。 */
+void test_alpha_layer() {
+  Surface surface(32, 32);
+  surface.draw([&](Canvas *canvas) {
+    canvas->save_layer_alpha(0.5f);
+    Paint red;
+    red.set_color(colors::red);
+    canvas->draw_rect(Rect::make_xywh(2, 2, 12, 12), red);
+    canvas->draw_rect(Rect::make_xywh(8, 8, 12, 12), red);
+    canvas->restore();
+    Paint white;
+    white.set_color(colors::white);
+    canvas->draw_rect(Rect::make_xywh(20, 2, 8, 8), white);
+  });
+  surface.readback();
+  require(surface.alpha(4, 4) >= 127 && surface.alpha(4, 4) <= 129, "图层内单层像素为半透明");
+  require(surface.alpha(10, 10) >= 127 && surface.alpha(10, 10) <= 129, "图层内重叠区域不叠加变深");
+  require(surface.pixel(24, 6) == 0xFFFFFFFFu, "图层外的绘制不受影响");
+}
+
+/** 验证 SVG 的描边、不透明度、圆弧路径、currentColor，以及加载失败的处理。 */
+void test_svg_rendering() {
+  using yuri::ui::render::RenderSvg;
+  const auto path = Surface::write_svg(
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+    <path d="M2 4 H14" stroke="#ff0000" stroke-width="2"/>
+    <circle cx="8" cy="8" r="6" fill="none" stroke="#00ff00" stroke-width="1" opacity="0.5"/>
+    <path d="M3 13 A 5 5 0 0 1 13 13 Z" fill="currentColor"/>
+  </svg>)"
+  );
+  RenderSvg icon(path.string());
+  const auto missing = yuri::ui::render::load_svg(
+    (std::filesystem::temp_directory_path() / "pixel-journey-missing.svg").string()
+  );
+  std::filesystem::remove(path);
+  require(missing == nullptr, "不存在的 SVG 返回空文档");
+  require(icon.valid() && icon.width() == 16.0f && icon.height() == 16.0f, "加载 SVG 及其尺寸");
+  icon.set_color(colors::blue);
+
+  Surface surface(16, 16);
+  surface.draw([&](Canvas *canvas) {
+    icon.draw(canvas);
+  });
+  surface.readback();
+  require(surface.pixel(8, 4) == 0xFFFF0000u, "红色横线不透明");
+  {
+    const auto top = surface.alpha(8, 2);
+    require(top > 40 && top < 90, std::format("半透明圆周在顶部，实际 {}", top));
+  }
+  require(surface.alpha(0, 0) == 0, "角落透明");
+  require(surface.pixel(8, 10) == 0xFF0000FFu, "填充路径使用 currentColor");
+}
+
+/** 验证字体度量接口，以及关闭 hinting 后的线性度量和亚像素相位。 */
+void test_font_metrics() {
+  Font font = font::default_font();
+  font.set_size(20.0f);
+  const FontMetrics hinted = font.metrics();
+  require(
+    hinted.ascent > 0.0f && hinted.descent > 0.0f
+      && hinted.height >= hinted.ascent + hinted.descent,
+    "行度量有效"
+  );
+  require(std::abs(hinted.height - font.spacing()) < 1.0e-3f, "行高等于推荐行距");
+
+  Font smooth = font;
+  smooth.set_hinting(false);
+  smooth.set_subpixel(true);
+  const FontMetrics linear = smooth.metrics();
+  require(linear.ascent > 0.0f && linear.height > 0.0f, "线性度量有效");
+  const auto blob = TextBlob::make("首页 A", smooth);
+  require(blob && blob->glyphs(2).size() == blob->glyphs(0).size(), "亚像素相位不改变字形数量");
+}
+
+/** 用例入口。 */
+using TestFn = void (*)(); // 测试函数
+
+/** 单个测试用例。 */
+struct TestCase {
+  std::string_view id;  // 用例标识
+  TestFn run = nullptr; // 用例入口
+};
+
+constexpr std::array kTestCases {
+  TestCase { "jpeg_decode", test_jpeg_decode },
+  TestCase { "mipmap_chain", test_mipmap_chain },
+  TestCase { "path_fill_and_stroke", test_path_fill_and_stroke },
+  TestCase { "rotate_and_oval", test_rotate_and_oval },
+  TestCase { "stroked_text", test_stroked_text },
+  TestCase { "blur_layer", test_blur_layer },
+  TestCase { "blur_downscaled", test_blur_downscaled },
+  TestCase { "stroke_edge_coverage", test_stroke_edge_coverage },
+  TestCase { "blur_layer_sequence", test_blur_layer_sequence },
+  TestCase { "alpha_layer", test_alpha_layer },
+  TestCase { "svg_rendering", test_svg_rendering },
+  TestCase { "font_metrics", test_font_metrics },
+};
+
+} // namespace
+
+/**
+ * 运行全部渲染器测试。
+ * @return 全部通过时为 0，有用例失败为 1
+ */
+extern "C++" int main() {
+  std::size_t failed = 0;
+  for (const auto &test : kTestCases) {
+    const auto start = std::chrono::steady_clock::now();
+    try {
+      test.run();
+      const auto elapsed =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start);
+      std::println("[通过] {} ({:.1f} ms)", test.id, elapsed.count());
+    } catch (const std::exception &error) {
+      ++failed;
+      std::println("[失败] {}：{}", test.id, error.what());
+    }
+  }
+  std::println(
+    "渲染器测试：通过 {}，失败 {}，总计 {}",
+    std::size(kTestCases) - failed,
+    failed,
+    std::size(kTestCases)
+  );
+  return failed == 0 ? 0 : 1;
+}

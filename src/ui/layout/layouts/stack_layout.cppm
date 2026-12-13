@@ -2,12 +2,12 @@ export module yuri.ui.layout:stack_layout;
 
 import yuri.ui.layout.core;
 import yuri.ui.core;
-import yuri.skia.api;
+import yuri.graphics.types;
 import std;
 
-using namespace skia;
+using namespace yuri::graphics;
 
-export namespace ui::layout {
+export namespace yuri::ui::layout {
 
 /**
  * 同一时间只显示一个子控件的堆叠布局。
@@ -44,7 +44,7 @@ public:
    * @param parent 待测量的父控件
    * @return 容器内容的期望尺寸
    */
-  [[nodiscard]] SkSize measure(const Widget &parent) const override;
+  [[nodiscard]] Size measure(const Widget &parent) const override;
 
   /**
    * 获取当前子控件在父控件中的位置。
@@ -114,25 +114,25 @@ void StackLayout::apply(Widget &parent) const {
   // 拉伸的子控件填满扣除外边距的区域，其余对齐方式使用不超过可用区域的期望尺寸。
   const auto width = horizontal == HorizontalAlignment::Stretch ?
                        available_width :
-                       std::min(desired.width(), available_width);
+                       std::min(desired.width, available_width);
   const auto height = vertical == VerticalAlignment::Stretch ?
                         available_height :
-                        std::min(desired.height(), available_height);
+                        std::min(desired.height, available_height);
   const auto child_width = constraints.clamp_width(width);
   const auto child_height = constraints.clamp_height(height);
   const auto x = margin.left + calc_aligned_offset(horizontal, available_width, child_width);
   const auto y = margin.top + calc_aligned_offset(vertical, available_height, child_height);
-  current->apply_layout_geometry(SkRect::MakeXYWH(x, y, child_width, child_height));
+  current->apply_layout_geometry(Rect::make_xywh(x, y, child_width, child_height));
 }
 
-SkSize StackLayout::measure(const Widget &parent) const {
-  auto size = SkSize::MakeEmpty();
+Size StackLayout::measure(const Widget &parent) const {
+  auto size = Size::make_empty();
   for (const auto *const child : parent.children()) {
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     size.set(
-      std::max(size.width(), desired.width() + margin.left + margin.right),
-      std::max(size.height(), desired.height() + margin.top + margin.bottom)
+      std::max(size.width, desired.width + margin.left + margin.right),
+      std::max(size.height, desired.height + margin.top + margin.bottom)
     );
   }
   return size;
@@ -175,4 +175,4 @@ Widget *StackLayout::resolve(const std::vector<Widget *> &children) const {
   return current_ = children[index_];
 }
 
-} // namespace ui::layout
+} // namespace yuri::ui::layout

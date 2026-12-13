@@ -1,14 +1,14 @@
 export module yuri.ui.components:progress_bar;
 
 import std;
-import yuri.skia.api;
+import yuri.graphics;
 import yuri.ui.render;
 import yuri.ui.core;
 
-using namespace skia;
-using ui::render::RenderBackground;
+using namespace yuri::graphics;
+using yuri::ui::render::RenderBackground;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /** 显示零到一之间的只读进度。 */
 class ProgressBar final : public Widget {
@@ -30,7 +30,7 @@ public:
    * @param track 轨道颜色
    * @param fill 进度颜色
    */
-  void set_colors(SkColor track, SkColor fill);
+  void set_colors(Color track, Color fill);
 
   /** 更新进度条轨道和填充的尺寸。 */
   void layout_children() override;
@@ -39,7 +39,7 @@ public:
    * 绘制轨道和进度。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
   RenderBackground track_; // 进度轨道
@@ -60,7 +60,7 @@ void ProgressBar::set_progress(const float progress) {
   mark_layout_dirty();
 }
 
-void ProgressBar::set_colors(const SkColor track, const SkColor fill) {
+void ProgressBar::set_colors(const Color track, const Color fill) {
   track_.set_color(track);
   fill_.set_color(fill);
   request_repaint();
@@ -69,12 +69,12 @@ void ProgressBar::set_colors(const SkColor track, const SkColor fill) {
 void ProgressBar::layout_children() {
   radius_ = height() * 0.5f;
   track_.update(local_bounds());
-  fill_.update(SkRect::MakeWH(width() * progress_, height()));
+  fill_.update(Rect::make_wh(width() * progress_, height()));
 }
 
-void ProgressBar::paint(SkCanvas *canvas) {
+void ProgressBar::paint(Canvas *canvas) {
   track_.draw(canvas);
   if (progress_ > 0.0f) fill_.draw(canvas);
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components

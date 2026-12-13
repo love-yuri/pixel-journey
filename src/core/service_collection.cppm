@@ -6,13 +6,14 @@ export module yuri.core:service_collection;
 
 import std;
 
-class ServiceCollection {
+namespace yuri {
 
+class ServiceCollection {
 public:
-  ServiceCollection(const ServiceCollection&) = delete;
-  ServiceCollection& operator=(const ServiceCollection&) = delete;
-  ServiceCollection(ServiceCollection&&) = delete;
-  ServiceCollection& operator=(ServiceCollection&&) = delete;
+  ServiceCollection(const ServiceCollection &) = delete;
+  ServiceCollection &operator=(const ServiceCollection &) = delete;
+  ServiceCollection(ServiceCollection &&) = delete;
+  ServiceCollection &operator=(ServiceCollection &&) = delete;
 
   ServiceCollection() = default;
   virtual ~ServiceCollection() = default;
@@ -23,8 +24,8 @@ public:
    * @return 返回获取到的服务
    */
   template <typename T>
-  T* get_required_service() {
-    if (auto* service = get_service<T>()) {
+  T *get_required_service() {
+    if (auto *service = get_service<T>()) {
       return service;
     }
 
@@ -38,7 +39,7 @@ public:
    * @return 返回获取到的服务
    */
   template <typename T>
-  T* get_service() {
+  T *get_service() {
     const auto type = std::type_index(typeid(T));
     std::lock_guard lock(mutex_);
 
@@ -48,7 +49,7 @@ public:
           iter->second.pointer = new T();
         }
       }
-      return static_cast<T*>(iter->second.pointer);
+      return static_cast<T *>(iter->second.pointer);
     }
 
     return nullptr;
@@ -103,8 +104,8 @@ public:
 
 private:
   struct IocEntity {
-    void* pointer;          // 实例指针
-    void (*destroy)(void*); // 销毁函数
+    void *pointer;           // 实例指针
+    void (*destroy)(void *); // 销毁函数
 
     ~IocEntity() {
       if (destroy && pointer) {
@@ -115,9 +116,11 @@ private:
     }
   };
 
-  std::unordered_map<std::type_index, IocEntity> injector_{};  // 注入容器
-  std::mutex mutex_;                                           // 服务锁
+  std::unordered_map<std::type_index, IocEntity> injector_; // 注入容器
+  std::mutex mutex_;                                        // 服务锁
 };
 
 // 导出全局注射器
 export ServiceCollection injector;
+
+} // namespace yuri

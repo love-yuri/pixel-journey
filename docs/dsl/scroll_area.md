@@ -1,15 +1,15 @@
 # ScrollArea 滚动区域
 
-`ScrollArea` → `ScrollAreaNode`（`src/ui/dsl/scroll_area_node.cppm`），控件
-`ui::components::ScrollArea`：子节点垂直堆叠，超出高度时滚轮滚动并显示自动淡出的滚动条。
+`ScrollArea` → `ScrollAreaNode`（`src/ui/dsl/scroll_area.cppm`），控件
+`yuri::ui::components::ScrollArea`：子节点垂直堆叠，超出高度时滚轮滚动并显示自动淡出的滚动条。
 
 ```cpp
-ui::components::ScrollArea *list = nullptr;
+yuri::ui::components::ScrollArea *list = nullptr;
 dsl::mount_into(
   parent,
   dsl::ScrollArea()
     .spacing(6)
-    .padding(ui::layout::Insets(12.0f, 16.0f))
+    .padding(yuri::ui::layout::Insets(12.0f, 16.0f))
     .height(420)
     .ref(list)
     .children(dsl::Label("第一项"), dsl::Label("第二项"))

@@ -61,11 +61,11 @@ scroll_changed.emit(offset);
 - 控件用 `connect` / `bind` / `forwarded_signal` / `events()`，其它对象用 `Scope` 成员；
   两者都放在成员列表最后，保证先断开再析构别的成员。
 - 手动断开：`Connection::disconnect()`、`Scope::clear()`。
-- 槽在**发射线程**同步执行；后台线程发射要自己 `ui::dispatcher.post` 切回 UI 线程。
+- 槽在**发射线程**同步执行；后台线程发射要自己 `yuri::ui::dispatcher.post` 切回 UI 线程。
 - 发送期间新增的槽下一轮才执行，断开的槽立即失效。
 
 ## 现有信号
 
 `Button::clicked`、`ScrollArea::scroll_changed`、`PageView::page_changed`、
-`ContextMenu::item_clicked`、`theme::theme_changed()`、`glfw::Window::closed`。
+`ContextMenu::item_clicked`、`theme::theme_changed()`、`yuri::ui::Window::closed`。
 `Property<T>` 的值变化经 `bind(slot)` 订阅（立即回放一次，之后变化再调）。

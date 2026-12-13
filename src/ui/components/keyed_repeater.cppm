@@ -6,12 +6,12 @@ export module yuri.ui.components:keyed_repeater;
 
 import std;
 import yuri.ui.core;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.layout.core;
 
-using namespace skia;
-using ui::layout::Layout;
-using ui::Widget;
+using namespace yuri::graphics;
+using yuri::ui::layout::Layout;
+using yuri::ui::Widget;
 
 /** 按可见子控件的期望高度垂直堆叠的动态列表布局。 */
 class RepeaterLayout final : public Layout<Widget> {
@@ -27,10 +27,10 @@ public:
    * @param parent 拥有此布局的列表控件
    * @return 列表内容期望尺寸
    */
-  [[nodiscard]] SkSize measure(const Widget &parent) const override;
+  [[nodiscard]] Size measure(const Widget &parent) const override;
 };
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /** 按稳定主键创建、复用和销毁子控件的动态列表。 */
 class KeyedRepeater final : public Widget {
@@ -74,9 +74,9 @@ private:
   std::unordered_map<Key, Widget *> items_; // 主键到子控件的映射
 };
 
-} // namespace ui::components
+} // namespace yuri::ui::components
 
-namespace ui::components {
+namespace yuri::ui::components {
 
 KeyedRepeater::KeyedRepeater(Factory factory, Widget *parent) :
   Widget(parent), factory_(std::move(factory)) {
@@ -116,7 +116,7 @@ void KeyedRepeater::set_spacing(const float spacing) const {
   layout<RepeaterLayout>()->set_spacing(std::max(0.0f, spacing));
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components
 
 void RepeaterLayout::apply(Widget &parent) const {
   float y = 0.0f;
@@ -135,13 +135,13 @@ void RepeaterLayout::apply(Widget &parent) const {
     const auto &constraints = child->size_constraints();
     const float available_width = std::max(0.0f, parent.width() - margin.left - margin.right);
     const float width = constraints.clamp_width(available_width);
-    const float height = constraints.clamp_height(desired.height());
-    child->apply_layout_geometry(SkRect::MakeXYWH(margin.left, y + margin.top, width, height));
+    const float height = constraints.clamp_height(desired.height);
+    child->apply_layout_geometry(Rect::make_xywh(margin.left, y + margin.top, width, height));
     y += height + margin.top + margin.bottom;
   }
 }
 
-SkSize RepeaterLayout::measure(const Widget &parent) const {
+Size RepeaterLayout::measure(const Widget &parent) const {
   float width = 0.0f;
   float height = 0.0f;
   bool first = true;
@@ -156,8 +156,8 @@ SkSize RepeaterLayout::measure(const Widget &parent) const {
 
     const auto desired = child->desired_size();
     const auto margin = child->margin();
-    width = std::max(width, desired.width() + margin.left + margin.right);
-    height += desired.height() + margin.top + margin.bottom;
+    width = std::max(width, desired.width + margin.left + margin.right);
+    height += desired.height + margin.top + margin.bottom;
   }
-  return SkSize::Make(width, height);
+  return Size::make(width, height);
 }

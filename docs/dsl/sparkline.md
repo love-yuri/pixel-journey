@@ -1,11 +1,11 @@
 # Sparkline 折线趋势
 
-`Sparkline` → `SparklineNode`（`src/ui/dsl/sparkline_node.cppm`），控件
-`ui::components::Sparkline`：固定长度采样数据的轻量折线图。
+`Sparkline` → `SparklineNode`（`src/ui/dsl/sparkline.cppm`），控件
+`yuri::ui::components::Sparkline`：固定长度采样数据的轻量折线图。
 
 ```cpp
-ui::components::Sparkline *fps_chart = nullptr;
-auto &colors = ui::theme::theme().colors;
+yuri::ui::components::Sparkline *fps_chart = nullptr;
+auto &colors = yuri::ui::theme::theme().colors;
 dsl::mount_into(
   parent,
   dsl::Sparkline()

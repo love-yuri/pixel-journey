@@ -27,6 +27,12 @@ if (BUILD_TESTING)
   add_subdirectory(test)
 endif ()
 
+# 构建性能基准测试
+option(BUILD_BENCHMARK "Build the rendering benchmark." OFF)
+if (BUILD_BENCHMARK)
+  add_subdirectory(bench)
+endif ()
+
 # 配置模块支持
 target_sources(yuri_lib
     PUBLIC

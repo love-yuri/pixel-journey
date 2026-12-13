@@ -7,7 +7,7 @@ import :button;
 import :page_view;
 import :splitter;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /** 将可调宽度的侧栏、导航按钮和页面容器组合为一个控件。 */
 class NavigationView : public Splitter {
@@ -78,4 +78,4 @@ void NavigationView::Link::activate() const {
   pages.show_page(id);
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components

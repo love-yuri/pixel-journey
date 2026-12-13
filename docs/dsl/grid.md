@@ -1,14 +1,14 @@
 # Grid 等分网格
 
-`Grid` → `GridNode`（`src/ui/dsl/grid_node.cppm`），创建通用 `Widget` 并设置
+`Grid` → `GridNode`（`src/ui/dsl/grid.cppm`），创建通用 `Widget` 并设置
 `UniformGridLayout`：按列等分，单元格等宽等高，行优先填充。
 
 ```cpp
 dsl::Grid(4).spacing(12).children(
-  dsl::Label("每日推荐").content_align(ui::layout::Alignment::Center),
-  dsl::Label("排行榜").content_align(ui::layout::Alignment::Center),
-  dsl::Label("收藏").content_align(ui::layout::Alignment::Center),
-  dsl::Label("最近播放").content_align(ui::layout::Alignment::Center)
+  dsl::Label("每日推荐").content_align(yuri::ui::layout::Alignment::Center),
+  dsl::Label("排行榜").content_align(yuri::ui::layout::Alignment::Center),
+  dsl::Label("收藏").content_align(yuri::ui::layout::Alignment::Center),
+  dsl::Label("最近播放").content_align(yuri::ui::layout::Alignment::Center)
 );
 ```
 

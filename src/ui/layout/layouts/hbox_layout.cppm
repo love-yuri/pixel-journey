@@ -6,10 +6,10 @@ export module yuri.ui.layout:hbox_layout;
 
 import yuri.ui.layout.core;
 import yuri.ui.core;
-import yuri.skia.api;
+import yuri.graphics.types;
 import std;
 
-export namespace ui::layout {
+export namespace yuri::ui::layout {
 
 /** 水平排列子控件的布局策略。 */
 class HBoxLayout : public Layout<Widget> {
@@ -34,7 +34,7 @@ public:
    * @param parent 待测量的父控件
    * @return 容器内容的期望尺寸
    */
-  [[nodiscard]] skia::SkSize measure(const Widget &parent) const override;
+  [[nodiscard]] yuri::graphics::Size measure(const Widget &parent) const override;
 
 private:
   HorizontalAlignment horizontal_alignment_ = HorizontalAlignment::Stretch; // 整组子控件的水平对齐
@@ -63,12 +63,12 @@ void HBoxLayout::apply(Widget &parent) const {
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     reserved_width += margin.left + margin.right;
-    total_width += desired.width();
+    total_width += desired.width;
     items.push_back(
       {
         .child = child,
-        .desired_height = desired.height(),
-        .width = desired.width(),
+        .desired_height = desired.height,
+        .width = desired.width,
       }
     );
   }
@@ -149,27 +149,29 @@ void HBoxLayout::apply(Widget &parent) const {
     const auto child_height = item.child->size_constraints().clamp_height(height);
     const auto y = margin.top + calc_aligned_offset(alignment, available_height, child_height);
     x += margin.left;
-    item.child->apply_layout_geometry(skia::SkRect::MakeXYWH(x, y, item.width, child_height));
+    item.child->apply_layout_geometry(
+      yuri::graphics::Rect::make_xywh(x, y, item.width, child_height)
+    );
     x += item.width + margin.right + spacing_;
   }
 }
 
-skia::SkSize HBoxLayout::measure(const Widget &parent) const {
+yuri::graphics::Size HBoxLayout::measure(const Widget &parent) const {
   float w = 0.f, h = 0.f;
   std::size_t count = 0;
   for (const auto *const child : parent.children()) {
     if (!child->visible()) continue;
     const auto desired = child->desired_size();
     const auto margin = child->margin();
-    const auto width = std::max(0.f, desired.width() + margin.left + margin.right);
-    const auto height = std::max(0.f, desired.height() + margin.top + margin.bottom);
+    const auto width = std::max(0.f, desired.width + margin.left + margin.right);
+    const auto height = std::max(0.f, desired.height + margin.top + margin.bottom);
     w += width;
     h = std::max(h, height);
     if (count++ > 0) {
       w += spacing_;
     }
   }
-  return skia::SkSize::Make(w, h);
+  return yuri::graphics::Size::make(w, h);
 }
 
-} // namespace ui::layout
+} // namespace yuri::ui::layout

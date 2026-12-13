@@ -1,7 +1,9 @@
 .idea/
 build/
+build-*/
 *-build-*/
 *.user
 .vs/
 .cache/
 .claude/
+bk/

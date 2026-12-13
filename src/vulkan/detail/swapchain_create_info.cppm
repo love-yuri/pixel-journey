@@ -68,7 +68,8 @@ struct swapchain_create_info : SwapchainCreateInfoKHR {
     const ColorSpaceKHR color_space,
     const Extent2D &image_extent,
     const SurfaceTransformFlagBitsKHR pre_transform,
-    const CompositeAlphaFlagBitsKHR composite_alpha = CompositeAlphaFlagBitsKHR::eOpaque
+    const CompositeAlphaFlagBitsKHR composite_alpha = CompositeAlphaFlagBitsKHR::eOpaque,
+    const PresentModeKHR present_mode = PresentModeKHR::eFifo
   ) {
     /// 目标呈现 Surface
     surface = surface_khr;
@@ -93,9 +94,7 @@ struct swapchain_create_info : SwapchainCreateInfoKHR {
      * - eColorAttachment：作为渲染目标
      * - eTransferDst   ：允许拷贝/清屏操作
      */
-    imageUsage =
-      ImageUsageFlagBits::eColorAttachment |
-      ImageUsageFlagBits::eTransferDst;
+    imageUsage = ImageUsageFlagBits::eColorAttachment | ImageUsageFlagBits::eTransferDst;
 
     /// 独占模式，适用于单队列族访问
     imageSharingMode = SharingMode::eExclusive;
@@ -106,12 +105,12 @@ struct swapchain_create_info : SwapchainCreateInfoKHR {
     /// 合成 Alpha 模式，透明窗口由调用方传入预乘模式
     compositeAlpha = composite_alpha;
 
-    /// 呈现模式：FIFO（垂直同步，保证可用）
-    presentMode = PresentModeKHR::eFifo;
+    /// 呈现模式
+    presentMode = present_mode;
 
     /// 被遮挡像素是否可以被丢弃（通常开启）
     clipped = true;
   }
 };
 
-}
+} // namespace vk::detail

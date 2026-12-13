@@ -1,18 +1,18 @@
 # Divider 分隔线
 
-`Divider` → `DividerNode`（`src/ui/dsl/divider_node.cppm`），控件 `ui::components::Divider`，水平线。
+`Divider` → `DividerNode`（`src/ui/dsl/divider.cppm`），控件 `yuri::ui::components::Divider`，水平线。
 
 ```cpp
 dsl::VBox().spacing(10).children(
   dsl::Label("播放列表").size(18),
-  dsl::Divider().color(ui::theme::theme().colors.border),
-  dsl::Label("下一首").role(ui::components::LabelRole::Caption)
+  dsl::Divider().color(yuri::ui::theme::theme().colors.border),
+  dsl::Label("下一首").role(yuri::ui::components::LabelRole::Caption)
 );
 ```
 
 | 方法 | 说明 |
 |---|---|
-| `color(SkColor)` | 线条颜色，默认 `0x33ffffff` |
+| `color(yuri::graphics::Color)` | 线条颜色，默认 `0x33ffffff` |
 | `thickness(float)` | 粗细，默认 `1`，负值按 `0`；同时是期望高度 |
 | `ref(Divider *&)` | 回写指针 |
 

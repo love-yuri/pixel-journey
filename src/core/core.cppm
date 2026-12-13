@@ -3,11 +3,9 @@
 //
 export module yuri.core;
 
-export import :app_host;
 export import :signal;
 export import :type_traits;
 export import :service_collection;
-export import :service_collection;
-export import yuri.core.profiling;
-export import yuri.core.utils;
+export import yuri.profiling;
+export import yuri.utils;
 export import yuri.log;

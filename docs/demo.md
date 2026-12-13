@@ -1,8 +1,10 @@
 # 控件展示应用
 
-演示应用独立放在 `examples/` 目录，入口为 `examples/main.cpp`，后续逐步扩展为类似 Fluent Gallery 的控件展示应用。展示页面和演示交互代码放在 `examples/`，通用控件实现放在 `src/`，自动化测试放在 `test/`。
+演示应用独立放在 `examples/` 目录，入口为 `../examples/main.cpp`，后续逐步扩展为类似 Fluent Gallery 的控件展示应用。展示页面和演示交互代码放在 `examples/`，通用控件实现放在 `src/`，自动化测试放在 `test/`。
 
-当前使用 yuri_lib 的 Window、Splitter、Widget 和 Button 搭建左右分栏界面。左侧最小宽度为 300，包含“首页”按钮；右侧为预留内容的空白区域。分隔线支持拖动，按钮尚未绑定业务操作。
+当前使用 yuri_lib 的 Window、Splitter、Widget、Button 和 NotificationContainer 搭建左右分栏界面。窗口不是控件，控件树挂在 `window.content()` 上；左侧最小宽度为 300，包含“首页”和“弹出通知”按钮，右侧为预留内容的空白区域。分隔线支持拖动，指针靠近时变粗并切换为左右调整的指针形状。点击“弹出通知”在右上角显示一条通知，到达停留时间后自动消失，用来演示后台定时任务唤醒空闲的事件循环。
+
+窗口空闲时不绘制任何帧：不操作、没有动画时事件循环阻塞，指针悬停或按钮状态变化时才重绘一帧。
 
 ## 构建与运行
 
