@@ -2,16 +2,13 @@
 // Created by love-yuri on 2026/1/15.
 //
 
-module;
-// MSVC 模块中使用 SkRect 的中心计算时，需要此静态内联函数定义。
-#include "include/private/SkFloatingPoint.h"
 export module yuri.ui.layout.core:alignment;
 
-import yuri.skia.api;
+import yuri.graphics.types;
 
-using namespace skia;
+using namespace yuri::graphics;
 
-export namespace ui::layout {
+export namespace yuri::ui::layout {
 
 /**
  * 水平对齐方式，单独选择左对齐、居中、右对齐或拉伸，不使用位掩码。
@@ -41,9 +38,11 @@ enum class VerticalAlignment : unsigned char {
  * @param content_width 内容宽度
  * @return 相对于可用区域左侧的偏移，内容超出区域时可为负值
  */
-[[nodiscard]] float calc_aligned_offset(HorizontalAlignment alignment,
-                                       float available_width,
-                                       float content_width) noexcept;
+[[nodiscard]] float calc_aligned_offset(
+  HorizontalAlignment alignment,
+  float available_width,
+  float content_width
+) noexcept;
 
 /**
  * 计算内容在可用高度内的垂直偏移，不缩放或裁剪内容。
@@ -53,9 +52,11 @@ enum class VerticalAlignment : unsigned char {
  * @param content_height 内容高度
  * @return 相对于可用区域顶部的偏移，内容超出区域时可为负值
  */
-[[nodiscard]] float calc_aligned_offset(VerticalAlignment alignment,
-                                       float available_height,
-                                       float content_height) noexcept;
+[[nodiscard]] float calc_aligned_offset(
+  VerticalAlignment alignment,
+  float available_height,
+  float content_height
+) noexcept;
 
 /**
  * 水平与垂直对齐方式的组合，默认左上对齐。
@@ -94,50 +95,59 @@ struct Alignment {
    * @param content 内容的本地边界，应用返回的平移量后与目标区域对齐
    * @return 应用于内容本地坐标的平移量，不一定等于平移后内容矩形的左上角
    */
-  [[nodiscard]] SkPoint calc_aligned_position(SkRect area, SkRect content) const noexcept;
+  [[nodiscard]] Point calc_aligned_position(Rect area, Rect content) const noexcept;
 };
 
-constexpr Alignment Alignment::TopLeft = { // 左上对齐
+constexpr Alignment Alignment::TopLeft = {
+  // 左上对齐
   .horizontal = HorizontalAlignment::Left,
   .vertical = VerticalAlignment::Top,
 };
 
-constexpr Alignment Alignment::TopCenter = { // 顶部居中
+constexpr Alignment Alignment::TopCenter = {
+  // 顶部居中
   .horizontal = HorizontalAlignment::Center,
   .vertical = VerticalAlignment::Top,
 };
 
-constexpr Alignment Alignment::TopRight = { // 右上对齐
+constexpr Alignment Alignment::TopRight = {
+  // 右上对齐
   .horizontal = HorizontalAlignment::Right,
   .vertical = VerticalAlignment::Top,
 };
 
-constexpr Alignment Alignment::CenterLeft = { // 垂直居中、水平靠左
+constexpr Alignment Alignment::CenterLeft = {
+  // 垂直居中、水平靠左
   .horizontal = HorizontalAlignment::Left,
   .vertical = VerticalAlignment::Center,
 };
 
-constexpr Alignment Alignment::Center = { // 水平与垂直居中
+constexpr Alignment Alignment::Center = {
+  // 水平与垂直居中
   .horizontal = HorizontalAlignment::Center,
   .vertical = VerticalAlignment::Center,
 };
 
-constexpr Alignment Alignment::CenterRight = { // 垂直居中、水平靠右
+constexpr Alignment Alignment::CenterRight = {
+  // 垂直居中、水平靠右
   .horizontal = HorizontalAlignment::Right,
   .vertical = VerticalAlignment::Center,
 };
 
-constexpr Alignment Alignment::BottomLeft = { // 左下对齐
+constexpr Alignment Alignment::BottomLeft = {
+  // 左下对齐
   .horizontal = HorizontalAlignment::Left,
   .vertical = VerticalAlignment::Bottom,
 };
 
-constexpr Alignment Alignment::BottomCenter = { // 底部居中
+constexpr Alignment Alignment::BottomCenter = {
+  // 底部居中
   .horizontal = HorizontalAlignment::Center,
   .vertical = VerticalAlignment::Bottom,
 };
 
-constexpr Alignment Alignment::BottomRight = { // 右下对齐
+constexpr Alignment Alignment::BottomRight = {
+  // 右下对齐
   .horizontal = HorizontalAlignment::Right,
   .vertical = VerticalAlignment::Bottom,
 };
@@ -147,68 +157,56 @@ constexpr Alignment Alignment::Bottom = BottomCenter; // 底部对齐，水平�
 constexpr Alignment Alignment::Left = CenterLeft;     // 靠左对齐，垂直居中
 constexpr Alignment Alignment::Right = CenterRight;   // 靠右对齐，垂直居中
 
-} // namespace ui::layout
+} // namespace yuri::ui::layout
 
-float ui::layout::calc_aligned_offset(const HorizontalAlignment alignment,
-                                    const float available_width,
-                                    const float content_width) noexcept {
+float yuri::ui::layout::calc_aligned_offset(
+  const HorizontalAlignment alignment,
+  const float available_width,
+  const float content_width
+) noexcept {
   switch (alignment) {
     case HorizontalAlignment::Left:
-    case HorizontalAlignment::Stretch:
-      return 0.f;
-    case HorizontalAlignment::Center:
-      return (available_width - content_width) * 0.5f;
-    case HorizontalAlignment::Right:
-      return available_width - content_width;
+    case HorizontalAlignment::Stretch: return 0.f;
+    case HorizontalAlignment::Center: return (available_width - content_width) * 0.5f;
+    case HorizontalAlignment::Right: return available_width - content_width;
   }
   return 0.f;
 }
 
-float ui::layout::calc_aligned_offset(const VerticalAlignment alignment,
-                                    const float available_height,
-                                    const float content_height) noexcept {
+float yuri::ui::layout::calc_aligned_offset(
+  const VerticalAlignment alignment,
+  const float available_height,
+  const float content_height
+) noexcept {
   switch (alignment) {
     case VerticalAlignment::Top:
-    case VerticalAlignment::Stretch:
-      return 0.f;
-    case VerticalAlignment::Center:
-      return (available_height - content_height) * 0.5f;
-    case VerticalAlignment::Bottom:
-      return available_height - content_height;
+    case VerticalAlignment::Stretch: return 0.f;
+    case VerticalAlignment::Center: return (available_height - content_height) * 0.5f;
+    case VerticalAlignment::Bottom: return available_height - content_height;
   }
   return 0.f;
 }
 
-SkPoint ui::layout::Alignment::calc_aligned_position(const SkRect area,
-                                                   const SkRect content) const noexcept {
+Point yuri::ui::layout::Alignment::calc_aligned_position(
+  const Rect area,
+  const Rect content
+) const noexcept {
   float x = 0.f, y = 0.f;
 
   // 对齐对应边缘或中心，同时抵消内容边界自身的坐标偏移。
   switch (horizontal) {
     case HorizontalAlignment::Left:
-    case HorizontalAlignment::Stretch:
-      x = area.fLeft - content.fLeft;
-      break;
-    case HorizontalAlignment::Center:
-      x = area.centerX() - content.centerX();
-      break;
-    case HorizontalAlignment::Right:
-      x = area.fRight - content.fRight;
-      break;
+    case HorizontalAlignment::Stretch: x = area.left - content.left; break;
+    case HorizontalAlignment::Center: x = area.center_x() - content.center_x(); break;
+    case HorizontalAlignment::Right: x = area.right - content.right; break;
   }
 
   switch (vertical) {
     case VerticalAlignment::Top:
-    case VerticalAlignment::Stretch:
-      y = area.fTop - content.fTop;
-      break;
-    case VerticalAlignment::Center:
-      y = area.centerY() - content.centerY();
-      break;
-    case VerticalAlignment::Bottom:
-      y = area.fBottom - content.fBottom;
-      break;
+    case VerticalAlignment::Stretch: y = area.top - content.top; break;
+    case VerticalAlignment::Center: y = area.center_y() - content.center_y(); break;
+    case VerticalAlignment::Bottom: y = area.bottom - content.bottom; break;
   }
 
-  return {.fX = x, .fY = y};
+  return Point::make(x, y);
 }

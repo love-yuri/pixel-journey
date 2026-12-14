@@ -4,10 +4,10 @@
 
 export module yuri.ui.layout.core:base;
 
-import yuri.skia.api;
+import yuri.graphics.types;
 import std;
 
-export namespace ui::layout {
+export namespace yuri::ui::layout {
 
 /**
  * 布局策略基类，定义控件的排列、测量和间距接口。
@@ -30,7 +30,7 @@ public:
    * @param parent 待测量的父控件
    * @return 包含子控件外边距、不包含父控件外边距的尺寸
    */
-  [[nodiscard]] virtual skia::SkSize measure(const T &parent) const;
+  [[nodiscard]] virtual yuri::graphics::Size measure(const T &parent) const;
 
   /**
    * 设置子控件间距。
@@ -60,15 +60,15 @@ private:
 };
 
 template <typename T>
-skia::SkSize Layout<T>::measure(const T &parent) const {
-  auto size = skia::SkSize::MakeEmpty();
+yuri::graphics::Size Layout<T>::measure(const T &parent) const {
+  auto size = yuri::graphics::Size::make_empty();
   for (const auto *const child : parent.children()) {
     if (!child->visible()) continue;
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     size.set(
-      std::max(size.width(), desired.width() + margin.left + margin.right),
-      std::max(size.height(), desired.height() + margin.top + margin.bottom)
+      std::max(size.width, desired.width + margin.left + margin.right),
+      std::max(size.height, desired.height + margin.top + margin.bottom)
     );
   }
   return size;
@@ -91,4 +91,4 @@ void Layout<T>::invalidate() const noexcept {
   }
 }
 
-} // namespace ui::layout
+} // namespace yuri::ui::layout

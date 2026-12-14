@@ -6,7 +6,7 @@ export module yuri.ui.layout.core:size_constraints;
 
 import std;
 
-export namespace ui::layout {
+export namespace yuri::ui::layout {
 
 /**
  * 尺寸约束，由调用方保证 0 <= min <= max，最小值有限，上限可为正无穷。
@@ -32,12 +32,12 @@ struct SizeConstraints {
   [[nodiscard]] float clamp_height(float height) const noexcept;
 };
 
-} // namespace ui::layout
+} // namespace yuri::ui::layout
 
-float ui::layout::SizeConstraints::clamp_width(const float width) const noexcept {
+float yuri::ui::layout::SizeConstraints::clamp_width(const float width) const noexcept {
   return std::clamp(width, min_w, max_w);
 }
 
-float ui::layout::SizeConstraints::clamp_height(const float height) const noexcept {
+float yuri::ui::layout::SizeConstraints::clamp_height(const float height) const noexcept {
   return std::clamp(height, min_h, max_h);
 }

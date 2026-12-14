@@ -6,7 +6,7 @@ export module yuri.ui.layout.core:insets;
 
 import std;
 
-export namespace ui::layout {
+export namespace yuri::ui::layout {
 
 struct Insets {
   float left = 0, right = 0, top = 0, bottom = 0;
@@ -57,29 +57,29 @@ struct Insets {
    * 仅设置左侧边距
    */
   constexpr static Insets from_left(const float l) noexcept {
-    return {l, 0, 0, 0};
+    return { l, 0, 0, 0 };
   }
 
   /**
    * 仅设置顶部边距
    */
   constexpr static Insets from_top(const float t) noexcept {
-    return {0, t, 0, 0};
+    return { 0, t, 0, 0 };
   }
 
   /**
    * 仅设置右侧边距
    */
   constexpr static Insets from_right(const float r) noexcept {
-    return {0, 0, r, 0};
+    return { 0, 0, r, 0 };
   }
 
   /**
    * 仅设置底部边距
    */
   constexpr static Insets from_bottom(const float b) noexcept {
-    return {0, 0, 0, b};
+    return { 0, 0, 0, b };
   }
 };
 
-} // namespace ui::layout
+} // namespace yuri::ui::layout
