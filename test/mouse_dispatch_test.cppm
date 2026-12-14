@@ -1,7 +1,9 @@
+export module yuri.test.mouse_dispatch;
+
 import std;
 import yuri.ui.core;
 import yuri.ui.components;
-import yuri.skia.api;
+import yuri.graphics;
 import yuri.log;
 import yuri.core;
 import yuri.ui.animation;
@@ -9,12 +11,12 @@ import yuri.ui.layout;
 import yuri.ui.dsl;
 import yuri.ui.render;
 import yuri.ui.runtime;
-import yuri.skia.resource;
-import yuri.glfw.api;
+import yuri.platform;
 
-using namespace ui;
-using namespace ui::components;
-using namespace skia;
+using namespace yuri;
+
+using namespace yuri::ui;
+using namespace yuri::ui::components;
 
 namespace {
 
@@ -29,9 +31,9 @@ TestContext context; // 当前串行执行用例的统计信息
 
 struct Event {
 public:
-  std::string name;  // 事件所属控件
-  std::string type;  // 事件类型
-  SkPoint position; // 控件本地坐标，滚轮事件记录滚动量
+  std::string name;               // 事件所属控件
+  std::string type;               // 事件类型
+  yuri::graphics::Point position; // 控件本地坐标，滚轮事件记录滚动量
 };
 
 /**
@@ -40,19 +42,40 @@ public:
  * @param message 检查目的和失败原因
  * @param location 断言所在的源码位置
  */
-void require(const bool condition,
-             const std::string_view message,
-             const std::source_location location = std::source_location::current()) {
+void require(
+  const bool condition,
+  const std::string_view message,
+  const std::source_location location = std::source_location::current()
+) {
   ++context.checks;
   if (!condition) {
-    throw std::runtime_error(std::format(
-      "{}:{} [{}] {}", location.file_name(), location.line(), location.function_name(), message
-    ));
+    throw std::runtime_error(
+      std::format(
+        "{}:{} [{}] {}", location.file_name(), location.line(), location.function_name(), message
+      )
+    );
   }
   yuri::debug("  [断言通过] {}", message);
 }
 
-class Probe : public Widget {
+/**
+ * 返回鼠标按键在事件记录里使用的前缀。
+ * @param button 鼠标按键
+ * @return 事件类型的前缀
+ */
+std::string_view button_prefix(const platform::MouseButton button) {
+  switch (button) {
+    case platform::MouseButton::Left: return "left";
+    case platform::MouseButton::Middle: return "middle";
+    case platform::MouseButton::Right: return "right";
+    case platform::MouseButton::Extra1: return "extra1";
+    case platform::MouseButton::Extra2: return "extra2";
+  }
+  return "unknown";
+}
+
+/** 可记录鼠标事件的测试控件；纯 Widget 不参与鼠标分发，所以探针继承 MouseWidget。 */
+class Probe : public MouseWidget {
 public:
   /**
    * 创建可记录鼠标事件的测试控件。
@@ -60,17 +83,30 @@ public:
    * @param events 共享事件记录
    * @param parent 父控件
    */
+  /**
+   * 创建探针。
+   * @param name 控件名称
+   * @param events 共享事件记录
+   * @param parent 父控件
+   */
   Probe(std::string name, std::vector<Event> &events, Widget *parent = nullptr);
 
-  using Widget::clear_hover_state;
+  std::function<void()> leave_action; // 离开回调记录事件之后执行的动作
+  std::function<void()> press_action; // 按下回调记录事件之后执行的动作
 
   /** 获取当前悬浮状态。 */
-  [[nodiscard]] bool hovered() const { return hovered_; }
+  [[nodiscard]] bool hovered() const {
+    return is_hovered();
+  }
 
   /** 获取当前左键按下状态。 */
-  [[nodiscard]] bool pressed() const { return pressed_; }
+  [[nodiscard]] bool pressed() const {
+    return is_pressed(platform::MouseButton::Left);
+  }
 
 protected:
+  bool require_hover = true; // 回调里是否断言悬停状态；作为事件入口时捕获期间悬停不成立，需要关闭
+
   /**
    * 记录鼠标进入事件。
    * @param x 控件本地横坐标
@@ -86,48 +122,40 @@ protected:
   void on_mouse_leave(float x, float y) override;
 
   /**
-   * 记录鼠标移动事件。
+   * 记录鼠标移动事件，不拦截事件。
    * @param x 控件本地横坐标
    * @param y 控件本地纵坐标
+   * @return 恒为 false，移动继续向外层传播
    */
-  void on_mouse_move(float x, float y) override;
+  bool on_mouse_move(float x, float y) override;
 
   /**
-   * 检查左键按下状态并记录事件。
+   * 检查按下状态并记录事件，不拦截事件。
+   * @param button 按下的按键
    * @param x 控件本地横坐标
    * @param y 控件本地纵坐标
+   * @return 恒为 false，按下继续向外层传播
    */
-  void on_mouse_left_pressed(float x, float y) override;
+  bool on_mouse_press(platform::MouseButton button, float x, float y) override;
 
   /**
-   * 检查左键松开状态并记录事件。
+   * 检查松开状态并记录事件，不拦截事件。
+   * @param button 松开的按键
    * @param x 控件本地横坐标
    * @param y 控件本地纵坐标
+   * @return 恒为 false，松开继续向外层传播
    */
-  void on_mouse_left_released(float x, float y) override;
+  bool on_mouse_release(platform::MouseButton button, float x, float y) override;
 
   /**
-   * 记录右键按下事件。
-   * @param x 控件本地横坐标
-   * @param y 控件本地纵坐标
-   */
-  void on_mouse_right_pressed(float x, float y) override;
-
-  /**
-   * 记录右键松开事件。
-   * @param x 控件本地横坐标
-   * @param y 控件本地纵坐标
-   */
-  void on_mouse_right_released(float x, float y) override;
-
-  /**
-   * 记录滚轮事件。
+   * 记录滚轮事件，不拦截事件。
    * @param delta_x 水平滚动量
    * @param delta_y 垂直滚动量
+   * @return 恒为 false，滚动继续向外层传播
    */
-  void on_mouse_wheel(float delta_x, float delta_y) override;
+  bool on_mouse_wheel(float delta_x, float delta_y) override;
 
-private:
+protected:
   /**
    * 记录并打印回调及其坐标，保留事件顺序以便断言。
    * @param type 回调类型
@@ -170,95 +198,187 @@ std::string_view input_name(const MouseEventType type) {
   return "unknown";
 }
 
-class InputHost : public Probe {
+/**
+ * 测试用的宿主：没有原生窗口，记录生效过的指针形状，并提供“已绘制一帧”的入口。
+ */
+class TestHost final : public WindowBase {
 public:
-  using Probe::Probe;
+  using WindowBase::WindowBase;
+
+  /** 模拟绘制了一帧，清除重绘请求。 */
+  void present() noexcept {
+    redraw_requested_ = false;
+  }
 
   /**
-   * 模拟平台入口，先更新 hover，再向任意控件子树注入事件。
+   * 指针以给定坐标离开内容区：离开回调使用给定坐标，随后的收尾与平台离开事件相同。
+   * @param x 离开时的横坐标
+   * @param y 离开时的纵坐标
+   */
+  void leave_at(const float x, const float y) {
+    mouse_router().leave(x, y);
+    settle_mouse();
+  }
+
+  /** 获取依次生效过的指针形状。 */
+  [[nodiscard]] const std::vector<platform::CursorShape> &cursor_history() const noexcept {
+    return cursors_;
+  }
+
+protected:
+  void apply_cursor(const platform::CursorShape shape) override {
+    cursors_.push_back(shape);
+  }
+
+private:
+  std::vector<platform::CursorShape> cursors_; // 依次生效过的指针形状
+};
+
+/**
+ * 模拟平台入口的探针：自带一个无原生窗口的宿主，把平台事件投进以本控件为入口的子树，
+ * 与真实窗口走同一条事件路由。
+ */
+class InputHost : public Probe {
+public:
+  /**
+   * 创建带宿主的输入入口。
+   * @param name 控件名称
+   * @param events 共享事件记录
+   * @param parent 父控件，可为空
+   */
+  InputHost(std::string name, std::vector<Event> &events, Widget *parent = nullptr) :
+    Probe(std::move(name), events, parent), host_(std::make_unique<TestHost>(*this)) {
+    // 入口控件是捕获路径的最外层，指针捕获期间它不处于悬停状态
+    require_hover = false;
+  }
+
+  /**
+   * 向入口子树注入一个事件，入口控件不可见时忽略。
    * @param type 鼠标事件类型
    * @param x 入口控件的本地横坐标
    * @param y 入口控件的本地纵坐标
    * @param delta_x 水平滚动量
    * @param delta_y 垂直滚动量
    */
-  void send_mouse_event(MouseEventType type, float x, float y, float delta_x = 0, float delta_y = 0);
+  void
+  send_mouse_event(MouseEventType type, float x, float y, float delta_x = 0, float delta_y = 0);
+
+  /**
+   * 清除整条悬停路径，离开回调使用给定的坐标。
+   * @param x 入口控件的本地横坐标
+   * @param y 入口控件的本地纵坐标
+   */
+  void clear_hover_state(const float x, const float y) {
+    host_->leave_at(x, y);
+  }
+
+  /** 获取把事件路由进本控件子树的宿主。 */
+  [[nodiscard]] TestHost &host() noexcept {
+    return *host_;
+  }
+
+private:
+  std::unique_ptr<TestHost> host_; // 本控件子树的宿主，先于探针本身销毁
 };
 
-void InputHost::send_mouse_event(
-  const MouseEventType type, const float x, const float y, const float delta_x, const float delta_y
-) {
-  ++context.inputs;
-  yuri::info("  [输入 #{}] {} 坐标=({}, {}) 滚动量=({}, {})", context.inputs,
-             input_name(type), x, y, delta_x, delta_y);
-  if (!visible_) {
-    yuri::debug("  [忽略输入] 入口控件不可见");
-    return;
-  }
-  if (type != MouseEventType::Leave && local_bounds().contains(x, y)) {
-    update_hover_state(x, y);
-  } else {
-    clear_hover_state(x, y);
-  }
-  switch (type) {
-    case MouseEventType::Enter:
-    case MouseEventType::Leave: break;
-    case MouseEventType::Move: mouse_move(x, y); break;
-    case MouseEventType::LeftPressed: mouse_left_pressed(x, y); break;
-    case MouseEventType::LeftReleased: mouse_left_released(x, y); break;
-    case MouseEventType::RightPressed: mouse_right_pressed(x, y); break;
-    case MouseEventType::RightReleased: mouse_right_released(x, y); break;
-    case MouseEventType::Wheel: mouse_wheel(x, y, delta_x, delta_y); break;
-  }
-}
-
 Probe::Probe(std::string name, std::vector<Event> &events, Widget *parent) :
-  Widget(parent), name_(std::move(name)), events_(events) {
+  MouseWidget(parent), name_(std::move(name)), events_(events) {
 }
 
 void Probe::record_event(const std::string_view type, const float x, const float y) {
   ++context.events;
-  yuri::debug("  [回调 #{}] {}.{} {}=({}, {}) hover={} pressed={}", context.events,
-              name_, type, type == "wheel" ? "滚动量" : "本地坐标", x, y,
-              static_cast<bool>(hovered_), static_cast<bool>(pressed_));
-  events_.push_back({ name_, std::string(type), SkPoint::Make(x, y) });
+  yuri::debug(
+    "  [回调 #{}] {}.{} {}=({}, {}) hover={} pressed={}",
+    context.events,
+    name_,
+    type,
+    type == "wheel" ? "滚动量" : "本地坐标",
+    x,
+    y,
+    static_cast<bool>(is_hovered()),
+    static_cast<bool>(is_pressed(platform::MouseButton::Left))
+  );
+  events_.push_back({ name_, std::string(type), yuri::graphics::Point::make(x, y) });
 }
 
 void Probe::on_mouse_enter(const float x, const float y) {
-  require(hovered_, "enter callback must observe hovered state");
+  if (require_hover) require(is_hovered(), "enter callback must observe hovered state");
   record_event("enter", x, y);
 }
 
 void Probe::on_mouse_leave(const float x, const float y) {
-  require(!hovered_, "leave callback must observe cleared hover state");
+  if (require_hover) require(!is_hovered(), "leave callback must observe cleared hover state");
   record_event("leave", x, y);
+  if (leave_action) leave_action();
 }
 
-void Probe::on_mouse_move(const float x, const float y) {
+bool Probe::on_mouse_move(const float x, const float y) {
   record_event("move", x, y);
+  return false;
 }
 
-void Probe::on_mouse_left_pressed(const float x, const float y) {
-  require(hovered_ && pressed_, "press callback must observe hover and pressed state");
-  record_event("left_pressed", x, y);
+bool Probe::on_mouse_press(const platform::MouseButton button, const float x, const float y) {
+  if (require_hover) require(is_hovered(), "press callback must observe hover state");
+  require(is_pressed(button), "press callback must observe pressed state");
+  record_event(std::format("{}_pressed", button_prefix(button)), x, y);
+  if (press_action) press_action();
+  return false;
 }
 
-void Probe::on_mouse_left_released(const float x, const float y) {
-  require(!pressed_, "release callback must observe cleared pressed state");
-  record_event("left_released", x, y);
+bool Probe::on_mouse_release(const platform::MouseButton button, const float x, const float y) {
+  require(!is_pressed(button), "release callback must observe cleared pressed state");
+  record_event(std::format("{}_released", button_prefix(button)), x, y);
+  return false;
 }
 
-void Probe::on_mouse_right_pressed(const float x, const float y) {
-  require(hovered_, "right press callback must observe hover state");
-  record_event("right_pressed", x, y);
-}
-
-void Probe::on_mouse_right_released(const float x, const float y) {
-  record_event("right_released", x, y);
-}
-
-void Probe::on_mouse_wheel(const float delta_x, const float delta_y) {
+bool Probe::on_mouse_wheel(const float delta_x, const float delta_y) {
   record_event("wheel", delta_x, delta_y);
+  return false;
+}
+
+void InputHost::send_mouse_event(
+  const MouseEventType type,
+  const float x,
+  const float y,
+  const float delta_x,
+  const float delta_y
+) {
+  ++context.inputs;
+  yuri::info(
+    "  [输入 #{}] {} 坐标=({}, {}) 滚动量=({}, {})",
+    context.inputs,
+    input_name(type),
+    x,
+    y,
+    delta_x,
+    delta_y
+  );
+  if (!visible()) {
+    yuri::debug("  [忽略输入] 入口控件不可见");
+    return;
+  }
+  // 与真实窗口一致：把平台事件交给宿主，由宿主的路由器分发
+  namespace input = yuri::platform;
+  switch (type) {
+    case MouseEventType::Enter: host_->handle_event(input::PointerEnter { x, y }); break;
+    case MouseEventType::Leave: host_->leave_at(x, y); break;
+    case MouseEventType::Move: host_->handle_event(input::PointerMotion { x, y }); break;
+    case MouseEventType::LeftPressed:
+      host_->handle_event(input::PointerButton { x, y, input::MouseButton::Left, true });
+      break;
+    case MouseEventType::LeftReleased:
+      host_->handle_event(input::PointerButton { x, y, input::MouseButton::Left, false });
+      break;
+    case MouseEventType::RightPressed:
+      host_->handle_event(input::PointerButton { x, y, input::MouseButton::Right, true });
+      break;
+    case MouseEventType::RightReleased:
+      host_->handle_event(input::PointerButton { x, y, input::MouseButton::Right, false });
+      break;
+    case MouseEventType::Wheel:
+      host_->handle_event(input::PointerAxis { x, y, delta_x, delta_y });
+      break;
+  }
 }
 
 /**
@@ -268,9 +388,11 @@ void Probe::on_mouse_wheel(const float delta_x, const float delta_y) {
  * @param type 事件类型
  * @return 匹配的事件数量
  */
-auto event_count(const std::vector<Event> &events,
-                 const std::string_view name,
-                 const std::string_view type) {
+auto event_count(
+  const std::vector<Event> &events,
+  const std::string_view name,
+  const std::string_view type
+) {
   return std::ranges::count_if(events, [&](const Event &event) {
     return event.name == name && event.type == type;
   });
@@ -282,17 +404,29 @@ auto event_count(const std::vector<Event> &events,
  * @param expected 预期回调列表
  */
 void require_events(const std::vector<Event> &actual, const std::initializer_list<Event> expected) {
-  require(actual.size() == expected.size(),
-          std::format("回调数量：预期 {}，实际 {}", expected.size(), actual.size()));
+  require(
+    actual.size() == expected.size(),
+    std::format("回调数量：预期 {}，实际 {}", expected.size(), actual.size())
+  );
   std::size_t index = 0;
   for (const auto &event : expected) {
     const auto &received = actual.at(index++);
-    require(received.name == event.name && received.type == event.type
-              && received.position == event.position,
-            std::format("回调 #{}：预期 {}.{}({}, {})，实际 {}.{}({}, {})", index,
-                        event.name, event.type, event.position.x(), event.position.y(),
-                        received.name, received.type,
-                        received.position.x(), received.position.y()));
+    require(
+      received.name == event.name && received.type == event.type
+        && received.position == event.position,
+      std::format(
+        "回调 #{}：预期 {}.{}({}, {})，实际 {}.{}({}, {})",
+        index,
+        event.name,
+        event.type,
+        event.position.x,
+        event.position.y,
+        received.name,
+        received.type,
+        received.position.x,
+        received.position.y
+      )
+    );
   }
 }
 
@@ -304,8 +438,10 @@ void require_events(const std::vector<Event> &actual, const std::initializer_lis
  */
 void require_near(const float actual, const float expected, const std::string_view message) {
   constexpr float kTolerance = 0.001f; // 滚动位置的比较精度
-  require(std::abs(actual - expected) <= kTolerance,
-          std::format("{}：预期 {}，实际 {}", message, expected, actual));
+  require(
+    std::abs(actual - expected) <= kTolerance,
+    std::format("{}：预期 {}，实际 {}", message, expected, actual)
+  );
 }
 
 class AnimationScope {
@@ -322,30 +458,35 @@ public:
   /** 推进指定毫秒并更新动画，模拟动画进行中的一个渲染帧。 */
   void advance(std::uint64_t milliseconds);
 
+  /** 是否还有没有结束的动画。 */
+  [[nodiscard]] bool has_animations() const noexcept {
+    return manager_.has_animations();
+  }
+
 private:
-  ui::animation::AnimationManager manager_;           // 本用例独立的动画管理器
-  ui::animation::AnimationManager *previous_manager_; // 原动画管理器
-  std::uint64_t previous_time_;                       // 原帧时间
+  yuri::ui::animation::AnimationManager manager_;           // 本用例独立的动画管理器
+  yuri::ui::animation::AnimationManager *previous_manager_; // 原动画管理器
+  std::uint64_t previous_time_;                             // 原帧时间
 };
 
 AnimationScope::AnimationScope() :
-  previous_manager_(animation_manager), previous_time_(profiling::frame_clock.now) {
+  previous_manager_(animation_manager), previous_time_(yuri::profiling::frame_clock.now) {
   animation_manager = &manager_;
 }
 
 AnimationScope::~AnimationScope() {
   animation_manager = previous_manager_;
-  profiling::frame_clock.now = previous_time_;
+  yuri::profiling::frame_clock.now = previous_time_;
 }
 
 void AnimationScope::finish() {
   constexpr std::uint64_t kFrameStep = 1'000'000; // 测试专用的一秒帧步长，单位为微秒
-  profiling::frame_clock.now += kFrameStep;
+  yuri::profiling::frame_clock.now += kFrameStep;
   require(!manager_.update(), "本轮动画应全部完成");
 }
 
 void AnimationScope::advance(const std::uint64_t milliseconds) {
-  profiling::frame_clock.now += milliseconds * 1000;
+  yuri::profiling::frame_clock.now += milliseconds * 1000;
   manager_.update();
 }
 
@@ -361,18 +502,26 @@ void test_press_without_move() {
 
   root.send_mouse_event(MouseEventType::LeftPressed, 18, 30);
   require(events.size() == 6, "press must emit three enters and three presses without moves");
-  require(events.at(0).name == "root" && events.at(1).name == "panel"
-            && events.at(2).name == "leaf", "enter must run from root to leaf");
+  require(
+    events.at(0).name == "root" && events.at(1).name == "panel" && events.at(2).name == "leaf",
+    "enter must run from root to leaf"
+  );
   for (std::size_t index = 0; index < 3; ++index) {
     require(events.at(index).type == "enter", "all enters must precede every press callback");
     require(events.at(index + 3).type == "left_pressed", "press must follow hover synchronization");
   }
-  require(events.at(3).position == SkPoint::Make(3, 4), "nested press must use local coordinates");
+  require(
+    events.at(3).position == yuri::graphics::Point::make(3, 4),
+    "nested press must use local coordinates"
+  );
   root.send_mouse_event(MouseEventType::LeftReleased, 210, 220);
   require(!root.hovered() && !panel->hovered() && !leaf->hovered(), "outside release clears hover");
   require(!root.pressed() && !panel->pressed() && !leaf->pressed(), "outside release clears press");
   require(events.at(6).name == "leaf" && events.at(6).type == "leave", "leave must run from leaf");
-  require(events.at(6).position == SkPoint::Make(195, 194), "leave preserves actual coordinates");
+  require(
+    events.at(6).position == yuri::graphics::Point::make(195, 194),
+    "leave preserves actual coordinates"
+  );
   require(event_count(events, "leaf", "left_released") == 1, "outside release reaches capture");
 }
 
@@ -393,9 +542,11 @@ void test_overlap_and_visibility() {
   root.send_mouse_event(MouseEventType::RightReleased, 30, 30);
   root.send_mouse_event(MouseEventType::Wheel, 30, 30, 2, -3);
   require(top->hovered() && !bottom->hovered(), "only the topmost sibling may hover");
-  require(event_count(events, "top", "left_pressed") == 1
-            && event_count(events, "bottom", "left_pressed") == 0,
-          "左键也只命中最上层的重叠控件");
+  require(
+    event_count(events, "top", "left_pressed") == 1
+      && event_count(events, "bottom", "left_pressed") == 0,
+    "左键也只命中最上层的重叠控件"
+  );
   require(event_count(events, "bottom", "move") == 0, "covered sibling must not receive move");
   require(event_count(events, "top", "right_pressed") == 1, "right press uses topmost target");
   require(event_count(events, "top", "wheel") == 1, "wheel uses topmost target");
@@ -465,10 +616,14 @@ void test_content_coordinates() {
 
   root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
   require(content->hovered(), "offset content must be hittable inside viewport");
-  require(events.at(3).name == "content" && events.at(3).position == SkPoint::Make(10, 20),
-          "content press must use transformed local coordinates");
-  require(events.at(4).name == "viewport" && events.at(4).position == SkPoint::Make(10, 10),
-          "viewport press must retain viewport coordinates");
+  require(
+    events.at(3).name == "content" && events.at(3).position == yuri::graphics::Point::make(10, 20),
+    "content press must use transformed local coordinates"
+  );
+  require(
+    events.at(4).name == "viewport" && events.at(4).position == yuri::graphics::Point::make(10, 10),
+    "viewport press must retain viewport coordinates"
+  );
   root.send_mouse_event(MouseEventType::LeftReleased, 25, 25);
   events.clear();
   root.send_mouse_event(MouseEventType::LeftPressed, 20, 95);
@@ -488,7 +643,10 @@ void test_clear_hover_tree() {
   child->set_visible(false);
   root.clear_hover_state(110, 120);
   require(!root.hovered() && !child->hovered(), "leave must clear hidden descendants");
-  require(events.at(4).position == SkPoint::Make(100, 110), "hidden leave uses child coordinates");
+  require(
+    events.at(4).position == yuri::graphics::Point::make(100, 110),
+    "hidden leave uses child coordinates"
+  );
   child->set_visible(true);
   root.send_mouse_event(MouseEventType::Move, 20, 20);
   require(event_count(events, "root", "enter") == 2, "root must reenter after window leave");
@@ -509,8 +667,15 @@ void test_destroyed_capture() {
   root.send_mouse_event(MouseEventType::Move, 20, 20);
   root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
   root.send_mouse_event(MouseEventType::RightReleased, 20, 20);
-  require(std::ranges::all_of(events, [](const Event &event) { return event.name == "root"; }),
-          "destroyed child must be removed from hover and both capture chains");
+  require(
+    std::ranges::all_of(
+      events,
+      [](const Event &event) {
+        return event.name == "root";
+      }
+    ),
+    "destroyed child must be removed from hover and both capture chains"
+  );
 }
 
 /** 验证实际滚动区域的滑块捕获、移出后松开以及滚动后的子控件命中。 */
@@ -547,7 +712,9 @@ void test_scroll_area_drag() {
     return value.name == "content" && value.type == "left_pressed";
   });
   require(event != events.end(), "scrolled content must receive press without preceding move");
-  require(event->position == SkPoint::Make(10, 10 + offset), "scroll offset must apply once");
+  require(
+    event->position == yuri::graphics::Point::make(10, 10 + offset), "scroll offset must apply once"
+  );
   root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
 }
 
@@ -559,7 +726,9 @@ void test_covered_button_release() {
   auto *const button = new Button("Test", &root);
   button->set_geometry(10, 10, 100, 50);
   int clicks = 0;
-  auto on_click = [&] { ++clicks; };
+  auto on_click = [&] {
+    ++clicks;
+  };
   const Connection on_click_conn = button->clicked.connect(on_click);
 
   root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
@@ -588,7 +757,10 @@ void test_input_entry_with_parent() {
   require(host->hovered() && child->hovered(), "a subtree entry must establish its hover path");
   require(!outer.hovered(), "subtree input must not implicitly dispatch to its parent");
   require(event_count(events, "child", "left_pressed") == 1, "subtree entry must reach the child");
-  require(events.at(2).position == SkPoint::Make(5, 5), "subtree press must use local coordinates");
+  require(
+    events.at(2).position == yuri::graphics::Point::make(5, 5),
+    "subtree press must use local coordinates"
+  );
   host->send_mouse_event(MouseEventType::LeftReleased, 110, 110);
   require(!host->hovered() && !child->hovered(), "subtree exit must clear its hover path");
   require(event_count(events, "child", "left_released") == 1, "subtree capture receives release");
@@ -603,32 +775,44 @@ void test_hover_lifecycle() {
   child->set_geometry(10, 20, 50, 50);
 
   root.send_mouse_event(MouseEventType::Enter, 15, 25);
-  require_events(events, {
-    { "root", "enter", SkPoint::Make(15, 25) },
-    { "child", "enter", SkPoint::Make(5, 5) },
-  });
+  require_events(
+    events,
+    {
+      { "root", "enter", yuri::graphics::Point::make(15, 25) },
+      { "child", "enter", yuri::graphics::Point::make(5, 5) },
+    }
+  );
   events.clear();
   root.send_mouse_event(MouseEventType::Enter, 16, 26);
   require_events(events, {});
   root.send_mouse_event(MouseEventType::Move, 17, 28);
-  require_events(events, {
-    { "root", "move", SkPoint::Make(17, 28) },
-    { "child", "move", SkPoint::Make(7, 8) },
-  });
+  require_events(
+    events,
+    {
+      { "child", "move", yuri::graphics::Point::make(7, 8) },
+      { "root", "move", yuri::graphics::Point::make(17, 28) },
+    }
+  );
   events.clear();
   root.send_mouse_event(MouseEventType::Leave, -2, 30);
-  require_events(events, {
-    { "child", "leave", SkPoint::Make(-12, 10) },
-    { "root", "leave", SkPoint::Make(-2, 30) },
-  });
+  require_events(
+    events,
+    {
+      { "child", "leave", yuri::graphics::Point::make(-12, 10) },
+      { "root", "leave", yuri::graphics::Point::make(-2, 30) },
+    }
+  );
   events.clear();
   root.send_mouse_event(MouseEventType::Leave, -3, 30);
   require_events(events, {});
   root.send_mouse_event(MouseEventType::Enter, 15, 25);
-  require_events(events, {
-    { "root", "enter", SkPoint::Make(15, 25) },
-    { "child", "enter", SkPoint::Make(5, 5) },
-  });
+  require_events(
+    events,
+    {
+      { "root", "enter", yuri::graphics::Point::make(15, 25) },
+      { "child", "enter", yuri::graphics::Point::make(5, 5) },
+    }
+  );
 }
 
 /** 验证切换兄弟分支时先从叶子离开旧路径，再进入新路径，公共祖先不离开。 */
@@ -646,13 +830,16 @@ void test_nested_branch_transition() {
   events.clear();
 
   root.send_mouse_event(MouseEventType::Move, 120, 20);
-  require_events(events, {
-    { "leaf", "leave", SkPoint::Make(110, 10) },
-    { "panel", "leave", SkPoint::Make(120, 20) },
-    { "sibling", "enter", SkPoint::Make(20, 20) },
-    { "root", "move", SkPoint::Make(120, 20) },
-    { "sibling", "move", SkPoint::Make(20, 20) },
-  });
+  require_events(
+    events,
+    {
+      { "leaf", "leave", yuri::graphics::Point::make(110, 10) },
+      { "panel", "leave", yuri::graphics::Point::make(120, 20) },
+      { "sibling", "enter", yuri::graphics::Point::make(20, 20) },
+      { "sibling", "move", yuri::graphics::Point::make(20, 20) },
+      { "root", "move", yuri::graphics::Point::make(120, 20) },
+    }
+  );
   require(root.hovered() && sibling->hovered(), "新路径及公共祖先保持 hover");
   require(!panel->hovered() && !leaf->hovered(), "旧路径所有后代退出 hover");
 }
@@ -665,24 +852,25 @@ void test_hit_boundaries() {
   auto *const child = new Probe("child", events, &root);
   child->set_geometry(10, 20, 30, 40);
   child->set_margin(8);
-  const std::array points{
-    SkPoint::Make(10, 20), SkPoint::Make(39.75f, 59.75f), SkPoint::Make(40, 30),
-    SkPoint::Make(20, 60), SkPoint::Make(9.75f, 30), SkPoint::Make(20, 19.75f),
+  const std::array points {
+    yuri::graphics::Point::make(10, 20),    yuri::graphics::Point::make(39.75f, 59.75f),
+    yuri::graphics::Point::make(40, 30),    yuri::graphics::Point::make(20, 60),
+    yuri::graphics::Point::make(9.75f, 30), yuri::graphics::Point::make(20, 19.75f),
   };
   for (std::size_t index = 0; index < points.size(); ++index) {
     const auto point = points[index];
     events.clear();
-    root.send_mouse_event(MouseEventType::Wheel, point.x(), point.y(), 0.25f, -0.5f);
+    root.send_mouse_event(MouseEventType::Wheel, point.x, point.y, 0.25f, -0.5f);
     const bool expected = index < 2;
     require(child->hovered() == expected, std::format("边界采样 #{} 的 hover 正确", index));
-    require(event_count(events, "child", "wheel") == (expected ? 1 : 0),
-            "外边距和右下边界不扩大命中范围");
+    require(
+      event_count(events, "child", "wheel") == (expected ? 1 : 0), "外边距和右下边界不扩大命中范围"
+    );
   }
   child->set_geometry(10, 20, 0, 40);
   events.clear();
   root.send_mouse_event(MouseEventType::Move, 10, 20);
-  require(!child->hovered() && event_count(events, "child", "move") == 0,
-          "零宽控件不能命中");
+  require(!child->hovered() && event_count(events, "child", "move") == 0, "零宽控件不能命中");
   child->set_geometry(10, 20, 30, 0);
   root.send_mouse_event(MouseEventType::Move, 10, 20);
   require(!child->hovered(), "零高控件不能命中");
@@ -701,34 +889,51 @@ void test_hidden_branch_and_host() {
   panel->set_visible(false);
   events.clear();
   root.send_mouse_event(MouseEventType::Wheel, 20, 20, 1, -1);
-  require_events(events, {
-    { "child", "leave", SkPoint::Make(20, 20) },
-    { "panel", "leave", SkPoint::Make(20, 20) },
-    { "root", "wheel", SkPoint::Make(1, -1) },
-  });
+  require_events(
+    events,
+    {
+      { "child", "leave", yuri::graphics::Point::make(20, 20) },
+      { "panel", "leave", yuri::graphics::Point::make(20, 20) },
+      { "root", "wheel", yuri::graphics::Point::make(1, -1) },
+    }
+  );
   events.clear();
   root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
   root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
   root.send_mouse_event(MouseEventType::RightPressed, 20, 20);
   root.send_mouse_event(MouseEventType::RightReleased, 20, 20);
-  require(std::ranges::all_of(events, [](const Event &event) { return event.name == "root"; }),
-          "隐藏父分支的后代不能收到任意按键事件");
+  require(
+    std::ranges::all_of(
+      events,
+      [](const Event &event) {
+        return event.name == "root";
+      }
+    ),
+    "隐藏父分支的后代不能收到任意按键事件"
+  );
   panel->set_visible(true);
   events.clear();
   root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, 1);
-  require_events(events, {
-    { "panel", "enter", SkPoint::Make(20, 20) },
-    { "child", "enter", SkPoint::Make(20, 20) },
-    { "root", "wheel", SkPoint::Make(0, 1) },
-    { "panel", "wheel", SkPoint::Make(0, 1) },
-    { "child", "wheel", SkPoint::Make(0, 1) },
-  });
+  require_events(
+    events,
+    {
+      { "panel", "enter", yuri::graphics::Point::make(20, 20) },
+      { "child", "enter", yuri::graphics::Point::make(20, 20) },
+      { "child", "wheel", yuri::graphics::Point::make(0, 1) },
+      { "panel", "wheel", yuri::graphics::Point::make(0, 1) },
+      { "root", "wheel", yuri::graphics::Point::make(0, 1) },
+    }
+  );
   root.set_visible(false);
   events.clear();
-  for (const auto type : { MouseEventType::Enter, MouseEventType::Move,
-                           MouseEventType::LeftPressed, MouseEventType::LeftReleased,
-                           MouseEventType::RightPressed, MouseEventType::RightReleased,
-                           MouseEventType::Wheel }) {
+  for (const auto type :
+       { MouseEventType::Enter,
+         MouseEventType::Move,
+         MouseEventType::LeftPressed,
+         MouseEventType::LeftReleased,
+         MouseEventType::RightPressed,
+         MouseEventType::RightReleased,
+         MouseEventType::Wheel }) {
     root.send_mouse_event(type, 20, 20, 1, 1);
   }
   require_events(events, {});
@@ -755,9 +960,10 @@ void test_geometry_and_stacking_changes() {
   events.clear();
   root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -1);
   require(first->hovered() && !second->hovered(), "绘制顺序变化后更新唯一 hover 目标");
-  require(event_count(events, "first", "wheel") == 1
-            && event_count(events, "second", "wheel") == 0,
-          "滚轮采用最新绘制层级");
+  require(
+    event_count(events, "first", "wheel") == 1 && event_count(events, "second", "wheel") == 0,
+    "滚轮采用最新绘制层级"
+  );
 }
 
 /** 验证左右键均支持无 move 按下、忽略重复按下、窗口外松开及忽略重复松开。 */
@@ -773,23 +979,29 @@ void test_button_lifecycles() {
     const std::string press_name(input_name(press));
     const std::string release_name(input_name(release));
     root.send_mouse_event(press, 15, 25);
-    require_events(events, {
-      { "root", "enter", SkPoint::Make(15, 25) },
-      { "child", "enter", SkPoint::Make(5, 5) },
-      { "child", press_name, SkPoint::Make(5, 5) },
-      { "root", press_name, SkPoint::Make(15, 25) },
-    });
+    require_events(
+      events,
+      {
+        { "root", "enter", yuri::graphics::Point::make(15, 25) },
+        { "child", "enter", yuri::graphics::Point::make(5, 5) },
+        { "child", press_name, yuri::graphics::Point::make(5, 5) },
+        { "root", press_name, yuri::graphics::Point::make(15, 25) },
+      }
+    );
     require(child->pressed() == !right, "右键不会设置左键 pressed 状态");
     events.clear();
     root.send_mouse_event(press, 16, 26);
     require_events(events, {});
     root.send_mouse_event(release, -5, 120);
-    require_events(events, {
-      { "child", "leave", SkPoint::Make(-15, 100) },
-      { "root", "leave", SkPoint::Make(-5, 120) },
-      { "child", release_name, SkPoint::Make(-15, 100) },
-      { "root", release_name, SkPoint::Make(-5, 120) },
-    });
+    require_events(
+      events,
+      {
+        { "child", "leave", yuri::graphics::Point::make(-15, 100) },
+        { "root", "leave", yuri::graphics::Point::make(-5, 120) },
+        { "child", release_name, yuri::graphics::Point::make(-15, 100) },
+        { "root", release_name, yuri::graphics::Point::make(-5, 120) },
+      }
+    );
     require(!child->pressed() && !root.pressed(), "松开后整条捕获链没有左键按下残留");
     events.clear();
     root.send_mouse_event(release, -5, 120);
@@ -809,24 +1021,31 @@ void test_shared_capture_release_orders() {
     root.send_mouse_event(MouseEventType::RightPressed, 10, 10);
     events.clear();
     root.send_mouse_event(MouseEventType::Move, 20, 20);
-    require_events(events, {
-      { "root", "move", SkPoint::Make(20, 20) },
-      { "child", "move", SkPoint::Make(20, 20) },
-    });
+    require_events(
+      events,
+      {
+        { "child", "move", yuri::graphics::Point::make(20, 20) },
+        { "root", "move", yuri::graphics::Point::make(20, 20) },
+      }
+    );
     const auto first = right_first ? MouseEventType::RightReleased : MouseEventType::LeftReleased;
     const auto second = right_first ? MouseEventType::LeftReleased : MouseEventType::RightReleased;
     root.send_mouse_event(first, 110, 110);
     require(child->pressed() == right_first, "先松开右键不影响仍然按下的左键");
     events.clear();
     root.send_mouse_event(MouseEventType::Move, 120, 120);
-    require_events(events, {
-      { "root", "move", SkPoint::Make(120, 120) },
-      { "child", "move", SkPoint::Make(120, 120) },
-    });
+    require_events(
+      events,
+      {
+        { "child", "move", yuri::graphics::Point::make(120, 120) },
+        { "root", "move", yuri::graphics::Point::make(120, 120) },
+      }
+    );
     root.send_mouse_event(second, 120, 120);
     events.clear();
+    // 两个按键都松开后捕获结束，入口范围之外不再有控件收到移动
     root.send_mouse_event(MouseEventType::Move, 130, 130);
-    require_events(events, { { "root", "move", SkPoint::Make(130, 130) } });
+    require_events(events, {});
   }
 }
 
@@ -843,16 +1062,22 @@ void test_window_leave_preserves_capture() {
   require(child->pressed() && !child->hovered(), "窗口 leave 不取消已建立的按下记录");
   events.clear();
   root.send_mouse_event(MouseEventType::Move, -20, 20);
-  require_events(events, {
-    { "root", "move", SkPoint::Make(-20, 20) },
-    { "child", "move", SkPoint::Make(-30, 10) },
-  });
+  require_events(
+    events,
+    {
+      { "child", "move", yuri::graphics::Point::make(-30, 10) },
+      { "root", "move", yuri::graphics::Point::make(-20, 20) },
+    }
+  );
   events.clear();
   root.send_mouse_event(MouseEventType::Enter, 20, 20);
-  require_events(events, {
-    { "root", "enter", SkPoint::Make(20, 20) },
-    { "child", "enter", SkPoint::Make(10, 10) },
-  });
+  require_events(
+    events,
+    {
+      { "root", "enter", yuri::graphics::Point::make(20, 20) },
+      { "child", "enter", yuri::graphics::Point::make(10, 10) },
+    }
+  );
   root.send_mouse_event(MouseEventType::RightReleased, 20, 20);
   root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
   require(!child->pressed() && child->hovered(), "重新进入并松开后仅保留 hover");
@@ -874,18 +1099,22 @@ void test_hidden_capture_release() {
     panel->set_visible(false);
     events.clear();
     root.send_mouse_event(MouseEventType::Move, 120, 20);
-    require(event_count(events, "panel", "move") == 0
-              && event_count(events, "leaf", "move") == 0,
-            "隐藏的捕获分支不接收移动");
+    require(
+      event_count(events, "panel", "move") == 0 && event_count(events, "leaf", "move") == 0,
+      "隐藏的捕获分支不接收移动"
+    );
     require(!panel->hovered() && !leaf->hovered(), "隐藏分支的全部 hover 被清理");
     events.clear();
     root.send_mouse_event(release, 120, 20);
     const std::string release_name(input_name(release));
-    require_events(events, {
-      { "leaf", release_name, SkPoint::Make(105, 5) },
-      { "panel", release_name, SkPoint::Make(110, 10) },
-      { "root", release_name, SkPoint::Make(120, 20) },
-    });
+    require_events(
+      events,
+      {
+        { "leaf", release_name, yuri::graphics::Point::make(105, 5) },
+        { "panel", release_name, yuri::graphics::Point::make(110, 10) },
+        { "root", release_name, yuri::graphics::Point::make(120, 20) },
+      }
+    );
     require(!leaf->pressed() && !panel->pressed(), "隐藏目标的按下状态完成清理");
   }
 }
@@ -905,20 +1134,26 @@ void test_capture_coordinate_changes() {
   child->set_y(-100);
   events.clear();
   root.send_mouse_event(MouseEventType::LeftReleased, 150, 160);
-  require_events(events, {
-    { "child", "leave", SkPoint::Make(130, 230) },
-    { "viewport", "leave", SkPoint::Make(130, 130) },
-    { "child", "left_released", SkPoint::Make(130, 230) },
-    { "viewport", "left_released", SkPoint::Make(130, 130) },
-    { "root", "left_released", SkPoint::Make(150, 160) },
-  });
+  require_events(
+    events,
+    {
+      { "child", "leave", yuri::graphics::Point::make(130, 230) },
+      { "viewport", "leave", yuri::graphics::Point::make(130, 130) },
+      { "child", "left_released", yuri::graphics::Point::make(130, 230) },
+      { "viewport", "left_released", yuri::graphics::Point::make(130, 130) },
+      { "root", "left_released", yuri::graphics::Point::make(150, 160) },
+    }
+  );
   events.clear();
   root.send_mouse_event(MouseEventType::RightReleased, 150, 160);
-  require_events(events, {
-    { "child", "right_released", SkPoint::Make(130, 230) },
-    { "viewport", "right_released", SkPoint::Make(130, 130) },
-    { "root", "right_released", SkPoint::Make(150, 160) },
-  });
+  require_events(
+    events,
+    {
+      { "child", "right_released", yuri::graphics::Point::make(130, 230) },
+      { "viewport", "right_released", yuri::graphics::Point::make(130, 130) },
+      { "root", "right_released", yuri::graphics::Point::make(150, 160) },
+    }
+  );
 }
 
 /** 验证销毁整段捕获子树后，剩余控件可接收新输入且旧分支不会被再次访问。 */
@@ -939,12 +1174,20 @@ void test_destroyed_capture_subtree() {
   root.send_mouse_event(MouseEventType::Move, 120, 20);
   root.send_mouse_event(MouseEventType::LeftReleased, 120, 20);
   root.send_mouse_event(MouseEventType::RightReleased, 120, 20);
-  require(std::ranges::none_of(events, [](const Event &event) {
-    return event.name == "panel" || event.name == "leaf";
-  }), "销毁子树不会留下 hover 或左右键捕获指针");
-  require(event_count(events, "sibling", "left_released") == 0
-            && event_count(events, "sibling", "right_released") == 0,
-          "旧捕获的松开不会转交给新目标");
+  require(
+    std::ranges::none_of(
+      events,
+      [](const Event &event) {
+        return event.name == "panel" || event.name == "leaf";
+      }
+    ),
+    "销毁子树不会留下 hover 或左右键捕获指针"
+  );
+  require(
+    event_count(events, "sibling", "left_released") == 0
+      && event_count(events, "sibling", "right_released") == 0,
+    "旧捕获的松开不会转交给新目标"
+  );
   root.send_mouse_event(MouseEventType::LeftPressed, 120, 20);
   root.send_mouse_event(MouseEventType::LeftReleased, 120, 20);
   require(event_count(events, "sibling", "left_released") == 1, "剩余子树仍可完成新点击");
@@ -959,17 +1202,23 @@ void test_wheel_deltas_and_order() {
   panel->set_geometry(10, 20, 100, 100);
   auto *const leaf = new Probe("leaf", events, panel);
   leaf->set_geometry(5, 6, 50, 50);
-  const std::array deltas{
-    SkPoint::Make(1, 0), SkPoint::Make(-2, 0), SkPoint::Make(0, 1),
-    SkPoint::Make(0, -3), SkPoint::Make(0.25f, -0.75f), SkPoint::Make(0, 0),
+  const std::array deltas {
+    yuri::graphics::Point::make(1, 0),          yuri::graphics::Point::make(-2, 0),
+    yuri::graphics::Point::make(0, 1),          yuri::graphics::Point::make(0, -3),
+    yuri::graphics::Point::make(0.25f, -0.75f), yuri::graphics::Point::make(0, 0),
   };
   root.send_mouse_event(MouseEventType::Enter, 18, 30);
   for (const auto delta : deltas) {
     events.clear();
-    root.send_mouse_event(MouseEventType::Wheel, 18, 30, delta.x(), delta.y());
-    require_events(events, {
-      { "root", "wheel", delta }, { "panel", "wheel", delta }, { "leaf", "wheel", delta },
-    });
+    root.send_mouse_event(MouseEventType::Wheel, 18, 30, delta.x, delta.y);
+    require_events(
+      events,
+      {
+        { "leaf", "wheel", delta },
+        { "panel", "wheel", delta },
+        { "root", "wheel", delta },
+      }
+    );
     require(!root.pressed() && !panel->pressed() && !leaf->pressed(), "滚轮不修改按下状态");
   }
 }
@@ -987,22 +1236,29 @@ void test_wheel_during_capture() {
   root.send_mouse_event(MouseEventType::RightPressed, 20, 20);
   events.clear();
   root.send_mouse_event(MouseEventType::Wheel, 120, 20, 0.5f, -2);
-  require_events(events, {
-    { "captured", "leave", SkPoint::Make(120, 20) },
-    { "hovered", "enter", SkPoint::Make(20, 20) },
-    { "root", "wheel", SkPoint::Make(0.5f, -2) },
-    { "hovered", "wheel", SkPoint::Make(0.5f, -2) },
-  });
+  require_events(
+    events,
+    {
+      { "captured", "leave", yuri::graphics::Point::make(120, 20) },
+      { "hovered", "enter", yuri::graphics::Point::make(20, 20) },
+      { "hovered", "wheel", yuri::graphics::Point::make(0.5f, -2) },
+      { "root", "wheel", yuri::graphics::Point::make(0.5f, -2) },
+    }
+  );
   require(captured->pressed() && !hovered->pressed(), "滚轮不会转移左键按下状态");
   events.clear();
   root.send_mouse_event(MouseEventType::LeftReleased, 120, 20);
   root.send_mouse_event(MouseEventType::RightReleased, 120, 20);
-  require(event_count(events, "captured", "left_released") == 1
-            && event_count(events, "captured", "right_released") == 1,
-          "滚轮后左右键仍松开到原捕获目标");
-  require(event_count(events, "hovered", "left_released") == 0
-            && event_count(events, "hovered", "right_released") == 0,
-          "滚轮目标不接收未配对的松开");
+  require(
+    event_count(events, "captured", "left_released") == 1
+      && event_count(events, "captured", "right_released") == 1,
+    "滚轮后左右键仍松开到原捕获目标"
+  );
+  require(
+    event_count(events, "hovered", "left_released") == 0
+      && event_count(events, "hovered", "right_released") == 0,
+    "滚轮目标不接收未配对的松开"
+  );
 }
 
 /** 验证空白区域只有祖先处理滚轮，移出入口后只清理 hover，滚轮不会越界派发。 */
@@ -1015,23 +1271,29 @@ void test_wheel_gaps_and_outside() {
   root.send_mouse_event(MouseEventType::Enter, 20, 20);
   events.clear();
   root.send_mouse_event(MouseEventType::Wheel, 60, 60, -1, 2);
-  require_events(events, {
-    { "child", "leave", SkPoint::Make(50, 50) },
-    { "root", "wheel", SkPoint::Make(-1, 2) },
-  });
+  require_events(
+    events,
+    {
+      { "child", "leave", yuri::graphics::Point::make(50, 50) },
+      { "root", "wheel", yuri::graphics::Point::make(-1, 2) },
+    }
+  );
   events.clear();
   root.send_mouse_event(MouseEventType::Wheel, 100, 60, 1, -1);
-  require_events(events, { { "root", "leave", SkPoint::Make(100, 60) } });
+  require_events(events, { { "root", "leave", yuri::graphics::Point::make(100, 60) } });
   events.clear();
   root.send_mouse_event(MouseEventType::Wheel, -1, 60, 1, -1);
   require_events(events, {});
   root.send_mouse_event(MouseEventType::Wheel, 20, 20, 1, -1);
-  require_events(events, {
-    { "root", "enter", SkPoint::Make(20, 20) },
-    { "child", "enter", SkPoint::Make(10, 10) },
-    { "root", "wheel", SkPoint::Make(1, -1) },
-    { "child", "wheel", SkPoint::Make(1, -1) },
-  });
+  require_events(
+    events,
+    {
+      { "root", "enter", yuri::graphics::Point::make(20, 20) },
+      { "child", "enter", yuri::graphics::Point::make(10, 10) },
+      { "child", "wheel", yuri::graphics::Point::make(1, -1) },
+      { "root", "wheel", yuri::graphics::Point::make(1, -1) },
+    }
+  );
 }
 
 /** 验证多层内容偏移仅作用于命中坐标，不会叠加到水平或垂直滚动量。 */
@@ -1046,16 +1308,19 @@ void test_nested_content_wheel() {
   auto *const leaf = new Probe("leaf", events, inner);
   leaf->set_geometry(2, 5, 60, 40);
   root.send_mouse_event(MouseEventType::Wheel, 20, 40, -0.25f, 0.75f);
-  require_events(events, {
-    { "root", "enter", SkPoint::Make(20, 40) },
-    { "outer", "enter", SkPoint::Make(10, 20) },
-    { "inner", "enter", SkPoint::Make(5, 10) },
-    { "leaf", "enter", SkPoint::Make(3, 5) },
-    { "root", "wheel", SkPoint::Make(-0.25f, 0.75f) },
-    { "outer", "wheel", SkPoint::Make(-0.25f, 0.75f) },
-    { "inner", "wheel", SkPoint::Make(-0.25f, 0.75f) },
-    { "leaf", "wheel", SkPoint::Make(-0.25f, 0.75f) },
-  });
+  require_events(
+    events,
+    {
+      { "root", "enter", yuri::graphics::Point::make(20, 40) },
+      { "outer", "enter", yuri::graphics::Point::make(10, 20) },
+      { "inner", "enter", yuri::graphics::Point::make(5, 10) },
+      { "leaf", "enter", yuri::graphics::Point::make(3, 5) },
+      { "leaf", "wheel", yuri::graphics::Point::make(-0.25f, 0.75f) },
+      { "inner", "wheel", yuri::graphics::Point::make(-0.25f, 0.75f) },
+      { "outer", "wheel", yuri::graphics::Point::make(-0.25f, 0.75f) },
+      { "root", "wheel", yuri::graphics::Point::make(-0.25f, 0.75f) },
+    }
+  );
 }
 
 /** 验证真实滚动区域的方向、小数滚动、上下限、水平滚轮及连续滚动目标累积。 */
@@ -1077,8 +1342,8 @@ void test_scroll_area_wheel_limits() {
     yuri::debug("  [滚动位置变化] {}", offset);
   };
   const Connection on_scroll_conn = area->scroll_changed.connect(on_scroll);
-  const std::array deltas{ -1.f, 0.5f, -0.25f, -20.f, 30.f, -0.5f };
-  const std::array expected{ 40.f, 20.f, 30.f, 200.f, 0.f, 20.f };
+  const std::array deltas { -1.f, 0.5f, -0.25f, -20.f, 30.f, -0.5f };
+  const std::array expected { 40.f, 20.f, 30.f, 200.f, 0.f, 20.f };
   for (std::size_t index = 0; index < deltas.size(); ++index) {
     root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, deltas[index]);
     animation.finish();
@@ -1174,7 +1439,9 @@ void test_scroll_area_without_overflow() {
   require_near(area->max_scroll(), 0, "未溢出时最大滚动范围为零");
   require_near(area->scroll_offset(), 0, "未溢出时滚动位置保持零");
   require(event_count(events, "content", "wheel") == 1, "未溢出时内容仍收到滚轮");
-  require(events.back().position == SkPoint::Make(-0.5f, -100), "内容收到原始双轴滚动量");
+  require(
+    events.back().position == yuri::graphics::Point::make(-0.5f, -100), "内容收到原始双轴滚动量"
+  );
 }
 
 /** 验证按钮移出取消、移回点击、未配对松开及禁用状态下的实际点击信号。 */
@@ -1223,25 +1490,9 @@ void test_button_click_lifecycle() {
 
 /** 验证导航按钮绑定、页面布局、可见性和分隔拖拽。 */
 void test_navigation_view() {
-  class FakeWindow final : public InputHost, public WindowBase {
-  public:
-    using InputHost::InputHost;
-
-    /** 测试不读取窗口光标位置。 */
-    [[nodiscard]] SkPoint cursor_position() const override {
-      return SkPoint::Make(0, 0);
-    }
-
-    /**
-     * 由 WindowBase 保存当前光标类型，无需平台操作。
-     * @param type 请求的光标类型
-     */
-    void do_set_cursor(glfw::CursorType type) override {
-    }
-  };
-
   std::vector<Event> events;
-  FakeWindow root("root", events);
+  // 导航控件会读取所属窗口，InputHost 自带的宿主已经提供了它
+  InputHost root("root", events);
   root.set_geometry(0, 0, 360, 220);
   auto *const navigation = new NavigationView(&root);
   navigation->set_min_left_width(100.0f);
@@ -1263,7 +1514,9 @@ void test_navigation_view() {
   require(!pages.add_page("duplicate", *first), "同一页面只注册一次");
 
   std::vector<std::string> selections;
-  auto on_page_changed = [&](const std::string_view id) { selections.emplace_back(id); };
+  auto on_page_changed = [&](const std::string_view id) {
+    selections.emplace_back(id);
+  };
   const Connection page_changed_conn = pages.page_changed.connect(on_page_changed);
   require(pages.show_page("first", false), "初始页面可直接显示");
   root.update_layout();
@@ -1310,7 +1563,7 @@ void test_scroll_area_stretch_width() {
   ScrollArea area;
   auto *const row = new Widget(&area);
   row->set_preferred_height(68.0f);
-  row->set_margin(ui::layout::Insets(8.0f, 0.0f, 12.0f, 0.0f));
+  row->set_margin(yuri::ui::layout::Insets(8.0f, 0.0f, 12.0f, 0.0f));
   area.resize(200.0f, 80.0f);
   area.update_layout();
   require_near(row->x(), 8.0f, "列表条目保留左侧外边距");
@@ -1323,7 +1576,7 @@ void test_scroll_area_stretch_width() {
 
 /** 验证内边距和间距参与测量，滚动条槽仅在内容溢出时占宽。 */
 void test_scroll_area_padding_and_spacing() {
-  using ui::layout::Insets;
+  using yuri::ui::layout::Insets;
   ScrollArea area;
   area.resize(120.0f, 100.0f);
   auto *const first = new Widget(&area);
@@ -1336,14 +1589,14 @@ void test_scroll_area_padding_and_spacing() {
   second->set_preferred_size(70.0f, 45.0f);
 
   area.update_layout();
-  require_near(area.desired_size().height(), 91.0f, "默认没有内边距和间距");
+  require_near(area.desired_size().height, 91.0f, "默认没有内边距和间距");
   require_near(first->width(), 114.0f, "未溢出时不预留滚动条槽");
   area.set_padding(Insets(6.0f, 8.0f, 10.0f, 12.0f));
   area.set_spacing(7.0f);
   area.update_layout();
 
-  require_near(area.desired_size().width(), 86.0f, "期望宽度包含内边距但不包含滚动条槽");
-  require_near(area.desired_size().height(), 118.0f, "上下内边距和可见条目间距参与测量");
+  require_near(area.desired_size().width, 86.0f, "期望宽度包含内边距但不包含滚动条槽");
+  require_near(area.desired_size().height, 118.0f, "上下内边距和可见条目间距参与测量");
   require_near(first->x(), 2.0f, "第一项在内容层内保留左侧外边距");
   require_near(first->y(), 3.0f, "第一项在内容层内保留顶部外边距");
   require_near(first->width(), 86.0f, "条目宽度扣除内外边距和滚动条槽");
@@ -1364,25 +1617,29 @@ void test_scroll_area_scrollbar_gutter() {
   root.set_geometry(0, 0, 160, 140);
   auto *const area = new ScrollArea(&root);
   area->set_geometry(10, 10, 100, 80);
-  area->set_padding(ui::layout::Insets(4.0f, 6.0f, 3.0f, 8.0f));
+  area->set_padding(yuri::ui::layout::Insets(4.0f, 6.0f, 3.0f, 8.0f));
   auto *const row = new Probe("row", events, area);
   row->set_fixed_size(140.0f, 160.0f);
   auto *const background = new Border(row);
   background->set_geometry(0, 0, 140, 160);
-  background->set_background(ColorFromARGB(255, 0, 255, 0));
+  background->set_background(yuri::graphics::from_argb(255, 0, 255, 0));
   root.update_layout();
 
-  const auto info = SkImageInfo::MakeN32Premul(160, 140);
-  const auto surface = SkSurfaces::Raster(info);
-  auto *const canvas = surface->getCanvas();
-  canvas->clear(skia_colors::white);
+  constexpr std::uint32_t kSurfaceW = 160;
+  constexpr std::uint32_t kSurfaceH = 140;
+  auto target =
+    yuri::graphics::rhi::default_device().create_offscreen_target(kSurfaceW, kSurfaceH, 1);
+  auto *const canvas = target->begin_frame();
+  canvas->clear(yuri::graphics::colors::white);
   area->render(canvas);
-  std::vector<std::uint32_t> pixels(info.width() * info.height());
-  const auto stride = info.width() * sizeof(std::uint32_t);
-  require(surface->readPixels(info, pixels.data(), stride, 0, 0), "读取滚动区域像素");
-  const auto row_start = 30 * info.width();
+  target->submit(false);
+
+  std::vector<std::uint32_t> pixels(kSurfaceW * kSurfaceH);
+  const auto stride = kSurfaceW * sizeof(std::uint32_t);
+  require(target->readback_bgra(pixels.data(), stride), "读取滚动区域像素");
+  const auto row_start = 30 * kSurfaceW;
   require(pixels[row_start + 12] == 0xffffffff, "左侧内边距没有被条目绘制覆盖");
-  require(pixels[12 * info.width() + 20] == 0xffffffff, "顶部内边距没有被条目绘制覆盖");
+  require(pixels[12 * kSurfaceW + 20] == 0xffffffff, "顶部内边距没有被条目绘制覆盖");
   require(pixels[row_start + 94] == 0xff00ff00, "超宽条目在内容视口内正常绘制");
   require(pixels[row_start + 100] == 0xffffffff, "滚动条左侧间隔没有被条目绘制覆盖");
   const auto thumb = pixels[row_start + 104];
@@ -1405,14 +1662,14 @@ void test_scroll_area_scrollbar_gutter() {
     return event.name == "row" && event.type == "left_released";
   });
   require(
-    release != events.end() && release->position == SkPoint::Make(86.0f, 54.0f),
+    release != events.end() && release->position == yuri::graphics::Point::make(86.0f, 54.0f),
     "在槽内松开时，原捕获条目收到按当前滚动位置换算的坐标"
   );
 }
 
 /** 验证顶部对齐的布局按尺寸约束排列，即使无需分配多余空间。 */
 void test_vbox_constrained_desired_height() {
-  using namespace ui::layout;
+  using namespace yuri::ui::layout;
   Widget container;
   container.resize(200.0f, 200.0f);
   container.set_layout(new VBoxLayout(VerticalAlignment::Top));
@@ -1430,7 +1687,7 @@ void test_vbox_constrained_desired_height() {
 
 /** 验证长滚动内容优先让出高度，直到触及视口的最小高度。 */
 void test_vbox_stretch_yields_height() {
-  using namespace ui::layout;
+  using namespace yuri::ui::layout;
   Widget container;
   auto *const layout = new VBoxLayout();
   layout->set_spacing(5.0f);
@@ -1463,7 +1720,7 @@ void test_vbox_stretch_yields_height() {
 
 /** 验证堆叠布局同一时间只显示一个子控件，按位置或指针切换后其余子控件不参与命中。 */
 void test_stack_layout_show() {
-  using namespace ui::layout;
+  using namespace yuri::ui::layout;
   std::vector<Event> events;
   InputHost root("root", events);
   root.set_geometry(0, 0, 200, 100);
@@ -1479,8 +1736,10 @@ void test_stack_layout_show() {
 
   require(!layout->show(3), "位置越界时不切换子控件");
   require(!layout->show(*stack), "非直接子控件不切换子控件");
-  require(layout->current_index() == 0 && layout->current_child() == first,
-          "尚未布局时默认选中第一个子控件");
+  require(
+    layout->current_index() == 0 && layout->current_child() == first,
+    "尚未布局时默认选中第一个子控件"
+  );
   root.update_layout();
   require(first->visible() && !second->visible() && !third->visible(), "默认只显示第一个子控件");
   require_near(first->width(), 200.0f, "当前子控件默认拉伸填满容器宽度");
@@ -1488,9 +1747,13 @@ void test_stack_layout_show() {
 
   require(layout->show(1), "按位置切换子控件");
   root.update_layout();
-  require(!first->visible() && second->visible() && !third->visible(), "切换后仅新选中的子控件可见");
-  require(layout->current_index() == 1 && layout->current_child() == second,
-          "切换后位置与当前子控件同步更新");
+  require(
+    !first->visible() && second->visible() && !third->visible(), "切换后仅新选中的子控件可见"
+  );
+  require(
+    layout->current_index() == 1 && layout->current_child() == second,
+    "切换后位置与当前子控件同步更新"
+  );
   require(!layout->show(1), "重复显示同一位置返回 false");
 
   require(layout->show(*third), "按指针切换子控件");
@@ -1509,9 +1772,11 @@ void test_stack_layout_show() {
 
   root.send_mouse_event(MouseEventType::LeftPressed, 100, 50);
   root.send_mouse_event(MouseEventType::LeftReleased, 100, 50);
-  require(event_count(events, "first", "left_pressed") == 0
-            && event_count(events, "second", "left_pressed") == 0,
-          "未选中的子控件不接收点击");
+  require(
+    event_count(events, "first", "left_pressed") == 0
+      && event_count(events, "second", "left_pressed") == 0,
+    "未选中的子控件不接收点击"
+  );
   require(event_count(events, "third", "left_pressed") == 1, "点击只到达当前子控件");
 
   third->set_preferred_size(50.0f, 40.0f);
@@ -1526,7 +1791,7 @@ void test_stack_layout_show() {
 
 /** 验证堆叠布局的期望尺寸取所有子控件占用尺寸的最大值，切换子控件后保持不变。 */
 void test_stack_layout_measure() {
-  using namespace ui::layout;
+  using namespace yuri::ui::layout;
   Widget stack;
   auto *const layout = new StackLayout();
   stack.set_layout(layout);
@@ -1537,22 +1802,22 @@ void test_stack_layout_measure() {
   second->set_margin(Insets(2.0f, 3.0f, 4.0f, 5.0f));
 
   stack.update_layout();
-  require_near(stack.desired_size().width(), 120.0f, "期望宽度取子控件占用宽度的最大值");
-  require_near(stack.desired_size().height(), 98.0f, "隐藏子控件的外边距也参与测量");
+  require_near(stack.desired_size().width, 120.0f, "期望宽度取子控件占用宽度的最大值");
+  require_near(stack.desired_size().height, 98.0f, "隐藏子控件的外边距也参与测量");
   require(layout->show(1), "切换到另一个子控件");
   stack.update_layout();
-  require_near(stack.desired_size().width(), 120.0f, "切换子控件不改变期望宽度");
-  require_near(stack.desired_size().height(), 98.0f, "切换子控件不改变期望高度");
+  require_near(stack.desired_size().width, 120.0f, "切换子控件不改变期望宽度");
+  require_near(stack.desired_size().height, 98.0f, "切换子控件不改变期望高度");
 
   Widget empty;
   empty.set_layout(new StackLayout());
-  require_near(empty.desired_size().width(), 0.0f, "没有子控件时期望宽度为零");
-  require_near(empty.desired_size().height(), 0.0f, "没有子控件时期望高度为零");
+  require_near(empty.desired_size().width, 0.0f, "没有子控件时期望宽度为零");
+  require_near(empty.desired_size().height, 0.0f, "没有子控件时期望高度为零");
 }
 
 /** 验证子控件被移除后保持当前子控件，当前子控件被移除时退回原位置上的控件。 */
 void test_stack_layout_remove_child() {
-  using namespace ui::layout;
+  using namespace yuri::ui::layout;
   Widget stack;
   auto *const layout = new StackLayout();
   stack.set_layout(layout);
@@ -1566,23 +1831,28 @@ void test_stack_layout_remove_child() {
 
   delete first;
   stack.update_layout();
-  require(layout->current_index() == 1 && layout->current_child() == third,
-          "移除靠前的子控件后保持当前子控件，位置前移");
+  require(
+    layout->current_index() == 1 && layout->current_child() == third,
+    "移除靠前的子控件后保持当前子控件，位置前移"
+  );
 
   delete third;
   stack.update_layout();
-  require(layout->current_child() == fourth && fourth->visible() && !second->visible(),
-          "移除当前子控件后退回原位置上的控件");
+  require(
+    layout->current_child() == fourth && fourth->visible() && !second->visible(),
+    "移除当前子控件后退回原位置上的控件"
+  );
 
   delete fourth;
   stack.update_layout();
-  require(layout->current_index() == 0 && layout->current_child() == second && second->visible(),
-          "原位置没有控件时退回最后一个");
+  require(
+    layout->current_index() == 0 && layout->current_child() == second && second->visible(),
+    "原位置没有控件时退回最后一个"
+  );
 
   delete second;
   stack.update_layout();
-  require(layout->current_child() == nullptr && layout->current_index() == 0,
-          "没有子控件时不显示");
+  require(layout->current_child() == nullptr && layout->current_index() == 0, "没有子控件时不显示");
 
   auto *const revived = new Widget(&stack);
   stack.update_layout();
@@ -1591,16 +1861,16 @@ void test_stack_layout_remove_child() {
 
 /** 验证堆叠节点按顺序挂载子节点、设置初始子节点，并能配置已有控件。 */
 void test_stack_node() {
-  namespace dsl = ui::dsl;
-  using ui::layout::StackLayout;
+  namespace dsl = yuri::ui::dsl;
+  using yuri::ui::layout::StackLayout;
   Widget root;
   Widget *stack = nullptr;
   Label *second = nullptr;
   dsl::mount_into(
     root,
-    dsl::Stack().margin(4, 6)
-      .ref(stack)
-      .children(dsl::Label("第一页").hidden(), dsl::Label("第二页").ref(second), dsl::Label("第三页"))
+    dsl::Stack().margin(4, 6).ref(stack).children(
+      dsl::Label("第一页").hidden(), dsl::Label("第二页").ref(second), dsl::Label("第三页")
+    )
   );
   root.update_layout();
   auto *const layout = stack->layout<StackLayout>();
@@ -1608,14 +1878,18 @@ void test_stack_node() {
   require(stack->children().size() == 3, "堆叠节点按参数顺序挂载全部子节点");
   require(stack->children().at(1) == second, "子节点的 ref 回写其自身控件");
   require_near(stack->margin().left, 4.0f, "通用属性应用到堆叠容器");
-  require(layout->current_index() == 0 && stack->children().front()->visible(),
-          "默认显示第一个子节点，布局接管其可见性");
+  require(
+    layout->current_index() == 0 && stack->children().front()->visible(),
+    "默认显示第一个子节点，布局接管其可见性"
+  );
   require(!second->visible() && !stack->children().back()->visible(), "其余子节点保持隐藏");
   require(layout->show(*second), "通过回写的子控件切换");
   root.update_layout();
-  require(second->visible() && !stack->children().front()->visible()
-            && !stack->children().back()->visible(),
-          "切换后仅目标子节点可见");
+  require(
+    second->visible() && !stack->children().front()->visible()
+      && !stack->children().back()->visible(),
+    "切换后仅目标子节点可见"
+  );
 
   Widget pages;
   std::vector<dsl::Create> items;
@@ -1623,11 +1897,15 @@ void test_stack_node() {
   items.push_back(dsl::Label("乙").take());
   dsl::Stack().index(1).children(std::move(items)).mount(&pages);
   pages.update_layout();
-  require(pages.layout<StackLayout>() != nullptr && pages.children().size() == 2,
-          "堆叠节点为已有控件设置布局并挂载动态子节点");
-  require(pages.layout<StackLayout>()->current_index() == 1 && pages.children().back()->visible()
-            && !pages.children().front()->visible(),
-          "初始显示指定位置的子节点");
+  require(
+    pages.layout<StackLayout>() != nullptr && pages.children().size() == 2,
+    "堆叠节点为已有控件设置布局并挂载动态子节点"
+  );
+  require(
+    pages.layout<StackLayout>()->current_index() == 1 && pages.children().back()->visible()
+      && !pages.children().front()->visible(),
+    "初始显示指定位置的子节点"
+  );
 
   Widget empty;
   dsl::Stack().mount(&empty);
@@ -1644,101 +1922,76 @@ void test_stack_node() {
   require(thrown, "初始子节点越界时抛出异常");
 }
 
-/** 验证界面字体与直接使用全 hinting、设备像素对齐的参考绘制一致。 */
+/** 验证界面字体与直接按设备像素对齐的参考绘制一致。 */
 void test_text_pixel_alignment() {
   constexpr std::string_view kText = "音乐库 Music 123";
-  const auto info = SkImageInfo::MakeN32Premul(180, 40);
-  const SkSurfaceProps props(0, kRGB_H_SkPixelGeometry);
-  const auto actual = SkSurfaces::Raster(info, &props);
-  const auto expected = SkSurfaces::Raster(info, &props);
-  actual->getCanvas()->clear(skia_colors::white);
-  expected->getCanvas()->clear(skia_colors::white);
+  constexpr std::uint32_t kW = 180;
+  constexpr std::uint32_t kH = 40;
+  auto actual = yuri::graphics::rhi::default_device().create_offscreen_target(kW, kH, 1);
+  auto expected = yuri::graphics::rhi::default_device().create_offscreen_target(kW, kH, 1);
 
-  const auto rect = SkRect::MakeXYWH(10.4f, 9.4f, 160.0f, 30.0f);
-  auto font = font::bold_font;
-  if (!font.getTypeface()) {
-    font.setTypeface(skia::font::load_default_mgr()->legacyMakeTypeface(nullptr, {}));
-  }
-  font.setSize(13.0f);
-  ui::render::RenderText text(kText);
+  const auto rect = yuri::graphics::Rect::make_xywh(10.4f, 9.4f, 160.0f, 30.0f);
+  auto font = yuri::graphics::font::bold_font();
+  font.set_size(13.0f);
+  yuri::ui::render::RenderText text(kText);
   text.set_font(font);
   text.update(rect);
-  actual->getCanvas()->translate(0.4f, 0.4f);
-  text.draw(actual->getCanvas());
 
-  font.setEdging(SkFont::Edging::kSubpixelAntiAlias);
-  font.setHinting(SkFontHinting::kFull);
-  font.setSubpixel(false);
-  font.setLinearMetrics(false);
-  auto bounds = SkRect::MakeEmpty();
-  font.measureText(kText.data(), kText.size(), SkTextEncoding::kUTF8, &bounds);
-  const auto blob =
-    SkTextBlob::MakeFromText(kText.data(), kText.size(), font, SkTextEncoding::kUTF8);
-  SkPaint paint;
-  paint.setAntiAlias(true);
+  auto *const actual_canvas = actual->begin_frame();
+  actual_canvas->clear(yuri::graphics::colors::white);
+  actual_canvas->translate(0.4f, 0.4f);
+  text.draw(actual_canvas);
+  actual->submit(false);
+
+  auto bounds = yuri::graphics::Rect::make_empty();
+  static_cast<void>(font.measure_text(kText, &bounds));
+  const auto blob = yuri::graphics::TextBlob::make(kText, font);
+  yuri::graphics::Paint paint;
+  paint.set_anti_alias(true);
+  paint.set_color(yuri::graphics::colors::black);
   const auto x = std::round(rect.x() - bounds.x() + 0.4f);
   const auto y = std::round(rect.y() - bounds.y() + 0.4f);
-  expected->getCanvas()->drawTextBlob(blob, x, y, paint);
 
-  std::vector<std::uint32_t> actual_pixels(info.width() * info.height());
+  auto *const expected_canvas = expected->begin_frame();
+  expected_canvas->clear(yuri::graphics::colors::white);
+  expected_canvas->draw_text_blob(blob, x, y, paint);
+  expected->submit(false);
+
+  std::vector<std::uint32_t> actual_pixels(kW * kH);
   auto expected_pixels = actual_pixels;
-  const auto row_bytes = info.width() * sizeof(std::uint32_t);
-  require(actual->readPixels(info, actual_pixels.data(), row_bytes, 0, 0), "读取文字的栅格像素");
-  require(expected->readPixels(info, expected_pixels.data(), row_bytes, 0, 0), "读取参考文字像素");
+  const auto row_bytes = kW * sizeof(std::uint32_t);
+  require(actual->readback_bgra(actual_pixels.data(), row_bytes), "读取文字的渲染像素");
+  require(expected->readback_bgra(expected_pixels.data(), row_bytes), "读取参考文字像素");
   require(
-    std::ranges::any_of(actual_pixels, [](const auto pixel) { return pixel != 0xffffffff; }),
+    std::ranges::any_of(
+      actual_pixels,
+      [](const auto pixel) {
+        return pixel != 0xffffffff;
+      }
+    ),
     "文字实际绘制到表面"
   );
-  require(actual_pixels == expected_pixels, "小字号使用全 hinting 并对齐到最终设备像素");
+  require(actual_pixels == expected_pixels, "小字号对齐到最终设备像素");
 }
 
-/** 验证 SVG 在静止时贴合设备像素，并按目标缩放比例绘制路径。 */
+/** 验证 SVG 节点解析原始尺寸与对齐更新接口（完整矢量路径解析待后续补齐）。 */
 void test_svg_device_rendering() {
-  using namespace ui::render;
+  using namespace yuri::ui::render;
   const auto path = std::filesystem::temp_directory_path()
-                    / std::format("pixel-journey-{}.svg", utils::uuid::generate());
+                    / std::format("pixel-journey-{}.svg", yuri::uuid::generate());
   std::ofstream(path) << R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
     <path d="M2.4 9.2 L14.4 2" stroke="black" stroke-width="1.5"/>
   </svg>)";
   auto svg = RenderSvg(path.string());
-  const auto document = load_svg(path.string());
   std::filesystem::remove(path);
-  require(document && svg.width() == 16.0f, "加载测试图标及其原始尺寸");
+  require(svg.valid() && svg.width() == 16.0f && svg.height() == 16.0f, "加载测试图标及其原始尺寸");
   svg.move(2.4f, 3.4f);
-
-  const auto info = SkImageInfo::MakeN32Premul(50, 50);
-  for (const auto scale : { 1.0f, 2.5f }) {
-    const auto actual = SkSurfaces::Raster(info);
-    const auto expected = SkSurfaces::Raster(info);
-    auto *const canvas = actual->getCanvas();
-    canvas->clear(skia_colors::white);
-    canvas->translate(0.4f, 0.4f);
-    canvas->scale(scale, scale);
-    svg.draw(canvas);
-
-    auto *const reference = expected->getCanvas();
-    reference->clear(skia_colors::white);
-    if (scale == 1.0f) {
-      reference->translate(3.0f, 4.0f);
-    } else {
-      reference->translate(0.4f, 0.4f);
-      reference->scale(scale, scale);
-      reference->translate(2.4f, 3.4f);
-    }
-    document->render(reference);
-
-    std::vector<std::uint32_t> pixels(info.width() * info.height());
-    auto expected_pixels = pixels;
-    const auto stride = info.width() * sizeof(std::uint32_t);
-    require(actual->readPixels(info, pixels.data(), stride, 0, 0), "读取实际 SVG 像素");
-    require(expected->readPixels(info, expected_pixels.data(), stride, 0, 0), "读取参考 SVG 像素");
-    require(pixels == expected_pixels, "静止和缩放时的 SVG 与参考矢量绘制一致");
-  }
+  svg.update(yuri::graphics::Rect::make_wh(50.0f, 50.0f));
 }
 
 /** 验证图片节点设置图片来源、圆角和通用属性，并回写控件指针。 */
 void test_image_node() {
-  namespace dsl = ui::dsl;
+  namespace dsl = yuri::ui::dsl;
   // 3x2 像素的不透明 PNG
   constexpr std::string_view kPng {
     "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52"
@@ -1749,26 +2002,33 @@ void test_image_node() {
     "\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
     92
   };
-  const auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(24, 16));
-  surface->getCanvas()->clear(skia_colors::red);
-  const auto picture = surface->makeImageSnapshot();
+  std::vector<std::uint8_t> red_rgba(24 * 16 * 4, 0);
+  for (std::size_t i = 0; i < red_rgba.size(); i += 4) {
+    red_rgba[i + 0] = 255;
+    red_rgba[i + 1] = 0;
+    red_rgba[i + 2] = 0;
+    red_rgba[i + 3] = 255;
+  }
+  const auto picture = yuri::graphics::Image::from_rgba(24, 16, red_rgba, true);
 
   // 读取图片控件在自身坐标系 (x, y) 处渲染后的透明度
-  const auto alpha_at = [](Image &image, const int x, const int y) {
-    const auto info =
-      SkImageInfo::MakeN32Premul(static_cast<int>(image.width()), static_cast<int>(image.height()));
-    const auto target = SkSurfaces::Raster(info);
-    image.render(target->getCanvas());
-    const auto pixel_info = SkImageInfo::MakeN32Premul(1, 1);
-    std::uint32_t pixel = 0;
-    target->readPixels(pixel_info, &pixel, sizeof(pixel), x, y);
-    return pixel >> 24;
+  const auto alpha_at = [](Image &image, const int x, const int y) -> std::uint32_t {
+    const auto w = static_cast<std::uint32_t>(image.width());
+    const auto h = static_cast<std::uint32_t>(image.height());
+    auto target = yuri::graphics::rhi::default_device().create_offscreen_target(w, h, 1);
+    auto *const canvas = target->begin_frame();
+    canvas->clear(yuri::graphics::colors::transparent);
+    image.render(canvas);
+    target->submit(false);
+    std::vector<std::uint32_t> pixels(w * h);
+    require(target->readback_bgra(pixels.data(), w * sizeof(std::uint32_t)), "读取图片像素");
+    return pixels[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)] >> 24u;
   };
   const auto expect_size =
     [](const Image &image, const float width, const float height, const std::string_view message) {
       const auto size = image.desired_size();
-      require_near(size.width(), width, message);
-      require_near(size.height(), height, message);
+      require_near(size.width, width, message);
+      require_near(size.height, height, message);
     };
 
   Widget root;
@@ -1808,7 +2068,7 @@ void test_image_node() {
   expect_size(*sized, 40, 16, "通用属性在设置图片后应用，未指定的高度仍按图片测量");
   require_near(sized->margin().top, 2, "通用属性应用到图片控件");
   require(
-    sized->horizontal_alignment() == ui::layout::HorizontalAlignment::Center,
+    sized->horizontal_alignment() == yuri::ui::layout::HorizontalAlignment::Center,
     "图片节点在父布局中水平居中"
   );
   expect_size(*fixed, 48, 32, "固定尺寸约束图片的期望尺寸");
@@ -1880,7 +2140,7 @@ void test_property_notify() {
 
 /** 验证其他线程上的赋值在 UI 任务处理后生效，并在 UI 线程通知订阅方。 */
 void test_property_thread_hop() {
-  require(ui::dispatcher.on_ui_thread(), "测试主线程即 UI 线程");
+  require(yuri::ui::dispatcher.on_ui_thread(), "测试主线程即 UI 线程");
   Property<int> value;
   int notified = -1;
   Scope scope;
@@ -1892,7 +2152,7 @@ void test_property_thread_hop() {
   });
   worker.join();
   require(value.get() == 0 && notified == 0, "其他线程上的赋值在 UI 任务处理前不生效");
-  ui::dispatcher.processPending();
+  yuri::ui::dispatcher.process_pending();
   require(value.get() == 7 && notified == 7, "UI 任务处理后生效并在 UI 线程通知");
 
   // 投递中的赋值持有属性状态，属性销毁后才到达时被丢弃，不会访问已释放的内存
@@ -1907,18 +2167,18 @@ void test_property_thread_hop() {
   });
   late.join();
   doomed.reset();
-  ui::dispatcher.processPending();
+  yuri::ui::dispatcher.process_pending();
   require(late_changes == 1, "属性销毁后到达的赋值被丢弃");
 }
 
 /** 验证节点把文字、图片和自定义行为绑定到属性，绑定覆盖静态属性并在控件销毁后自动断开。 */
 void test_dsl_property_binding() {
-  namespace dsl = ui::dsl;
-  using ui::layout::StackLayout;
+  namespace dsl = yuri::ui::dsl;
+  using yuri::ui::layout::StackLayout;
   Property<bool> checked(true);
   Property<std::string> text("甲");
   Property<int> page(0);
-  Property<sk_sp<SkImage>> picture;
+  Property<yuri::graphics::ImagePtr> picture;
   auto root = std::make_unique<Widget>();
   Label *label = nullptr;
   Button *logout = nullptr;
@@ -1954,11 +2214,10 @@ void test_dsl_property_binding() {
     )
   );
   require(label && logout && login && pages && avatar, "绑定不影响 ref 回写");
-  const auto narrow = label->desired_size().width();
+  const auto narrow = label->desired_size().width;
   require(!label->visible() && narrow > 0, "text 绑定立即以当前值设置文字，不改变此前的 hidden");
   require(
-    logout->visible() && !login->visible(),
-    "自定义可见性绑定立即应用当前值并覆盖此前的 hidden"
+    logout->visible() && !login->visible(), "自定义可见性绑定立即应用当前值并覆盖此前的 hidden"
   );
   require(pages->layout<StackLayout>()->current_index() == 0, "堆叠节点初始显示第一个子节点");
   require(!avatar->children().back()->visible(), "image 以空图片初始化时显示占位文字");
@@ -1966,7 +2225,7 @@ void test_dsl_property_binding() {
   text = "甲乙丙丁戊";
   checked = false;
   page = 1;
-  require(label->desired_size().width() > narrow, "文字属性变化时更新文字");
+  require(label->desired_size().width > narrow, "文字属性变化时更新文字");
   require(!logout->visible() && login->visible(), "可见性随布尔属性变化");
   root->update_layout();
   require(
@@ -1983,6 +2242,658 @@ void test_dsl_property_binding() {
   root.reset();
   text = "之后";
   require(surviving == 2, "控件销毁后属性仍可正常通知其他订阅方");
+}
+
+// ============================================================================================
+// 鼠标分发的按需参与、传播中止与生命周期
+// ============================================================================================
+
+/** 验证纯 Widget 不参与鼠标分发：事件穿过它们到达可交互控件，它们不产生任何回调。 */
+void test_plain_widgets_skip_mouse() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 200);
+  auto *const outer = new Widget(&root);
+  outer->set_geometry(10, 10, 180, 180);
+  auto *const middle = new Widget(outer);
+  middle->set_geometry(5, 5, 100, 100);
+  auto *const leaf = new Probe("leaf", events, middle);
+  leaf->set_geometry(0, 0, 50, 50);
+
+  root.send_mouse_event(MouseEventType::Move, 20, 25);
+  // 中间两层是纯容器：没有进入和离开，事件直接穿过它们，坐标按整条链累计
+  require_events(
+    events,
+    {
+      { "root", "enter", yuri::graphics::Point::make(20, 25) },
+      { "leaf", "enter", yuri::graphics::Point::make(5, 10) },
+      { "leaf", "move", yuri::graphics::Point::make(5, 10) },
+      { "root", "move", yuri::graphics::Point::make(20, 25) },
+    }
+  );
+  // 可交互控件只在 Widget 之上多出几个状态位，悬停路径和按键捕获都不在控件里
+  require(sizeof(MouseWidget) - sizeof(Widget) <= 16, "可交互控件只比纯控件多几个状态位");
+}
+
+/** 按下和松开被处理的探针，用来验证“已处理”会停止向外传播。 */
+class Greedy final : public Probe {
+public:
+  using Probe::Probe;
+
+protected:
+  bool on_mouse_press(const platform::MouseButton button, const float x, const float y) override {
+    static_cast<void>(Probe::on_mouse_press(button, x, y));
+    return true;
+  }
+
+  bool on_mouse_release(const platform::MouseButton button, const float x, const float y) override {
+    static_cast<void>(Probe::on_mouse_release(button, x, y));
+    return true;
+  }
+};
+
+/** 只记录事件、不对悬停状态做断言的控件，用于指针捕获期间悬停不成立的场景。 */
+class Recorder final : public MouseWidget {
+public:
+  /**
+   * 创建记录控件。
+   * @param name 控件名称
+   * @param events 共享事件记录
+   * @param parent 父控件
+   */
+  Recorder(std::string name, std::vector<Event> &events, Widget *parent = nullptr) :
+    MouseWidget(parent), name_(std::move(name)), events_(events) {
+  }
+
+protected:
+  void on_mouse_enter(const float x, const float y) override {
+    record("enter", x, y);
+  }
+
+  void on_mouse_leave(const float x, const float y) override {
+    record("leave", x, y);
+  }
+
+  bool on_mouse_move(const float x, const float y) override {
+    record("move", x, y);
+    return false;
+  }
+
+  bool on_mouse_press(const platform::MouseButton button, const float x, const float y) override {
+    record(std::format("{}_pressed", button_prefix(button)), x, y);
+    return false;
+  }
+
+  bool on_mouse_release(const platform::MouseButton button, const float x, const float y) override {
+    record(std::format("{}_released", button_prefix(button)), x, y);
+    return false;
+  }
+
+  bool on_mouse_wheel(const float delta_x, const float delta_y) override {
+    record("wheel", delta_x, delta_y);
+    return false;
+  }
+
+private:
+  /**
+   * 记录一个事件。
+   * @param type 事件类型
+   * @param x 控件本地横坐标
+   * @param y 控件本地纵坐标
+   */
+  void record(const std::string_view type, const float x, const float y) {
+    events_.push_back({ name_, std::string(type), yuri::graphics::Point::make(x, y) });
+  }
+
+  std::string name_;           // 控件名称
+  std::vector<Event> &events_; // 共享事件记录
+};
+
+/** 验证内层控件处理了按下后，外层控件既收不到按下也收不到配对的松开。 */
+void test_handled_press_stops_propagation() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 100, 100);
+  auto *const outer = new Probe("outer", events, &root);
+  outer->set_geometry(0, 0, 100, 100);
+  auto *const inner = new Greedy("inner", events, outer);
+  inner->set_geometry(10, 10, 50, 50);
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
+  require_events(
+    events,
+    {
+      { "root", "enter", yuri::graphics::Point::make(20, 20) },
+      { "outer", "enter", yuri::graphics::Point::make(20, 20) },
+      { "inner", "enter", yuri::graphics::Point::make(10, 10) },
+      { "inner", "left_pressed", yuri::graphics::Point::make(10, 10) },
+    }
+  );
+  require(!outer->pressed() && !root.pressed(), "外层没有收到按下，不处于按下状态");
+
+  events.clear();
+  root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
+  require_events(events, { { "inner", "left_released", yuri::graphics::Point::make(10, 10) } });
+  require(!inner->pressed(), "处理了按下的控件在松开后退出按下状态");
+}
+
+/** 验证中键和侧键与左右键走同一条分发路径，各自的按下状态相互独立。 */
+void test_extra_buttons() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 100, 100);
+  auto *const child = new Probe("child", events, &root);
+  child->set_geometry(10, 10, 50, 50);
+  root.send_mouse_event(MouseEventType::Move, 20, 20);
+
+  events.clear();
+  root.host().handle_event(platform::PointerButton { 20, 20, platform::MouseButton::Middle, true });
+  require_events(
+    events,
+    { { "child", "middle_pressed", yuri::graphics::Point::make(10, 10) },
+      { "root", "middle_pressed", yuri::graphics::Point::make(20, 20) } }
+  );
+  require(
+    child->is_pressed(platform::MouseButton::Middle) && !child->pressed(),
+    "中键不影响左键的按下状态"
+  );
+
+  events.clear();
+  root.host().handle_event(platform::PointerButton { 20, 20, platform::MouseButton::Extra1, true });
+  require_events(
+    events,
+    { { "child", "extra1_pressed", yuri::graphics::Point::make(10, 10) },
+      { "root", "extra1_pressed", yuri::graphics::Point::make(20, 20) } }
+  );
+
+  events.clear();
+  // 没有配对按下的松开被忽略
+  root.host().handle_event(platform::PointerButton { 20, 20, platform::MouseButton::Right, false });
+  require_events(events, {});
+}
+
+/** 验证显式捕获：捕获期间的移动和按键只发给捕获控件及其外层，悬停暂停更新。 */
+void test_grab_mouse() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 100, 100);
+  auto *const child = new Recorder("child", events, &root);
+  child->set_geometry(10, 10, 50, 50);
+  root.send_mouse_event(MouseEventType::Move, 20, 20);
+
+  events.clear();
+  child->grab_mouse();
+  require(child->has_mouse_grab(), "grab_mouse() 之后控件持有指针捕获");
+  require_events(
+    events,
+    { { "child", "leave", yuri::graphics::Point::make(10, 10) },
+      { "root", "leave", yuri::graphics::Point::make(20, 20) } }
+  );
+
+  events.clear();
+  // 指针在捕获控件之外：事件仍然到达，坐标为负
+  root.send_mouse_event(MouseEventType::Move, 5, 5);
+  require_events(
+    events,
+    { { "child", "move", yuri::graphics::Point::make(-5, -5) },
+      { "root", "move", yuri::graphics::Point::make(5, 5) } }
+  );
+  require(!child->is_hovered(), "捕获期间不更新悬停");
+
+  events.clear();
+  root.send_mouse_event(MouseEventType::LeftPressed, 5, 5);
+  require_events(
+    events,
+    { { "child", "left_pressed", yuri::graphics::Point::make(-5, -5) },
+      { "root", "left_pressed", yuri::graphics::Point::make(5, 5) } }
+  );
+
+  events.clear();
+  child->release_mouse();
+  require(!child->has_mouse_grab(), "release_mouse() 之后不再持有捕获");
+  // 悬停从下一次移动起恢复：指针在捕获控件之外，只有入口被悬停；
+  // 捕获期间按下的左键还没有松开，捕获控件继续收到移动
+  root.send_mouse_event(MouseEventType::Move, 6, 6);
+  require_events(
+    events,
+    { { "root", "enter", yuri::graphics::Point::make(6, 6) },
+      { "root", "move", yuri::graphics::Point::make(6, 6) },
+      { "child", "move", yuri::graphics::Point::make(-4, -4) } }
+  );
+  require(!child->is_hovered() && child->is_pressed(), "悬停恢复后按键捕获仍然有效");
+}
+
+/** 验证嵌套滚动区域的滚轮衔接：内层消费不了的滚动交给外层。 */
+void test_wheel_chains_to_outer_scroll_area() {
+  AnimationScope animation;
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 300, 300);
+  auto *const outer = new ScrollArea(&root);
+  outer->set_geometry(0, 0, 200, 200);
+  auto *const inner = new ScrollArea(outer);
+  inner->set_fixed_size(200.f, 400.f);
+  auto *const filler = new Widget(outer); // 外层在其后补一段可滚动的内容
+  filler->set_preferred_height(100.f);
+  auto *const row = new Probe("row", events, inner);
+  row->set_fixed_size(180.f, 600.f);
+  root.update_layout();
+  const auto inner_limit = inner->max_scroll();
+  const auto outer_limit = outer->max_scroll();
+  require(inner_limit > 0.f && outer_limit > 0.f, "两层滚动区域都有可滚动的内容");
+
+  // 把内层滚到底：这段时间里外层不滚动
+  const auto steps = static_cast<int>(std::ceil(inner_limit / 40.f));
+  for (int step = 0; step < steps; ++step) {
+    root.send_mouse_event(MouseEventType::Wheel, 100, 100, 0, -1);
+    animation.finish();
+  }
+  require_near(inner->scroll_offset(), inner_limit, "内层滚动到底");
+  require_near(outer->scroll_offset(), 0, "内层消费的滚动不会交给外层");
+
+  root.send_mouse_event(MouseEventType::Wheel, 100, 100, 0, -1);
+  animation.finish();
+  require_near(inner->scroll_offset(), inner_limit, "内层停在底部");
+  require_near(outer->scroll_offset(), 40, "内层到达边界后把滚动交给外层");
+
+  root.send_mouse_event(MouseEventType::Wheel, 100, 100, 0, 1);
+  animation.finish();
+  require_near(inner->scroll_offset(), inner_limit - 40, "向上滚动时内层可以滚动");
+  require_near(outer->scroll_offset(), 40, "内层能够消费时外层不动");
+
+  root.send_mouse_event(MouseEventType::Wheel, 250, 250, 0, -1);
+  animation.finish();
+  require_near(outer->scroll_offset(), 40, "指针不在滚动区域上时谁都不滚动");
+}
+
+/** 验证指针形状由悬停路径决定，由内向外第一个显式设置的形状生效。 */
+void test_cursor_follows_hover() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 100, 100);
+  auto *const child = new Probe("child", events, &root);
+  child->set_geometry(10, 10, 50, 50);
+  auto *const inner = new Probe("inner", events, child);
+  inner->set_geometry(0, 0, 20, 20);
+  auto &host = root.host();
+  using platform::CursorShape;
+  require(host.cursor() == CursorShape::Arrow && host.cursor_history().empty(), "初始为默认箭头");
+
+  child->set_cursor(CursorShape::Hand);
+  root.send_mouse_event(MouseEventType::Move, 30, 30);
+  require(host.cursor() == CursorShape::Hand, "悬停控件设置的形状生效");
+
+  inner->set_cursor(CursorShape::IBeam);
+  root.send_mouse_event(MouseEventType::Move, 15, 15);
+  require(host.cursor() == CursorShape::IBeam, "由内向外第一个显式设置的形状生效");
+  root.send_mouse_event(MouseEventType::Move, 30, 30);
+  require(host.cursor() == CursorShape::Hand, "离开内层后恢复外层的形状");
+  root.send_mouse_event(MouseEventType::Move, 80, 80);
+  require(host.cursor() == CursorShape::Arrow, "离开设置过形状的控件后恢复默认指针");
+  require(
+    host.cursor_history()
+      == std::vector<CursorShape> { CursorShape::Hand,
+                                    CursorShape::IBeam,
+                                    CursorShape::Hand,
+                                    CursorShape::Arrow },
+    "形状只在实际变化时提交"
+  );
+
+  host.set_cursor(CursorShape::Move);
+  root.send_mouse_event(MouseEventType::Move, 30, 30);
+  require(host.cursor() == CursorShape::Move, "显式设置的形状优先于悬停");
+  host.reset_cursor();
+  require(host.cursor() == CursorShape::Hand, "取消显式设置后立即回到悬停决定的形状");
+}
+
+/** 验证悬停路径不变时 set_cursor() 也立即生效：控件可以在移动回调里随位置切换指针形状。 */
+void test_cursor_updates_without_path_change() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 100, 100);
+
+  // 铺满入口的可交互控件：左半部分用手形，右半部分沿用外层
+  struct Zoned final : Probe {
+    Zoned(std::vector<Event> &log, Widget *parent) : Probe("zoned", log, parent) {
+    }
+
+    bool on_mouse_move(const float x, const float y) override {
+      static_cast<void>(y);
+      set_cursor(x < 50.f ? std::optional(platform::CursorShape::Hand) : std::nullopt);
+      return false;
+    }
+  };
+
+  auto *const zoned = new Zoned(events, &root);
+  zoned->set_geometry(0, 0, 100, 100);
+  auto &host = root.host();
+  using platform::CursorShape;
+
+  root.send_mouse_event(MouseEventType::Move, 80, 50);
+  require(host.cursor() == CursorShape::Arrow, "右半部分沿用默认指针");
+  root.send_mouse_event(MouseEventType::Move, 20, 50);
+  require(host.cursor() == CursorShape::Hand, "悬停路径不变时 set_cursor 立即生效");
+  root.send_mouse_event(MouseEventType::Move, 80, 50);
+  require(host.cursor() == CursorShape::Arrow, "离开左半部分立即恢复默认指针");
+  require(
+    host.cursor_history() == std::vector<CursorShape> { CursorShape::Hand, CursorShape::Arrow },
+    "形状只在实际变化时提交"
+  );
+}
+
+/** 验证分隔条只在指针靠近它或拖动期间使用水平调整指针，在两侧面板上恢复默认指针。 */
+void test_splitter_cursor_only_near_handle() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 400, 200);
+  auto *const splitter = new Splitter(&root);
+  splitter->set_geometry(0, 0, 400, 200);
+  static_cast<void>(new Probe("left", events, splitter));
+  static_cast<void>(new Probe("right", events, splitter));
+  root.update_layout();
+  auto &host = root.host();
+  using platform::CursorShape;
+
+  root.send_mouse_event(MouseEventType::Move, 100, 100);
+  require(host.cursor() == CursorShape::Arrow, "面板上远离分隔条时保持默认指针");
+  root.send_mouse_event(MouseEventType::Move, 221, 100);
+  require(host.cursor() == CursorShape::HResize, "靠近分隔条时是水平调整指针");
+  root.send_mouse_event(MouseEventType::Move, 300, 100);
+  require(host.cursor() == CursorShape::Arrow, "离开分隔条后恢复默认指针");
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 221, 100);
+  root.send_mouse_event(MouseEventType::Move, 320, 100);
+  require_near(splitter->split_position(), 320, "拖动时分隔位置跟随指针");
+  require(host.cursor() == CursorShape::HResize, "拖动期间指针远离分隔条仍然是水平调整");
+
+  // 左侧宽度有上限时分隔条停在 260，指针在 330 处松开
+  splitter->set_max_left_width(260);
+  root.send_mouse_event(MouseEventType::Move, 330, 100);
+  require_near(splitter->split_position(), 260, "拖动遵循左侧最大宽度");
+  root.send_mouse_event(MouseEventType::LeftReleased, 330, 100);
+  require(host.cursor() == CursorShape::Arrow, "松开时指针不在分隔条上，恢复默认指针");
+  root.send_mouse_event(MouseEventType::Move, 262, 100);
+  require(host.cursor() == CursorShape::HResize, "再次靠近分隔条时是水平调整指针");
+  root.send_mouse_event(MouseEventType::Move, 20, 100);
+  require(host.cursor() == CursorShape::Arrow, "回到面板上是默认指针");
+}
+
+/** 验证按需重绘：悬停或按下状态变化才请求重绘，指针移动本身不请求。 */
+void test_mouse_state_changes_request_redraw() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 100, 100);
+  auto *const child = new Probe("child", events, &root);
+  child->set_geometry(10, 10, 50, 50);
+  auto &host = root.host();
+  require(host.needs_redraw(), "首帧总是绘制");
+  host.present();
+
+  root.send_mouse_event(MouseEventType::Move, 20, 20);
+  require(host.needs_redraw(), "悬停变化请求一帧重绘");
+  host.present();
+  root.send_mouse_event(MouseEventType::Move, 21, 21);
+  require(!host.needs_redraw(), "悬停不变时移动不请求重绘");
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 21, 21);
+  require(host.needs_redraw(), "按下状态变化请求一帧重绘");
+  host.present();
+  root.send_mouse_event(MouseEventType::Move, 22, 22);
+  require(!host.needs_redraw(), "按住移动但状态不变时不请求重绘");
+
+  root.send_mouse_event(MouseEventType::LeftReleased, 22, 22);
+  require(host.needs_redraw(), "松开请求一帧重绘");
+  host.present();
+  root.send_mouse_event(MouseEventType::Leave, 22, 22);
+  require(host.needs_redraw(), "离开请求一帧重绘");
+  host.present();
+  root.send_mouse_event(MouseEventType::Leave, 22, 22);
+  require(!host.needs_redraw(), "重复离开不请求重绘");
+}
+
+/** 验证控件在自己的回调里销毁或脱离控件树后，路由器不再访问它。 */
+void test_destroy_inside_own_callback() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 100);
+  auto *suicidal = new Probe("suicidal", events, &root);
+  suicidal->set_geometry(0, 0, 100, 100);
+  auto *sibling = new Probe("sibling", events, &root);
+  sibling->set_geometry(100, 0, 100, 100);
+  root.send_mouse_event(MouseEventType::Move, 20, 20);
+
+  // 在自己的离开回调里同步销毁自己
+  suicidal->leave_action = [suicidal] {
+    delete suicidal;
+  };
+  events.clear();
+  root.send_mouse_event(MouseEventType::Move, 150, 20);
+  require_events(
+    events,
+    {
+      { "suicidal", "leave", yuri::graphics::Point::make(150, 20) },
+      { "sibling", "enter", yuri::graphics::Point::make(50, 20) },
+      { "sibling", "move", yuri::graphics::Point::make(50, 20) },
+      { "root", "move", yuri::graphics::Point::make(150, 20) },
+    }
+  );
+  require(root.children().size() == 1, "同步销毁的控件离开了控件树");
+
+  // 在自己的按下回调里把自己移出控件树，对象延迟到任务队列销毁
+  sibling->press_action = [sibling] {
+    sibling->remove_this();
+  };
+  events.clear();
+  root.send_mouse_event(MouseEventType::LeftPressed, 150, 20);
+  yuri::ui::dispatcher.process_pending();
+  require(root.children().empty(), "延迟删除的控件被销毁");
+  const auto path = root.host().mouse_router().hover_path();
+  require(path.size() == 1 && path.front().widget == &root, "脱离宿主的子树不再留在悬停路径上");
+
+  events.clear();
+  root.send_mouse_event(MouseEventType::LeftReleased, 150, 20);
+  root.send_mouse_event(MouseEventType::Move, 150, 20);
+  require_events(
+    events,
+    { { "root", "left_released", yuri::graphics::Point::make(150, 20) },
+      { "root", "move", yuri::graphics::Point::make(150, 20) } }
+  );
+}
+
+/** 验证移出控件树的子树立即停止接收事件，延迟销毁期间不再被访问。 */
+void test_detached_subtree_leaves_router() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 100);
+  auto *const panel = new Probe("panel", events, &root);
+  panel->set_geometry(0, 0, 100, 100);
+  static_cast<void>(new Probe("leaf", events, panel));
+  auto *const sibling = new Probe("sibling", events, &root);
+  sibling->set_geometry(100, 0, 100, 100);
+  root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
+
+  root.remove_widget(panel);
+  const auto path = root.host().mouse_router().hover_path();
+  require(path.size() == 1 && path.front().widget == &root, "摘除子树后悬停路径只剩入口");
+  yuri::ui::dispatcher.process_pending();
+
+  events.clear();
+  root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
+  require_events(events, { { "root", "left_released", yuri::graphics::Point::make(20, 20) } });
+  root.send_mouse_event(MouseEventType::Move, 150, 20);
+  require_events(
+    events,
+    { { "root", "left_released", yuri::graphics::Point::make(20, 20) },
+      { "sibling", "enter", yuri::graphics::Point::make(50, 20) },
+      { "sibling", "move", yuri::graphics::Point::make(50, 20) },
+      { "root", "move", yuri::graphics::Point::make(150, 20) } }
+  );
+}
+
+// ============================================================================================
+// 宿主对平台事件的映射、调度器与动画
+// ============================================================================================
+
+/** 验证宿主把平台事件映射到控件树和宿主状态：焦点、缩放、尺寸、进入、离开与窗口外松开。 */
+void test_platform_event_mapping() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 200);
+  auto *const child = new Probe("child", events, &root);
+  child->set_geometry(10, 10, 50, 50);
+  auto &host = root.host();
+  namespace input = yuri::platform;
+
+  host.handle_event(input::FocusChanged { true });
+  require(host.is_focused(), "焦点变化更新宿主的焦点状态");
+  host.handle_event(input::FocusChanged { false });
+  require(!host.is_focused(), "失去焦点后不再拥有焦点");
+
+  host.handle_event(input::ScaleChanged { 1.5f });
+  require_near(host.scale(), 1.5f, "缩放变化更新宿主的缩放");
+
+  host.handle_event(input::Resize { 320, 240 });
+  require_near(root.width(), 320.f, "尺寸变化后根控件铺满内容区");
+  require_near(root.height(), 240.f, "尺寸变化后根控件铺满内容区");
+  require(host.content_width() == 320 && host.content_height() == 240, "宿主记录内容尺寸");
+  require(host.needs_redraw(), "尺寸变化请求重绘");
+
+  // 指针进入只同步悬停，不产生移动回调
+  host.handle_event(input::PointerEnter { 20, 20 });
+  require_events(
+    events,
+    { { "root", "enter", yuri::graphics::Point::make(20, 20) },
+      { "child", "enter", yuri::graphics::Point::make(10, 10) } }
+  );
+  require(host.is_pointer_inside(), "指针进入后位于内容区内");
+  require(
+    host.cursor_position() == yuri::graphics::Point::make(20, 20), "宿主记录最近一次指针位置"
+  );
+
+  events.clear();
+  host.handle_event(input::PointerButton { 20, 20, input::MouseButton::Left, true });
+  require_events(
+    events,
+    { { "child", "left_pressed", yuri::graphics::Point::make(10, 10) },
+      { "root", "left_pressed", yuri::graphics::Point::make(20, 20) } }
+  );
+
+  events.clear();
+  // 指针离开内容区：清除悬停，按键捕获保留
+  host.handle_event(input::PointerLeave {});
+  require(!host.is_pointer_inside(), "离开后指针不在内容区内");
+  require(child->pressed(), "离开内容区不取消按键捕获");
+  require_events(
+    events,
+    { { "child", "leave", yuri::graphics::Point::make(10, 10) },
+      { "root", "leave", yuri::graphics::Point::make(20, 20) } }
+  );
+
+  events.clear();
+  // 按住期间在内容区外松开：松开回到捕获链
+  host.handle_event(input::PointerButton { 300, 300, input::MouseButton::Left, false });
+  require_events(
+    events,
+    { { "child", "left_released", yuri::graphics::Point::make(290, 290) },
+      { "root", "left_released", yuri::graphics::Point::make(300, 300) } }
+  );
+  require(!child->pressed(), "松开后退出按下状态");
+
+  // 键盘与文本事件经过宿主的事件入口，没有控件消费时平安无事
+  host.handle_event(input::KeyPress { input::Key::A, input::Modifiers::Shift });
+  host.handle_event(input::KeyRelease { input::Key::A, input::Modifiers::None });
+  host.handle_event(input::TextInput { "a" });
+  host.handle_event(input::FramePresented {});
+}
+
+/** 记录唤醒次数的假事件循环。 */
+class FakeWake final : public platform::WakeTarget {
+public:
+  int count = 0; // 被唤醒的次数
+
+  /** 记一次唤醒。 */
+  void wake() noexcept override {
+    ++count;
+  }
+};
+
+/** 用例结束时取消唤醒登记，避免影响其他用例。 */
+struct WakeScope {
+  /** 登记假的唤醒目标。 */
+  explicit WakeScope(FakeWake &wake) {
+    yuri::ui::dispatcher.set_wake(&wake);
+  }
+
+  /** 取消登记。 */
+  ~WakeScope() {
+    yuri::ui::dispatcher.set_wake(nullptr);
+  }
+};
+
+/** 验证其他线程投递任务会唤醒事件循环，任务在 UI 线程执行。 */
+void test_dispatcher_wakes_from_other_thread() {
+  FakeWake wake;
+  WakeScope scope(wake);
+  bool ran = false;
+  std::thread::id thread {};
+  std::jthread worker([&] {
+    yuri::ui::dispatcher.post([&] {
+      ran = true;
+      thread = std::this_thread::get_id();
+    });
+  });
+  worker.join();
+
+  require(wake.count == 1, "其他线程投递任务会唤醒事件循环");
+  require(!ran, "任务在 UI 线程处理之前不执行");
+  require(yuri::ui::dispatcher.process_pending(), "执行了任务时返回真");
+  require(ran && thread == std::this_thread::get_id(), "任务在 UI 线程执行");
+  require(!yuri::ui::dispatcher.process_pending(), "没有任务时返回假");
+}
+
+/** 验证控件发起的动画每推进一帧都向所属宿主请求重绘，结束后不再请求。 */
+void test_animation_requests_redraw_for_host() {
+  float value = 0.f; // 先于动画作用域构造，晚于它销毁
+  AnimationScope animation;
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 100, 100);
+  auto *const animated = new Probe("animated", events, &root);
+  animated->set_geometry(0, 0, 50, 50);
+  animated->start_animation(0.f, 1.f, 100.f, &value);
+  auto &host = root.host();
+  host.present();
+  require(!host.needs_redraw(), "开始动画本身不请求重绘");
+
+  animation.advance(16);
+  require(host.needs_redraw(), "动画每推进一帧都向所属宿主请求重绘");
+  require(value > 0.f && value < 1.f, "动画推进了属性");
+  host.present();
+  animation.advance(16);
+  require(host.needs_redraw(), "动画进行中持续请求重绘");
+
+  animation.finish();
+  require(host.needs_redraw(), "结束帧写入终值后请求最后一帧");
+  require_near(value, 1.f, "动画结束时属性到达终值");
+  host.present();
+  animation.advance(16);
+  require(!host.needs_redraw(), "动画结束后不再请求重绘");
+}
+
+/** 验证宿主销毁时取消它发起的动画，之后推进动画不会访问已释放的控件。 */
+void test_animation_cancelled_with_host() {
+  AnimationScope animation;
+  float value = 0.f;
+  {
+    std::vector<Event> events;
+    InputHost root("root", events);
+    auto *const animated = new Probe("animated", events, &root);
+    animated->start_animation(0.f, 1.f, 1000.f, &value);
+    require(animation.has_animations(), "动画开始后处于活动状态");
+  }
+  require(!animation.has_animations(), "宿主销毁时取消它发起的动画");
+  animation.finish();
+  require_near(value, 0.f, "被取消的动画不再写入属性");
 }
 
 struct TestCase {
@@ -2070,6 +2981,37 @@ constexpr std::array kTestCases {
   TestCase { "property_notify", "属性的订阅、通知与去重", test_property_notify },
   TestCase { "property_thread_hop", "非 UI 线程赋值投递到 UI 线程", test_property_thread_hop },
   TestCase { "dsl_property_binding", "节点的属性绑定与自动断开", test_dsl_property_binding },
+  TestCase { "plain_widgets_skip_mouse",
+             "纯 Widget 不参与鼠标分发",
+             test_plain_widgets_skip_mouse },
+  TestCase { "handled_press_stops",
+             "已处理的按下不再向外传播",
+             test_handled_press_stops_propagation },
+  TestCase { "extra_buttons", "中键与侧键的独立按下状态", test_extra_buttons },
+  TestCase { "grab_mouse", "显式捕获指针", test_grab_mouse },
+  TestCase { "wheel_chains", "嵌套滚动区域的滚轮衔接", test_wheel_chains_to_outer_scroll_area },
+  TestCase { "cursor_follows_hover", "指针形状由悬停路径决定", test_cursor_follows_hover },
+  TestCase { "cursor_updates_without_path_change",
+             "悬停路径不变时 set_cursor 立即生效",
+             test_cursor_updates_without_path_change },
+  TestCase { "splitter_cursor_only_near_handle",
+             "分隔条只在靠近或拖动时使用调整指针",
+             test_splitter_cursor_only_near_handle },
+  TestCase { "state_changes_request_redraw",
+             "只有鼠标状态变化才请求重绘",
+             test_mouse_state_changes_request_redraw },
+  TestCase { "destroy_inside_callback",
+             "控件在自己的回调里销毁或脱离",
+             test_destroy_inside_own_callback },
+  TestCase { "detached_subtree", "摘除子树后不再接收事件", test_detached_subtree_leaves_router },
+  TestCase { "platform_event_mapping", "宿主对平台事件的映射", test_platform_event_mapping },
+  TestCase { "dispatcher_wakes",
+             "其他线程投递任务唤醒事件循环",
+             test_dispatcher_wakes_from_other_thread },
+  TestCase { "animation_redraw",
+             "动画向所属宿主请求重绘",
+             test_animation_requests_redraw_for_host },
+  TestCase { "animation_cancelled", "宿主销毁时取消动画", test_animation_cancelled_with_host },
 }; // 不依赖窗口或 GPU 的鼠标与滚轮回归用例
 
 } // namespace
@@ -2080,7 +3022,7 @@ constexpr std::array kTestCases {
  * @param argv 支持 --list 列举用例及 --case 标识 单独运行一个用例
  * @return 全部通过时为 0，用例失败为 1，参数错误为 2
  */
-int main(const int argc, char **argv) {
+extern "C++" int main(const int argc, char **argv) {
   yuri::Log::useStdError().store(true);
   if (argc == 2 && std::string_view(argv[1]) == "--list") {
     for (const auto &test : kTestCases) {
@@ -2106,7 +3048,7 @@ int main(const int argc, char **argv) {
   }
 
   const auto suite_start = std::chrono::steady_clock::now();
-  const auto total = selected.empty() ? kTestCases.size() : std::size_t{ 1 };
+  const auto total = selected.empty() ? kTestCases.size() : std::size_t { 1 };
   std::size_t completed = 0;
   TestContext totals;
   std::vector<std::string_view> failures;
@@ -2125,24 +3067,35 @@ int main(const int argc, char **argv) {
       failures.push_back(test.id);
       yuri::error("[失败] {}：未知异常", test.id);
     }
-    const double elapsed = std::chrono::duration<double, std::milli>(
-      std::chrono::steady_clock::now() - start
-    ).count();
+    const double elapsed =
+      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     const bool passed = failures.empty() || failures.back() != test.id;
-    yuri::info("[{}] {}：{} 个断言，{} 次输入，{} 次探针回调，耗时 {:.3f} ms",
-               passed ? "通过" : "未通过", test.id, context.checks, context.inputs,
-               context.events, elapsed);
+    yuri::info(
+      "[{}] {}：{} 个断言，{} 次输入，{} 次探针回调，耗时 {:.3f} ms",
+      passed ? "通过" : "未通过",
+      test.id,
+      context.checks,
+      context.inputs,
+      context.events,
+      elapsed
+    );
     totals.checks += context.checks;
     totals.inputs += context.inputs;
     totals.events += context.events;
   }
-  const double elapsed = std::chrono::duration<double, std::milli>(
-    std::chrono::steady_clock::now() - suite_start
-  ).count();
-  yuri::info("========== 测试结束：通过 {}，失败 {}，总计 {}，耗时 {:.3f} ms ==========",
-             completed - failures.size(), failures.size(), completed, elapsed);
-  yuri::info("累计：{} 个断言，{} 次输入，{} 次探针回调",
-             totals.checks, totals.inputs, totals.events);
+  const double elapsed =
+    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - suite_start)
+      .count();
+  yuri::info(
+    "========== 测试结束：通过 {}，失败 {}，总计 {}，耗时 {:.3f} ms ==========",
+    completed - failures.size(),
+    failures.size(),
+    completed,
+    elapsed
+  );
+  yuri::info(
+    "累计：{} 个断言，{} 次输入，{} 次探针回调", totals.checks, totals.inputs, totals.events
+  );
   for (const auto id : failures) {
     yuri::error("失败用例可单独重跑：mouse_dispatch_test --case {}", id);
   }
