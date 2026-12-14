@@ -742,6 +742,73 @@ void test_covered_button_release() {
   require(clicks == 1, "uncovered button must click after a new press");
 }
 
+/** 验证窗口的覆盖层由宿主持有：优先于控件树命中，后添加的在上层，未处理的按键向外传到入口。 */
+void test_window_overlay() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 100);
+  auto *const button = new Button("Test", &root);
+  button->set_geometry(10, 10, 100, 50);
+  int clicks = 0;
+  auto on_click = [&] {
+    ++clicks;
+  };
+  const Connection on_click_conn = button->clicked.connect(on_click);
+
+  auto *const overlay = new Probe("overlay", events);
+  overlay->set_geometry(10, 10, 100, 50);
+  auto &host = root.host();
+  host.add_overlay(overlay);
+  require(host.overlays().size() == 1 && host.overlays().front() == overlay, "宿主持有覆盖层");
+  require(overlay->attached_window() == &host, "覆盖层挂到宿主上以找到所属窗口");
+  require(overlay->root_widget() == overlay, "覆盖层不进入控件树");
+  host.add_overlay(overlay);
+  require(host.overlays().size() == 1, "重复添加同一个覆盖层不会重复持有");
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
+  require(overlay->hovered() && !button->is_hovered(), "覆盖层优先于控件树命中");
+  require(overlay->is_mouse_target(), "覆盖层是指针正下方的事件目标");
+  require_events(
+    events,
+    {
+      { "root", "enter", yuri::graphics::Point::make(20, 20) },
+      { "overlay", "enter", yuri::graphics::Point::make(10, 10) },
+      { "overlay", "left_pressed", yuri::graphics::Point::make(10, 10) },
+      { "root", "left_pressed", yuri::graphics::Point::make(20, 20) },
+    }
+  );
+  require(root.hovered() && overlay->pressed(), "入口在覆盖层外侧，两者都收到这次按下");
+
+  root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
+  require(clicks == 0, "被覆盖层挡住的按钮收不到按下，松开时不会点击");
+  require(!overlay->pressed(), "松开只发给收到按下的覆盖层和入口");
+
+  // 后添加的覆盖层绘制在上层，同样优先命中；隐藏的不参与命中
+  auto *const top = new Probe("top", events);
+  top->set_geometry(10, 10, 100, 50);
+  host.add_overlay(top);
+  require(host.overlays().size() == 2 && host.overlays().back() == top, "覆盖层由下到上排列");
+  root.send_mouse_event(MouseEventType::Move, 25, 25);
+  require(top->hovered() && !overlay->hovered(), "后添加的覆盖层在上层");
+  top->set_visible(false);
+  root.send_mouse_event(MouseEventType::Move, 26, 26);
+  require(!top->hovered() && overlay->hovered(), "隐藏的覆盖层不参与命中");
+
+  // 移除后覆盖层立即脱离宿主，对象由任务队列销毁
+  host.remove_overlay(overlay);
+  host.remove_overlay(overlay);
+  require(host.overlays().size() == 1, "移除后宿主不再持有这个覆盖层，重复移除不做任何事");
+  require(overlay->attached_window() == nullptr, "移除后覆盖层立即脱离宿主");
+  require(yuri::ui::dispatcher.process_pending(), "移除的覆盖层由任务队列销毁");
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 150, 80);
+  root.send_mouse_event(MouseEventType::LeftReleased, 150, 80);
+  require(clicks == 0 && !button->is_hovered(), "入口上没有被覆盖的控件时不命中任何控件");
+  root.send_mouse_event(MouseEventType::LeftPressed, 20, 20);
+  root.send_mouse_event(MouseEventType::LeftReleased, 20, 20);
+  require(clicks == 1, "覆盖层移除后按钮恢复点击");
+}
+
 /** 验证输入入口可以是有父节点的普通控件，分发不依赖根节点或窗口身份。 */
 void test_input_entry_with_parent() {
   std::vector<Event> events;
@@ -2913,6 +2980,7 @@ constexpr std::array kTestCases {
   TestCase { "destroyed_capture", "销毁单个捕获目标", test_destroyed_capture },
   TestCase { "scroll_area_drag", "滑块拖动、上下限和移出后松开", test_scroll_area_drag },
   TestCase { "covered_button_release", "按钮按下后被覆盖时取消点击", test_covered_button_release },
+  TestCase { "window_overlay", "窗口覆盖层的持有、命中与移除", test_window_overlay },
   TestCase { "input_entry_with_parent",
              "有父节点的控件作为输入入口",
              test_input_entry_with_parent },

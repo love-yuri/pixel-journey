@@ -55,8 +55,8 @@ int main() {
   // 创建右侧界面
   create_right_widget(splitter);
 
-  // 通知容器挂在内容根控件的覆盖层上
-  content.set_overlay(new NotificationContainer());
+  // 通知容器是窗口的覆盖层，绘制在整棵控件树之上
+  window.add_overlay(new NotificationContainer());
 
   window.show();
   Application::exec();

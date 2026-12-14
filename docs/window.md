@@ -42,7 +42,7 @@ while (还有窗口) {
     animation_manager->update();                    // 动画向各自的窗口请求重绘
     display.poll();                                 // 处理平台事件
     for (window : windows) if (window.ready_to_render()) window.render_frame();
-    display.wait(next_wakeup());                    // 有事件或可立即绘制的窗口时不阻塞
+    display.wait(next_wakeup());                    // 有事件，或动画期间窗口紧接着要画下一帧时不阻塞
 }
 ```
 
@@ -51,15 +51,21 @@ while (还有窗口) {
 - **只在有请求时绘制**：一帧只在 `needs_redraw()` 为真时绘制。请求来自控件内容变化
   （`mark_layout_dirty`、`set_visible` 等）、`request_repaint()`、鼠标状态变化、动画推进和平台事件。
   悬停路径不变的指针移动不请求重绘。
-- **跟随合成器的刷新率**：呈现一帧后窗口等待平台回传 `FramePresented` 才画下一帧。
-  Wayland 用 frame callback 实现，动画期间的帧率等于显示器的刷新率，不会空转；
-  合成器长时间不回传（窗口被遮挡或最小化）时，每 200 ms 兜底绘制一帧。
+- **零星重绘等帧回调**：呈现一帧后，窗口等平台回传 `FramePresented`（上一帧已显示）才画下一帧，
+  不排队、不阻塞。合成器长时间不回传（窗口被遮挡或最小化）时，每 200 ms 兜底绘制一帧。
+- **动画跟随刷新率**：动画推进时下一帧紧接着提交，不等帧回调，由交换链的队列限速
+  （Vulkan 的 FIFO 等合成器取走上一帧后才放出下一张帧缓冲），每个刷新周期提交一帧。
+  等帧回调再画会赶不上下一个刷新点：提交后回调要过一到两个刷新周期才回传，
+  合成器每两个刷新周期才显示一帧，在 144 Hz 的合成器上动画只有 72 fps。
+  取帧最多等 100 ms；超时说明合成器没有取走已呈现的帧，这时暂停提前提交、回到等帧回调的节奏，
+  合成器再次回传帧回调时恢复。等待期间动画在取到帧缓冲之后按当前时刻重新采样，画面不落后一帧。
 - **Win32 上的帧节奏**：系统没有帧回调。`request_frame()` 投递一条私有消息，下一次消息循环把它翻译成
   `FramePresented`；节拍来自阻塞的呈现本身（Direct3D 11 的 `Present(1)`、Vulkan 的 FIFO 队列），
   所以动画期间的帧率同样等于显示器刷新率。窗口被其他窗口完全遮住时 DX11 的 `Present(1)` 不再等待，
   交换链会识别这种状态并用 `DwmFlush()` 等到下一次合成，不会空转。
 - **自己驱动事件循环时**：`display.poll()` 可能已经带回 `FramePresented`，处理完要重新判断窗口是否就绪再
-  调用 `display.wait()`，否则没有可等待的时限时会一直阻塞到下一条消息（`render_bench --window` 即此写法）。
+  调用 `display.wait()`，否则没有可等待的时限时会一直阻塞到下一条消息；动画期间 `ready_to_render()`
+  一直为真，这时同样不能等待，否则动画又会被帧回调拖成一半的刷新率（`render_bench --window` 即此写法）。
 - **动画只重绘自己的窗口**：控件通过 `start_animation` 发起的动画，每推进一帧只向该控件所属的窗口
   请求重绘；宿主销毁时自动取消它发起的动画。
 
@@ -115,6 +121,29 @@ protected:
 - `set_cursor(shape)` 设置悬停在本控件上时的指针形状，调用后立即生效，离开后自动恢复外层的形状；
   形状随位置变化的控件（分隔条、菜单项）直接在 `on_mouse_move()` 里按位置设置或清除。
 - 悬停、按下或捕获状态变化才请求一帧重绘；控件在自己的回调里销毁自己是安全的。
+- 没有标题栏的窗口要靠拖动内容区移动时，在按键按下的处理器里调用窗口的 `begin_move()`，之后的拖动由系统接管。
+  位置由合成器决定的平台（Wayland）不能用 `set_position()`，只能这样移动窗口。
+
+## 覆盖层
+
+覆盖层（通知、弹出菜单、下拉浮层）属于窗口而不是控件：由 `WindowBase` 持有，窗口绘制在整棵控件树之上，
+命中时排在事件入口的子控件之前。控件本身不带覆盖层，纯 `Widget` 不为它付出任何空间或分支。
+
+```cpp
+// 通知容器常驻在窗口右上角；外边距是它与窗口边缘的距离
+auto *const notifications = new NotificationContainer();
+notifications->set_margin(Insets(16.0f));
+window.add_overlay(notifications);
+```
+
+- `add_overlay(widget)` 接管所有权，要求 `widget` 是没有父控件的新建控件；多个覆盖层按添加顺序由下到上叠放，
+  后添加的绘制在上层。`overlays()` 按同样的顺序列出它们。
+- 覆盖层的坐标与事件入口相同（内容区的逻辑像素）。它没有处理的按键和滚轮向外传播到事件入口，
+  所以入口上的可交互控件仍然能收到覆盖层之下的点击。
+- 覆盖层不属于控件树，控件树的布局变化不会使它失效；窗口在内容区每次排列之后调用 `arrange_overlays()`
+  重新排列全部覆盖层，锚定到某个控件的浮层在 `layout_children()` 里按最新几何定位。
+- `remove_overlay(widget)` 让覆盖层立即脱离窗口，对象延迟到任务队列销毁，可以在覆盖层自己的回调里调用。
+  窗口销毁时一并销毁它持有的全部覆盖层。`ContextMenu` 在构造时把自己挂到锚点所在窗口的覆盖层上。
 
 ## 调度器
 
@@ -146,6 +175,8 @@ yuri::ui::dispatcher.post_delayed(std::chrono::milliseconds(300), [&] { /* 延�
 | `on_mouse_*` 没有返回值，事件总是发到每一层 | 处理器返回 `bool`，`true` 停止向外传播 |
 | 容器重写 `mouse_left_pressed` 抢在子控件之前处理 | 重写 `intercept_children(x, y)`，或让子控件处理 |
 | `update_hover_state` / `clear_hover_state` | 宿主同步悬停；需要时调用 `mouse_router().hover(x, y)` |
+| `widget.set_overlay(new NotificationContainer())` | `window.add_overlay(new NotificationContainer())`，覆盖层属于窗口 |
+| 拖动内容区时逐帧 `set_position(x, y)` | 按下时调用 `window.begin_move()`，由系统接管拖动 |
 | `dispatcher.processPending()` | `dispatcher.process_pending()` |
 | `AppHost`、`injector.get_required_service<AppHost>()` | 已删除 |
 

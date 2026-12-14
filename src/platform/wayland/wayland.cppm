@@ -955,16 +955,17 @@ void WaylandSeat::update_pointer(const seat_capability &capabilities) {
     };
   pointer_.on_axis() = [this](std::uint32_t, const pointer_axis axis, const double value) {
     scrolled_ = true;
-    (axis == pointer_axis::vertical_scroll ? axis_y_ : axis_x_) += value;
+    // Wayland 的正值表示向下、向右滚动，窗口事件约定正值向上、向右，所以取反
+    (axis == pointer_axis::vertical_scroll ? axis_y_ : axis_x_) -= value;
   };
   pointer_.on_axis_discrete() = [this](const pointer_axis axis, const std::int32_t discrete) {
     scrolled_ = discrete_ = true;
-    (axis == pointer_axis::vertical_scroll ? steps_y_ : steps_x_) +=
+    (axis == pointer_axis::vertical_scroll ? steps_y_ : steps_x_) -=
       static_cast<double>(discrete) * kAxisStep;
   };
   pointer_.on_axis_value120() = [this](const pointer_axis axis, const std::int32_t value) {
     scrolled_ = discrete_ = true;
-    (axis == pointer_axis::vertical_scroll ? steps_y_ : steps_x_) += static_cast<double>(value);
+    (axis == pointer_axis::vertical_scroll ? steps_y_ : steps_x_) -= static_cast<double>(value);
   };
   pointer_.on_frame() = [this] {
     flush_frame();

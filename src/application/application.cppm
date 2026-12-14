@@ -155,7 +155,7 @@ void Application::run() const {
 
     const bool events = display.poll();
 
-    // 只绘制请求了新帧、且合成器已经显示上一帧的窗口
+    // 只绘制请求了新帧的窗口；零星重绘等合成器显示上一帧，动画期间紧接着提交下一帧
     bool frame_drawn = false;
     for (auto *const window : ui::windows()) {
       if (window->ready_to_render()) {
@@ -165,8 +165,13 @@ void Application::run() const {
     }
     render_stats->end_loop(frame_drawn);
 
-    // 还有事件没处理完时继续轮询；否则等到下一个事件、唤醒或超时
-    if (!events) {
+    // 还有事件没处理完，或动画还在推进且有窗口紧接着要画下一帧（由交换链的队列限速）时继续轮询；
+    // 否则等到下一个事件、唤醒或超时
+    const bool animating_frame =
+      render_stats->animating() && std::ranges::any_of(ui::windows(), [](const ui::Window *window) {
+        return window->ready_to_render();
+      });
+    if (!events && !animating_frame) {
       display.wait(next_wakeup());
     }
   }

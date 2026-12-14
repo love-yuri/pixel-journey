@@ -1296,6 +1296,7 @@ void VulkanDeviceCore::record_draw_list(
   bool quad_buffer_bound = false;     // 当前流程内是否已绑定实例缓冲
   bool mesh_buffer_bound = false;     // 当前流程内是否已绑定三角形顶点缓冲
   std::vector<bool> layer_stack;      // 图层嵌套栈，为 true 表示真实离屏图层
+  std::vector<Target> targets;        // 每个真实离屏图层打开之前的渲染目标
   std::vector<ActiveLayer> active;    // 已打开的真实离屏图层
 
   // 传 clear 为 true 时清屏，否则保留已画内容
@@ -1306,7 +1307,11 @@ void VulkanDeviceCore::record_draw_list(
     const vk::Rect2D scissor { { 0, 0 }, { target.width, target.height } };
     cmd.setViewport(0, 1, &viewport);
     cmd.setScissor(0, 1, &scissor);
-    const vk::ClearValue clear_value { to_premul_clear_color(draw_list.clear_color()) };
+    // 主目标按绘制列表的清屏色清屏；离屏图层清成透明，合成时才只在画过的地方盖住下面的内容
+    const vk::ClearValue clear_value {
+      target.framebuffer == main.framebuffer ? to_premul_clear_color(draw_list.clear_color()) :
+                                               vk::ClearColorValue { 0.f, 0.f, 0.f, 0.f },
+    };
     const vk::RenderPassBeginInfo begin_info {
       clear ? target.pipelines->render_pass : target.pipelines->render_pass_load,
       target.framebuffer,
@@ -1362,9 +1367,10 @@ void VulkanDeviceCore::record_draw_list(
       sizeof(instance)
     );
 
-    // 把图层当作一张预乘纹理，按整体不透明度合成回主目标
-    cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipelines.quad_pipeline);
-    bound_pipeline = pipelines.quad_pipeline;
+    // 把图层当作一张预乘纹理，按整体不透明度合成回当前目标：主目标，或者嵌套时的外层图层。
+    // 两者的帧缓冲格式未必相同，要用与当前渲染流程兼容的管线
+    cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, current.pipelines->quad_pipeline);
+    bound_pipeline = current.pipelines->quad_pipeline;
     const vk::DescriptorSet descriptor = slot.color.texture.descriptor;
     cmd.bindDescriptorSets(
       vk::PipelineBindPoint::eGraphics, quad_pipeline_layout_, 0, 1, &descriptor, 0, nullptr
@@ -1373,8 +1379,9 @@ void VulkanDeviceCore::record_draw_list(
     cmd.bindVertexBuffers(0, 1, &ring.composite_buffer.buffer, &kZeroOffset);
     cmd.draw(4, 1, 0, composite_count);
     ++composite_count;
-    // 顶点绑定被换成合成用的实例缓冲，后续绘制前需要重新绑定实例缓冲
+    // 顶点绑定被换成合成用的实例缓冲，后续绘制前需要重新绑定各自的顶点缓冲
     quad_buffer_bound = false;
+    mesh_buffer_bound = false;
   };
 
   begin_target(current, true);
@@ -1394,6 +1401,8 @@ void VulkanDeviceCore::record_draw_list(
           break;
         }
         cmd.endRenderPass();
+        // 记下这一层打开之前的目标，结束时合成回它，嵌套的图层才能逐层回到外层
+        targets.push_back(current);
         // 模糊图层按模糊半径降低分辨率，纯透明度图层保持原分辨率
         float downscale = 1.0f;
         while (downscale < 8.0f && batch.sigma / downscale > kMaxBlurSigma) {
@@ -1450,7 +1459,9 @@ void VulkanDeviceCore::record_draw_list(
             slot,
             layer.sigma * static_cast<float>(layer.width) / std::max(layer.bounds.width(), 1.0f)
           );
-          current = main;
+          // 回到打开这一层时的目标：外层图层，或者主目标
+          current = targets.back();
+          targets.pop_back();
           begin_target(current, false);
           push_viewport(quad_pipeline_layout_);
           quad_constants_pushed = true;
@@ -1476,6 +1487,8 @@ void VulkanDeviceCore::record_draw_list(
         if (!mesh_buffer_bound) {
           cmd.bindVertexBuffers(0, 1, &ring.mesh_buffer.buffer, &kZeroOffset);
           mesh_buffer_bound = true;
+          // 两条管线共用顶点绑定点 0，换成网格顶点后四边形实例需要重新绑定
+          quad_buffer_bound = false;
         }
         cmd.draw(batch.count, 1, batch.first, 0);
         break;
@@ -1495,6 +1508,7 @@ void VulkanDeviceCore::record_draw_list(
         if (!quad_buffer_bound) {
           cmd.bindVertexBuffers(0, 1, &ring.quad_buffer.buffer, &kZeroOffset);
           quad_buffer_bound = true;
+          mesh_buffer_bound = false;
         }
         const vk::DescriptorSet target_set =
           (batch.kind == BatchKind::QuadImage && batch.image) ?
@@ -1521,7 +1535,8 @@ void VulkanDeviceCore::record_draw_list(
     slot.active = false;
     cmd.endRenderPass();
     record_blur(cmd, slot, 0.0f);
-    current = main;
+    current = targets.back();
+    targets.pop_back();
     begin_target(current, false);
     push_viewport(quad_pipeline_layout_);
     quad_constants_pushed = true;

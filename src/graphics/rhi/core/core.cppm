@@ -53,6 +53,14 @@ public:
   [[nodiscard]] virtual Canvas *begin_frame() = 0;
 
   /**
+   * 上一次 begin_frame() 是否因为等待可用的帧缓冲超时而返回空指针。
+   * 为真时交换链仍然有效，调用方稍后重试即可，不需要重建。
+   */
+  [[nodiscard]] virtual bool acquire_timed_out() const noexcept {
+    return false;
+  }
+
+  /**
    * 提交本帧录制结果并呈现到窗口。
    * @param enable_gpu_timing 是否采集本帧 GPU 硬件时间戳耗时
    * @return 返回 true 表示需要重建交换链

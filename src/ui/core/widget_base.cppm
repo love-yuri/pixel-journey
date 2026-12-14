@@ -41,6 +41,13 @@ void forget_widget(const Widget &widget) noexcept;
  */
 AnimationSink *frame_sink(const Widget &widget) noexcept;
 
+/**
+ * 使覆盖层在下一次排列时重新定位。覆盖层由宿主持有、不属于控件树，控件树的布局变化
+ * 不会自动使它失效，宿主在内容区每次排列后调用。
+ * @param overlay 窗口的覆盖层
+ */
+void invalidate_overlay(Widget &overlay) noexcept;
+
 } // namespace yuri::ui
 
 export namespace yuri::ui {
@@ -438,12 +445,6 @@ public:
   void remove_this();
 
   /**
-   * 设置覆盖层并接管其所有权；覆盖层绘制在子控件之上、优先参与命中检测，不参与子控件布局。
-   * @param overlay 挂到本控件下的覆盖层，须为没有父控件的新建控件；空指针表示移除并销毁
-   */
-  void set_overlay(Widget *overlay) noexcept;
-
-  /**
    * 更新布局
    */
   void update_layout();
@@ -576,7 +577,6 @@ public:
 protected:
   Widget *parent_ = nullptr;         // 父控件
   std::vector<Widget *> children_;   // 子控件列表
-  Widget *overlay_ = nullptr;        // 覆盖层，由本控件持有，不进入子控件列表
   LayoutDirty layout_dirty_ {};      // 脏布局类型
   Layout<Widget> *layout_ = nullptr; // 布局
   float x_ = 0.f;                    // 控件x 坐标
@@ -621,6 +621,7 @@ private:
   friend void attach_tree(Widget &root, WindowBase *host) noexcept;
   friend void forget_widget(const Widget &widget) noexcept;
   friend AnimationSink *frame_sink(const Widget &widget) noexcept;
+  friend void invalidate_overlay(Widget &overlay) noexcept;
 
   WindowBase *host_ = nullptr;               // 所属宿主，未挂载时为空
   std::optional<float> preferred_width_;     // 显式期望宽度，空值时自动测量
@@ -633,9 +634,6 @@ private:
    * @param host 新的宿主
    */
   void set_host(WindowBase *host) noexcept;
-
-  /** 解除并销毁当前覆盖层，析构期间覆盖层不再回调本控件。 */
-  void release_overlay() noexcept;
 };
 
 void Widget::add_widget(Widget *widget) {
@@ -648,18 +646,6 @@ void Widget::add_widget(Widget *widget) {
 
 void Widget::remove_widget(Widget *widget) {
   if (widget == nullptr) {
-    return;
-  }
-
-  // 覆盖层不进入 children_，单独摘除
-  if (widget == overlay_) {
-    overlay_ = nullptr;
-    attach_tree(*widget, nullptr);
-    widget->parent_ = nullptr;
-    mark_layout_dirty(LayoutDirty::Children);
-    dispatcher.post([widget] {
-      delete widget;
-    });
     return;
   }
 
@@ -686,21 +672,6 @@ void Widget::remove_this() {
   }
 }
 
-void Widget::set_overlay(Widget *overlay) noexcept {
-  if (overlay_ == overlay) {
-    return;
-  }
-
-  release_overlay();
-  overlay_ = overlay;
-  if (overlay_ != nullptr) {
-    // 覆盖层挂到控件树上以找到所属窗口，但不进入子控件列表
-    overlay_->parent_ = this;
-    attach_tree(*overlay_, host_);
-  }
-  mark_layout_dirty(LayoutDirty::Children);
-}
-
 void Widget::render(Canvas *canvas) {
   canvas->save();
 
@@ -715,11 +686,6 @@ void Widget::render(Canvas *canvas) {
     if (child->visible_) {
       child->render(canvas);
     }
-  }
-
-  // 绘制overlay
-  if (overlay_ && overlay_->visible_) {
-    overlay_->render(canvas);
   }
 
   canvas->restore();
@@ -770,23 +736,6 @@ void Widget::layout_children() {
   for (auto *const child : this->children_) {
     child->update_layout();
   }
-
-  // 覆盖层的定位依赖本控件的最新几何，本控件每次布局后都重新布局覆盖层
-  if (overlay_) {
-    overlay_->layout_dirty_ |= LayoutDirty::Self;
-    overlay_->update_layout();
-  }
-}
-
-void Widget::release_overlay() noexcept {
-  auto *const overlay = std::exchange(overlay_, nullptr);
-  if (overlay == nullptr) {
-    return;
-  }
-  // 覆盖层可能正处于悬停或按键捕获状态，先让宿主丢弃它们
-  attach_tree(*overlay, nullptr);
-  overlay->parent_ = nullptr;
-  delete overlay;
 }
 
 Widget::~Widget() {
@@ -798,7 +747,6 @@ Widget::~Widget() {
     child->set_host(nullptr);
     delete child;
   }
-  release_overlay();
   if (parent_) {
     auto &v = parent_->children_;
     if (const auto it = std::ranges::find(v, this); it != v.end()) {
@@ -1058,9 +1006,6 @@ void Widget::set_host(WindowBase *host) noexcept {
   host_ = host;
   for (auto *const child : children_) {
     child->set_host(host);
-  }
-  if (overlay_ != nullptr) {
-    overlay_->set_host(host);
   }
 }
 

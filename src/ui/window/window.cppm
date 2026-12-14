@@ -2,12 +2,14 @@
 // 顶层窗口：把一棵控件树呈现到原生窗口。
 // 三个职责在这里分开：platform::NativeWindow 负责系统窗口，WindowBase 负责把平台事件路由到控件树，
 // Window 负责帧调度与呈现（布局、绘制、交换链）。
-// 按需渲染：只有收到重绘请求才绘制；呈现后等合成器回传帧回调，在此之前不再绘制下一帧。
+// 按需渲染：只有收到重绘请求才绘制。零星的重绘等合成器回传上一帧的帧回调后再画；
+// 动画期间下一帧紧接着提交，由交换链的队列限速，每个刷新周期都能提交一帧。
 //
 export module yuri.ui.window;
 
 import yuri.graphics;
 import yuri.ui.core;
+import yuri.ui.animation;
 import yuri.ui.runtime;
 import yuri.core;
 import yuri.profiling;
@@ -32,6 +34,7 @@ class Window;
 /**
  * 顶层窗口。窗口本身不是控件：控件树由 content() 给出，窗口只负责原生窗口、交换链和帧调度。
  * 空闲时不绘制任何帧；控件请求重绘、动画推进或平台事件改变窗口后才会绘制下一帧。
+ * 覆盖层由窗口持有：绘制在控件树之上，优先于控件树接收指针事件，见 add_overlay()。
  */
 class Window : public WindowBase {
 public:
@@ -67,6 +70,13 @@ public:
 
   /** 请求操作系统把输入焦点切换到本窗口。 */
   void focus() const;
+
+  /**
+   * 开始交互式移动窗口，之后的拖动由系统接管，用于没有标题栏的窗口。
+   * 必须在按键按下的事件处理中调用；位置由合成器决定的平台（Wayland）只能用它移动窗口。
+   * 移动开始后这次按键的松开不会再到达控件，控件树的鼠标状态随之丢弃。
+   */
+  void begin_move();
 
   /**
    * 设置窗口标题。
@@ -121,13 +131,16 @@ public:
     return *native_;
   }
 
-  /** 窗口是否有待绘制的内容，包括尚未跟上尺寸的交换链。 */
+  /**
+   * 窗口是否有待绘制的内容，包括尚未跟上尺寸的交换链，以及动画推进中对下一帧的需求。
+   */
   [[nodiscard]] inline bool needs_redraw() const noexcept override {
-    return WindowBase::needs_redraw() || swapchain_outdated_;
+    return WindowBase::needs_redraw() || swapchain_outdated_ || animating_ahead();
   }
 
   /**
    * 现在是否可以绘制：有内容待画、平台已完成首次配置，并且合成器已经显示上一帧。
+   * 动画期间不等帧回调，见 animating_ahead()。
    * @return 可以绘制时为真
    */
   [[nodiscard]] bool ready_to_render() const noexcept;
@@ -194,6 +207,17 @@ private:
   bool swapchain_outdated_ = true;                           // 帧缓冲尺寸或缩放变化后需要重建交换链
   bool frame_pending_ = false;   // 已请求帧回调，合成器显示上一帧之前不再绘制
   bool close_requested_ = false; // 是否请求关闭窗口
+
+  /**
+   * 动画是否正在把下一帧往前推。
+   * 等帧回调到达再画下一帧，提交总是赶不上下一个刷新点，合成器每两个刷新周期才显示一帧；
+   * 动画期间改为呈现后紧接着提交下一帧，交换链的队列会把过快的提交挡到刷新率上。
+   */
+  [[nodiscard]] inline bool animating_ahead() const noexcept {
+    return render_ahead_ && profiling::render_stats->animating();
+  }
+
+  bool render_ahead_ = true; // 是否允许在帧回调到达前提交下一帧；取帧超时后暂停，收到帧回调时恢复
 };
 
 /**
@@ -320,6 +344,14 @@ void Window::focus() const {
   if (native_ != nullptr) native_->focus();
 }
 
+void Window::begin_move() {
+  if (native_ == nullptr) return;
+  // 拖动由系统接管，这次按键的松开不会再到达控件，不留下一个没有配对的按下
+  reset_mouse_state();
+  settle_mouse();
+  native_->begin_move(press_serial());
+}
+
 void Window::set_title(const std::string_view title) const {
   if (native_ != nullptr) native_->set_title(title);
 }
@@ -348,6 +380,8 @@ bool Window::ready_to_render() const noexcept {
   if (native_ == nullptr || !native_->is_ready() || !needs_redraw()) return false;
   const auto now = std::chrono::steady_clock::now();
   if (now < retry_at_) return false;
+  // 动画期间紧接着提交下一帧，交换链的队列负责限速
+  if (animating_ahead()) return true;
   // 合成器迟迟不回传帧回调（窗口被遮挡或最小化）时按兜底间隔绘制，避免永远停在旧画面
   return !frame_pending_ || now - frame_requested_at_ >= kFrameCallbackTimeout;
 }
@@ -385,26 +419,39 @@ bool Window::render_frame() {
   auto *const canvas = swapchain_->begin_frame();
   const auto acquired = yuri::profiling::now_microseconds();
   if (canvas == nullptr) {
-    // 交换链暂时取不到帧缓冲（例如窗口正在改变尺寸），稍后重建再试
-    swapchain_outdated_ = true;
+    if (swapchain_->acquire_timed_out()) {
+      // 合成器迟迟不取走已呈现的帧（例如窗口被完全遮挡）：交换链没有过期，不必重建。
+      // 暂停提前提交，回到等帧回调的节奏，合成器再次回传帧回调时恢复
+      render_ahead_ = false;
+    } else {
+      // 交换链暂时取不到帧缓冲（例如窗口正在改变尺寸），稍后重建再试
+      swapchain_outdated_ = true;
+    }
     retry_at_ = std::chrono::steady_clock::now() + kSwapchainRetryDelay;
     yuri::profiling::render_stats->record_skipped_frame(this);
     return false;
   }
 
+  // 取帧可能等了一个刷新周期：动画按当前时刻重新采样，画面不落后一帧
+  yuri::profiling::frame_clock.update();
+  animation_manager->update();
+
   content().update_layout();
+  arrange_overlays();
   const auto laid_out = yuri::profiling::now_microseconds();
 
   canvas->clear(background_);
-  // 控件树使用逻辑像素，缩放不为 1 时整体映射到帧缓冲像素
+  // 控件树和覆盖层使用逻辑像素，缩放不为 1 时整体映射到帧缓冲像素
+  canvas->save();
   if (const float content_scale = scale(); content_scale != 1.f) {
-    canvas->save();
     canvas->scale(content_scale, content_scale);
-    content().render(canvas);
-    canvas->restore();
-  } else {
-    content().render(canvas);
   }
+  content().render(canvas);
+  // 覆盖层绘制在控件树之上，后添加的在上层
+  for (auto *const overlay : overlays()) {
+    if (overlay->visible()) overlay->render(canvas);
+  }
+  canvas->restore();
   const auto rendered = yuri::profiling::now_microseconds();
 
   // 在呈现之前清除重绘请求，呈现之后到达的请求留到下一帧
@@ -473,6 +520,8 @@ void Window::on_close_requested() {
 
 void Window::on_frame_presented() {
   frame_pending_ = false;
+  // 合成器又在显示本窗口的帧，动画期间恢复提前提交
+  render_ahead_ = true;
 }
 
 void Window::apply_cursor(const CursorShape shape) {

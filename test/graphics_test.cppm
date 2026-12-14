@@ -38,11 +38,15 @@ public:
     target_(rhi::default_device().create_offscreen_target(width, height, 1)) {
   }
 
-  /** 清为透明后录制一帧并提交。 */
+  /**
+   * 录制一帧并提交。
+   * @param fn 本帧的绘制
+   * @param clear 清屏颜色，真实窗口的背景色是不透明的
+   */
   template <typename Draw>
-  void draw(Draw &&fn) {
+  void draw(Draw &&fn, const Color clear = colors::transparent) {
     auto *const canvas = target_->begin_frame();
-    canvas->clear(colors::transparent);
+    canvas->clear(clear);
     fn(canvas);
     target_->submit(false);
   }
@@ -81,6 +85,29 @@ public:
       total += static_cast<double>(value >> 24u);
     }
     return total;
+  }
+
+  /** 统计一块区域里三个颜色通道都低于阈值的像素数量，即深色笔迹的像素数。 */
+  [[nodiscard]] std::size_t dark(
+    const std::uint32_t x0,
+    const std::uint32_t y0,
+    const std::uint32_t x1,
+    const std::uint32_t y1,
+    const std::uint32_t threshold = 128u
+  ) const noexcept {
+    std::size_t count = 0;
+    for (std::uint32_t y = y0; y < y1; ++y) {
+      for (std::uint32_t x = x0; x < x1; ++x) {
+        const std::uint32_t value = pixel(x, y);
+        if (
+          (value & 0xFFu) < threshold && ((value >> 8u) & 0xFFu) < threshold
+          && ((value >> 16u) & 0xFFu) < threshold
+        ) {
+          ++count;
+        }
+      }
+    }
+    return count;
   }
 
   /** 写入临时 SVG 文件并返回路径。 */
@@ -471,6 +498,65 @@ void test_alpha_layer() {
 }
 
 /**
+ * 验证不透明清屏下图层之前的内容仍然保留。真实窗口的背景色不透明；图层若跟着用它清屏，
+ * 合成时就会把图层范围内之前画好的内容整片盖掉。
+ */
+void test_layer_over_opaque_clear() {
+  Surface surface(300, 60);
+  surface.draw(
+    [&](Canvas *canvas) {
+      Paint black;
+      black.set_color(colors::black);
+      canvas->draw_rect(Rect::make_xywh(0, 0, 40, 40), black); // 图层之前
+      canvas->save_layer_alpha(0.5f);
+      Paint blue;
+      blue.set_color(colors::blue);
+      canvas->draw_rect(Rect::make_xywh(120, 5, 30, 30), blue); // 图层之内
+      canvas->restore();
+      canvas->draw_rect(Rect::make_xywh(240, 0, 40, 40), black); // 图层之后
+    },
+    colors::white
+  );
+  surface.readback();
+  require(surface.dark(5, 5, 35, 35) == 900u, "图层之前绘制的内容在不透明清屏下保留");
+  require(surface.dark(245, 5, 275, 35) == 900u, "图层之后绘制的内容保留");
+  require(
+    surface.pixel(10, 50) == 0xFFFFFFFFu && surface.pixel(290, 50) == 0xFFFFFFFFu,
+    "图层没有画过的位置仍是清屏色"
+  );
+}
+
+/**
+ * 验证网格之后继续绘制的四边形。网格与四边形管线共用顶点绑定点，
+ * 切换后不重新绑定实例缓冲的话，其后的矩形和文字都会消失。
+ */
+void test_quads_after_mesh() {
+  const auto blob = TextBlob::make("国A", font::default_font());
+  require(blob != nullptr, "创建文本块");
+  Surface surface(320, 60);
+  surface.draw(
+    [&](Canvas *canvas) {
+      Paint black;
+      black.set_color(colors::black);
+      canvas->draw_rect(Rect::make_xywh(0, 10, 30, 30), black); // 先绑定四边形实例缓冲
+      PathBuilder triangle;
+      triangle.move_to(70, 5).line_to(110, 5).line_to(90, 50).close();
+      canvas->draw_path(triangle.detach(), black);                // 切换到网格顶点缓冲
+      canvas->draw_rect(Rect::make_xywh(140, 10, 30, 30), black); // 网格之后的矩形
+      canvas->draw_text_blob(blob, 200, 40, black);               // 网格之后的文字
+      canvas->draw_circle(300, 25, 12, black);                    // 再往后的圆
+    },
+    colors::white
+  );
+  surface.readback();
+  require(surface.dark(3, 13, 27, 37) == 576u, "网格之前的矩形");
+  require(surface.dark(73, 10, 107, 44) > 400u, "网格本身");
+  require(surface.dark(143, 13, 167, 37) == 576u, "网格之后的矩形保留");
+  require(surface.dark(200, 16, 280, 44) > 100u, "网格之后的文字保留");
+  require(surface.dark(292, 17, 308, 33) > 150u, "网格之后的圆保留");
+}
+
+/**
  * 验证嵌套图层逐层合成：内层图层的不透明度作用在外层图层之内，外层在内层之后的内容同样受外层约束。
  * 直接写到主目标的错误合成会让内层的透明度与外层之后的绘制都不受外层影响。
  */
@@ -586,6 +672,9 @@ constexpr std::array kTestCases {
   TestCase { "stroke_edge_coverage", test_stroke_edge_coverage },
   TestCase { "blur_layer_sequence", test_blur_layer_sequence },
   TestCase { "alpha_layer", test_alpha_layer },
+  TestCase { "layer_over_opaque_clear", test_layer_over_opaque_clear },
+  TestCase { "quads_after_mesh", test_quads_after_mesh },
+  TestCase { "nested_alpha_layer", test_nested_alpha_layer },
   TestCase { "svg_rendering", test_svg_rendering },
   TestCase { "font_metrics", test_font_metrics },
 };
@@ -620,11 +709,7 @@ extern "C++" int main(const int argc, const char **argv) {
     dev.backend_type() == rhi::BackendType::Direct3D11 ? "Direct3D11" : "Vulkan";
   std::println("渲染器测试后端：{} ({})", backend_name, dev.adapter_name());
 
-  // 嵌套图层只有 Direct3D 11 后端合成正确；Vulkan 后端的 EndLayer 会回到主目标，见 docs/graphics.md
   std::vector<TestCase> cases(kTestCases.begin(), kTestCases.end());
-  if (dev.backend_type() == rhi::BackendType::Direct3D11) {
-    cases.push_back(TestCase { "nested_alpha_layer", test_nested_alpha_layer });
-  }
 
   std::size_t failed = 0;
   for (const auto &test : cases) {

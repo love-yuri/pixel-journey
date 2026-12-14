@@ -24,6 +24,7 @@ using platform::WindowEvent; // 平台窗口事件
  * 控件树的宿主。
  * 持有事件入口并把平台事件翻译成鼠标路由，跟踪重绘请求；指针形状取悬停路径上
  * 由内向外第一个显式设置的形状，没有时使用窗口的显式设置或默认箭头。
+ * 覆盖层属于宿主：由宿主持有，绘制在控件树之上，优先参与命中检测。
  * 动画通过 AnimationSink 向宿主请求重绘，宿主销毁时自动取消这些动画。
  */
 class WindowBase : public platform::WindowHandler, public AnimationSink {
@@ -42,13 +43,38 @@ public:
    */
   explicit WindowBase(Widget &content);
 
-  /** 取消本宿主的动画，并把控件树从宿主上摘除。 */
+  /** 取消本宿主的动画，销毁覆盖层，并把控件树从宿主上摘除。 */
   ~WindowBase() override;
 
   /** 获取作为事件入口的根控件。 */
   [[nodiscard]] inline Widget &content() const noexcept {
     return *root_;
   }
+
+  /**
+   * 添加覆盖层并接管其所有权。覆盖层由宿主持有，不属于控件树：绘制在整棵控件树之上，
+   * 优先参与命中检测，坐标与事件入口相同；它没有处理的事件向外传播到事件入口。
+   * 覆盖层在内容区每次排列之后重新排列，锚定到某个控件的浮层在 layout_children() 里
+   * 按控件树的最新几何定位。
+   * @param overlay 挂到宿主上的覆盖层，须为没有父控件的新建控件；已是本宿主的覆盖层时不做任何事
+   * @throws std::invalid_argument overlay 为空、已有父控件或就是事件入口
+   */
+  void add_overlay(Widget *overlay);
+
+  /**
+   * 移除覆盖层并销毁。覆盖层立即脱离宿主，本帧后续的布局、绘制和命中检测不再访问它；
+   * 对象延迟到任务队列销毁，可以在覆盖层自己的事件回调里调用。
+   * @param overlay 要移除的覆盖层，不是本宿主的覆盖层时不做任何事
+   */
+  void remove_overlay(Widget *overlay);
+
+  /** 获取全部覆盖层，由下到上排列，后添加的绘制在上层。 */
+  [[nodiscard]] inline std::span<Widget *const> overlays() const noexcept {
+    return overlays_;
+  }
+
+  /** 排列全部覆盖层。内容区每次排列之后调用，让覆盖层跟上控件树的最新几何。 */
+  void arrange_overlays();
 
   /** 获取控件树的鼠标路由器。 */
   [[nodiscard]] inline MouseRouter &mouse_router() noexcept {
@@ -105,6 +131,11 @@ public:
   /** 获取最近一次指针事件在内容区内的位置。 */
   [[nodiscard]] inline Point cursor_position() const noexcept {
     return cursor_position_;
+  }
+
+  /** 获取最近一次按键按下的事件序号；开始交互式移动或缩放窗口时回传，没有按键按下时为零。 */
+  [[nodiscard]] inline std::uint32_t press_serial() const noexcept {
+    return press_serial_;
   }
 
   /** 是否拥有输入焦点。 */
@@ -186,7 +217,7 @@ private:
   friend void forget_widget(const Widget &widget) noexcept;               // 控件销毁时丢弃鼠标状态
   friend void notify_cursor_changed(MouseWidget &widget) noexcept; // 控件改变指针形状时立即重新解析
 
-  /** 控件子树即将销毁或脱离宿主：丢弃它的鼠标状态。 */
+  /** 控件子树即将销毁或脱离宿主：丢弃它的鼠标状态，并放弃对它的覆盖层持有。 */
   void forget(const Widget &subtree) noexcept;
 
   /** 绑定事件入口并采用控件树的当前尺寸。 */
@@ -195,7 +226,9 @@ private:
   MouseRouter router_;                         // 鼠标路由器；先声明，控件树销毁时它仍然有效
   std::unique_ptr<Widget> owned_content_;      // 宿主拥有的根控件，引用外部控件树时为空
   Widget *root_ = nullptr;                     // 事件入口控件，控件树销毁后置空
+  std::vector<Widget *> overlays_;             // 覆盖层，由宿主持有，由下到上
   Point cursor_position_;                      // 最近一次指针事件的位置
+  std::uint32_t press_serial_ = 0;             // 最近一次按键按下的事件序号
   std::optional<CursorShape> cursor_override_; // 显式设置的指针形状，空值表示由悬停路径决定
   CursorShape cursor_ = CursorShape::Arrow;    // 当前生效的指针形状
   std::uint32_t width_ = 0;                    // 内容区宽度（逻辑像素）
@@ -219,6 +252,12 @@ WindowBase::WindowBase(Widget &content) : root_(&content) {
 WindowBase::~WindowBase() {
   animation_manager->cancel_owner(this);
   if (root_ != nullptr) attach_tree(*root_, nullptr);
+  // 覆盖层由宿主持有：逐个摘除后销毁，析构期间它们不再回调本宿主
+  while (!overlays_.empty()) {
+    auto *const overlay = overlays_.back();
+    attach_tree(*overlay, nullptr);
+    delete overlay;
+  }
 }
 
 inline void WindowBase::handle_event(const WindowEvent &event) {
@@ -232,6 +271,8 @@ inline void WindowBase::handle_event(const WindowEvent &event) {
       } else if constexpr (std::is_same_v<Event, PointerMotion>) {
         on_pointer_motion(current.x, current.y);
       } else if constexpr (std::is_same_v<Event, PointerButton>) {
+        // 记下按键按下的事件序号：开始交互式移动或缩放窗口时要把它回传给平台
+        if (current.pressed) press_serial_ = current.serial;
         on_pointer_button(current.button, current.pressed, current.x, current.y);
       } else if constexpr (std::is_same_v<Event, PointerAxis>) {
         on_pointer_axis(current.x, current.y, current.delta_x, current.delta_y);
@@ -380,10 +421,47 @@ void WindowBase::update_cursor() noexcept {
 void WindowBase::forget(const Widget &subtree) noexcept {
   router_.forget(subtree);
   if (root_ == &subtree) root_ = nullptr;
+  // 覆盖层被直接销毁或挂到了别处，不再由本宿主持有
+  std::erase(overlays_, &subtree);
+}
+
+void WindowBase::add_overlay(Widget *const overlay) {
+  // root_widget() 只有在没有父控件时才返回自身
+  if (overlay == nullptr || overlay->root_widget() != overlay || overlay == root_) {
+    throw std::invalid_argument("覆盖层必须是没有父控件的新建控件，不能是事件入口");
+  }
+  if (std::ranges::contains(overlays_, overlay)) return;
+
+  // 挂到宿主上以找到所属窗口；已经属于别的宿主时由原宿主放弃它
+  attach_tree(*overlay, this);
+  overlays_.push_back(overlay);
+  invalidate_overlay(*overlay);
+  request_redraw();
+}
+
+void WindowBase::remove_overlay(Widget *const overlay) {
+  if (!std::erase(overlays_, overlay)) return;
+
+  // 立即脱离宿主：宿主丢弃它的鼠标状态，本帧后续的布局、绘制、命中检测不再访问它。
+  // 对象延迟到任务队列销毁，避免在覆盖层自己的事件回调里 delete this
+  attach_tree(*overlay, nullptr);
+  request_redraw();
+  dispatcher.post([overlay] {
+    delete overlay;
+  });
+}
+
+void WindowBase::arrange_overlays() {
+  for (auto *const overlay : overlays_) {
+    // 覆盖层不在控件树里，控件树的变化不会使它失效，所以每次都重新排列
+    invalidate_overlay(*overlay);
+    overlay->update_layout();
+  }
 }
 
 void WindowBase::attach_content() {
   router_.set_root(root_);
+  router_.set_overlays(overlays_);
   attach_tree(*root_, this);
   width_ = static_cast<std::uint32_t>(std::max(0.f, root_->width()));
   height_ = static_cast<std::uint32_t>(std::max(0.f, root_->height()));
@@ -408,6 +486,10 @@ void forget_widget(const Widget &widget) noexcept {
 
 AnimationSink *frame_sink(const Widget &widget) noexcept {
   return widget.host_;
+}
+
+void invalidate_overlay(Widget &overlay) noexcept {
+  overlay.layout_dirty_ |= LayoutDirty::Self;
 }
 
 bool is_mouse_target(const MouseWidget &widget) noexcept {

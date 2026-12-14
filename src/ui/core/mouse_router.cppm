@@ -22,7 +22,7 @@ export namespace yuri::ui {
 /**
  * 鼠标路由器。
  *
- * 命中：从入口控件自上而下查找指针所在的可见分支，覆盖层优先于子控件，子控件按绘制顺序从上到下。
+ * 命中：从入口控件自上而下查找指针所在的可见分支，宿主的覆盖层优先于子控件，子控件按绘制顺序从上到下。
  * 可交互容器可以通过 intercept_children() 在命中阶段接管，使指针不再下发给子控件。
  *
  * 分发：
@@ -58,6 +58,15 @@ public:
   /** 获取事件入口控件。 */
   [[nodiscard]] inline Widget *root() const noexcept {
     return root_;
+  }
+
+  /**
+   * 设置宿主的覆盖层，命中时它们排在入口控件的子控件之前。
+   * 覆盖层是宿主的一部分，路由器只借用它；不设置时没有覆盖层。
+   * @param overlays 覆盖层，由下到上排列，必须比路由器活得久
+   */
+  inline void set_overlays(const std::vector<Widget *> &overlays) noexcept {
+    overlays_ = &overlays;
   }
 
   /**
@@ -228,12 +237,13 @@ private:
    */
   [[nodiscard]] static bool in_subtree(const Widget &widget, const Widget &subtree) noexcept;
 
-  Widget *root_ = nullptr; // 事件入口控件
-  Path hover_;             // 当前悬停路径，由外向内
-  Path next_;              // 路径变化时接收新路径项的缓冲
-  Path leaving_;           // 正在发出 leave 回调的路径项，由内向外
-  Path dispatch_;          // 分发事件时使用的路径副本
-  Path grab_;              // 持有指针捕获的控件及其外层，由外向内
+  Widget *root_ = nullptr;                          // 事件入口控件
+  const std::vector<Widget *> *overlays_ = nullptr; // 宿主的覆盖层，由下到上；空指针表示没有覆盖层
+  Path hover_;                                      // 当前悬停路径，由外向内
+  Path next_;                                       // 路径变化时接收新路径项的缓冲
+  Path leaving_;                                    // 正在发出 leave 回调的路径项，由内向外
+  Path dispatch_;                                   // 分发事件时使用的路径副本
+  Path grab_;                                       // 持有指针捕获的控件及其外层，由外向内
   std::array<Path, platform::kMouseButtonCount> pressed_ {}; // 各按键按下时收到事件的控件，由外向内
   float last_x_ = 0.f;                                       // 最近一次事件在入口坐标系下的横坐标
   float last_y_ = 0.f;                                       // 最近一次事件在入口坐标系下的纵坐标
@@ -284,14 +294,17 @@ std::size_t MouseRouter::trace(const float x, const float y, bool &changed) {
     }
     ++depth;
 
-    // 覆盖层绘制在最上面，优先于子控件命中；其余子控件按绘制顺序从上到下
+    // 覆盖层绘制在最上面，优先于入口控件的子控件命中；其余子控件按绘制顺序从上到下
     Widget *child = nullptr;
-    if (
-      widget->overlay_ != nullptr && widget->overlay_->visible_
-      && widget->overlay_->contains(local_x, local_y)
-    ) {
-      child = widget->overlay_;
-    } else {
+    if (widget == root_ && overlays_ != nullptr) {
+      for (auto *const overlay : std::views::reverse(*overlays_)) {
+        if (overlay->visible_ && overlay->contains(local_x, local_y)) {
+          child = overlay;
+          break;
+        }
+      }
+    }
+    if (child == nullptr) {
       for (auto *const candidate : std::views::reverse(widget->children_)) {
         if (candidate->visible_ && candidate->contains(local_x, local_y)) {
           child = candidate;

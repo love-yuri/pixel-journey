@@ -47,7 +47,12 @@ private:
 /** 通用弹出式上下文菜单。 */
 class ContextMenu final : public MouseWidget {
 public:
-  /** 创建上下文菜单。 */
+  /**
+   * 创建上下文菜单并挂到锚点所在窗口的覆盖层上，由那个窗口负责销毁。
+   * 锚点为空或尚未挂到窗口时菜单不属于任何窗口，由调用方销毁。
+   * @param items 菜单项
+   * @param anchor 决定菜单所在窗口的锚点控件
+   */
   explicit ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor);
 
   /** 销毁上下文菜单。 */
@@ -105,9 +110,13 @@ const std::string &ContextMenuItem::name() const noexcept {
 }
 
 ContextMenu::ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor) :
-  MouseWidget(anchor == nullptr ? nullptr : anchor->root_widget()) {
+  MouseWidget(nullptr) {
   set_items(std::move(items));
   set_visible(false);
+  // 菜单是窗口的覆盖层：绘制在整棵控件树之上，挂在按键所在的窗口上
+  if (anchor != nullptr) {
+    if (auto *const host = anchor->attached_window()) host->add_overlay(this);
+  }
 }
 
 ContextMenu::~ContextMenu() {
@@ -148,7 +157,8 @@ void ContextMenu::popup_at_cursor() {
 }
 
 void ContextMenu::popup(const float x, const float y) {
-  if (items_.empty() || parent_ == nullptr) {
+  const auto *const host = attached_window();
+  if (items_.empty() || host == nullptr) {
     return;
   }
 
@@ -156,12 +166,15 @@ void ContextMenu::popup(const float x, const float y) {
     active_menu_->hide();
   }
 
-  const float menu_x = std::clamp(x, 0.0f, std::max(0.0f, parent_->width() - menu_width_));
+  // 覆盖层的坐标与窗口内容区相同，菜单完整地留在窗口内
+  const auto window_width = static_cast<float>(host->content_width());
+  const auto window_height = static_cast<float>(host->content_height());
+  const float menu_x = std::clamp(x, 0.0f, std::max(0.0f, window_width - menu_width_));
   float menu_y = y;
-  if (menu_y + menu_height() > parent_->height()) {
+  if (menu_y + menu_height() > window_height) {
     menu_y = y - menu_height() + 1.0f;
   }
-  menu_y = std::clamp(menu_y, 0.0f, std::max(0.0f, parent_->height() - menu_height()));
+  menu_y = std::clamp(menu_y, 0.0f, std::max(0.0f, window_height - menu_height()));
 
   move(menu_x - kOuterPadding, menu_y - kOuterPadding);
   set_visible(true);

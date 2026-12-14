@@ -45,7 +45,16 @@ public:
 
   [[nodiscard]] float take_gpu_frame_ms() noexcept override;
 
+  /** 上一次取帧是否因合成器迟迟不取走已呈现的帧而超时。 */
+  [[nodiscard]] bool acquire_timed_out() const noexcept override {
+    return acquire_timed_out_;
+  }
+
 private:
+  /** 等待可用帧缓冲的上限（纳秒）。FIFO
+   * 队列靠这里的等待限速，上限只用来防止合成器停止取帧时卡住界面线程。 */
+  static constexpr std::uint64_t kAcquireTimeout = 100'000'000;
+
   /** 飞行中帧槽位独占资源。 */
   struct FrameSlot {
     vk::CommandPool cmd_pool {};      // 槽位独占命令池
@@ -90,6 +99,7 @@ private:
   std::uint32_t acquired_image_index_ = 0;         // 当前获取的交换链图像索引
   bool frame_active_ = false;                      // begin_frame 是否已成功获取帧
   bool suboptimal_ = false;                        // acquire 阶段是否返回 Suboptimal
+  bool acquire_timed_out_ = false;                 // 上一次 acquire 是否超时且尚未成功取到帧
   float gpu_frame_ms_ = -1.0f;                     // 最近读取到的 GPU 耗时（毫秒）
   Canvas canvas_;                                  // 本交换链复用的 2D 画布
 };
@@ -405,12 +415,14 @@ Canvas *VulkanSwapchain::begin_frame() {
 
   std::uint32_t image_index = 0;
   const auto result = dev.acquireNextImageKHR(
-    swapchain_,
-    std::numeric_limits<std::uint64_t>::max(),
-    slot.image_available,
-    nullptr,
-    &image_index
+    swapchain_, kAcquireTimeout, slot.image_available, nullptr, &image_index
   );
+
+  if (result == vk::Result::eTimeout) {
+    // 合成器还没有取走已呈现的帧：交换链本身有效，交给调用方稍后重试
+    acquire_timed_out_ = true;
+    return nullptr;
+  }
 
   if (result == vk::Result::eErrorOutOfDateKHR) {
     return nullptr;
@@ -418,6 +430,7 @@ Canvas *VulkanSwapchain::begin_frame() {
   if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR) {
     vk::check_vk_result(result, "获取交换链图像");
   }
+  acquire_timed_out_ = false;
 
   vk::check_vk_result(dev.resetFences(slot.fence), "重置交换链帧 Fence");
 

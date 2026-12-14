@@ -79,7 +79,7 @@ private:
 class NotificationContainer final : public Widget {
 public:
   /**
-   * 创建通知容器并注册到通知服务，随后通过 Widget::set_overlay 挂到窗口上。
+   * 创建通知容器并注册到通知服务，随后用 WindowBase::add_overlay 挂到窗口上。
    * 外边距表示容器与窗口边缘的距离。
    * @param colors 卡片使用的主题颜色
    */
@@ -505,12 +505,12 @@ void NotificationContainer::show_notification(const NotificationMessage &notific
 void NotificationContainer::layout_children() {
   // 尺寸取通知堆叠的期望尺寸，位置贴到宿主窗口扣除外边距后的右上角
   const auto size = desired_size();
-  const auto host = parent_ != nullptr ? parent_->local_bounds() : Rect::make_empty();
+  const auto *const host = attached_window();
   const auto area = Rect::make_ltrb(
-    host.left + margin_.left,
-    host.top + margin_.top,
-    host.right - margin_.right,
-    host.bottom - margin_.bottom
+    margin_.left,
+    margin_.top,
+    static_cast<float>(host != nullptr ? host->content_width() : 0u) - margin_.right,
+    static_cast<float>(host != nullptr ? host->content_height() : 0u) - margin_.bottom
   );
 
   const auto position = options_.alignment.calc_aligned_position(area, Rect::make_size(size));

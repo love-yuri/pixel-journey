@@ -133,7 +133,7 @@ pixel-journey/
 - **数据流**: 平台事件 → WindowEvent → MouseRouter → MouseWidget 处理器 → Layout 标记脏 → 布局更新 → RenderNode → yuri.graphics 画布
 - **绘制流**: Canvas 录制 → DrawList（64 字节实例 + 路径网格）→ RHI → Vulkan 实例化绘制与解析抗锯齿
 - **动画流**: AnimationManager → lerp 插值 → Widget 属性更新 → 向所属窗口请求重绘
-- **按需渲染**: 只有收到重绘请求才绘制一帧；呈现后等合成器回传帧回调再画下一帧。空闲时事件循环阻塞，不占处理器、不产生帧
+- **按需渲染**: 只有收到重绘请求才绘制一帧；零星重绘等合成器回传帧回调再画下一帧，动画期间由交换链的队列限速、跟随刷新率。空闲时事件循环阻塞，不占处理器、不产生帧
 - **鼠标分发**: 纯 `Widget` 不参与鼠标；需要鼠标的控件继承 `MouseWidget`，悬停路径和按键捕获集中保存在宿主的路由器里
 
 2D 渲染库的架构见 [渲染框架](docs/graphics.md)；窗口、平台事件与按需渲染见 [窗口、平台与事件](docs/window.md)；
