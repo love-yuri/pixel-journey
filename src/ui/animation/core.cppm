@@ -10,10 +10,19 @@ using namespace std::chrono;
 using namespace std::chrono_literals;
 using duration = steady_clock::duration;
 
-export namespace ui::animation {
+export namespace yuri::ui::animation {
 
 /** 动画去重标识：(对象指针, setter函数指针) */
 using AnimationTarget = std::pair<void *, void *>;
+
+/** 动画的帧请求方：动画每推进一帧就请求它重绘，窗口宿主实现它。 */
+class AnimationSink {
+public:
+  virtual ~AnimationSink() = default;
+
+  /** 请求重绘动画影响的界面。 */
+  virtual void request_redraw() noexcept = 0;
+};
 
 class IAnimation {
 public:
@@ -27,6 +36,8 @@ public:
 
   /** 获取动画目标标识，用于去重 */
   [[nodiscard]] virtual AnimationTarget target() const noexcept = 0;
+
+  AnimationSink *sink = nullptr; // 发起动画的宿主，每帧向它请求重绘；为空时由调用方自行请求
 };
 
-} // namespace ui::animation
+} // namespace yuri::ui::animation

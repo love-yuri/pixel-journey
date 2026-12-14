@@ -5,23 +5,21 @@
 export module yuri.ui.animation:linear_animation;
 
 import :core;
-import yuri.skia;
 import yuri.core;
 import yuri.ui.algorithm;
 import std;
 
-using namespace profiling;
-using namespace ui::algorithm;
-using namespace skia;
+using namespace yuri::profiling;
+using namespace yuri::ui::algorithm;
 
-export namespace ui::animation {
+export namespace yuri::ui::animation {
 
 template <CanLerp T>
 class LinearAnimation : public IAnimation {
 public:
-  using Setter = function_ref<void(const T&)>;
+  using Setter = function_ref<void(const T &)>;
 
-  LinearAnimation(const T& from, const T& to, float duration, Setter setter) noexcept;
+  LinearAnimation(const T &from, const T &to, float duration, Setter setter) noexcept;
 
   /**
    * 更新参数
@@ -30,10 +28,7 @@ public:
 
   /** 获取动画目标标识 */
   [[nodiscard]] AnimationTarget target() const noexcept override {
-    return {
-      setter.target_object(),
-      reinterpret_cast<void *>(setter.target_function())
-    };
+    return { setter.target_object(), reinterpret_cast<void *>(setter.target_function()) };
   }
 
 private:
@@ -45,8 +40,14 @@ private:
 };
 
 template <CanLerp T>
-LinearAnimation<T>::LinearAnimation(const T &from, const T &to, const float duration, Setter setter) noexcept :
-  from(from), to(to), inv_dur(1.f / (duration * 1000.f)), start(frame_clock.now), setter(std::move(setter)) {
+LinearAnimation<T>::LinearAnimation(
+  const T &from,
+  const T &to,
+  const float duration,
+  Setter setter
+) noexcept :
+  from(from), to(to), inv_dur(1.f / (duration * 1000.f)), start(frame_clock.now),
+  setter(std::move(setter)) {
 }
 
 template <CanLerp T>
@@ -60,4 +61,4 @@ bool LinearAnimation<T>::update(const std::uint64_t now) {
   }
 }
 
-} // namespace ui::animation
+} // namespace yuri::ui::animation
