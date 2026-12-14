@@ -2,71 +2,71 @@ export module yuri.ui.theme;
 
 import std;
 import yuri.core;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.layout.core;
 
-using namespace skia;
-using namespace ui::layout;
+using namespace yuri::graphics;
+using namespace yuri::ui::layout;
 
-export namespace ui::theme {
+export namespace yuri::ui::theme {
 
-constexpr SkColor kPage = 0x68ffffff;           // 浅色主题页面半透明底色
-constexpr SkColor kCard = 0xbaffffff;           // 浅色主题资料卡底色
-constexpr SkColor kInset = 0xbfedf1f7;          // 浅色主题内嵌信息底色
-constexpr SkColor kTitle = 0xff141a24;          // 浅色主题标题和主要文字
-constexpr SkColor kBody = 0xff536175;           // 浅色主题正文文字
-constexpr SkColor kMuted = 0xff536175;          // 浅色主题辅助文字
-constexpr SkColor kAccent = 0xffc52a55;         // 浅色主题主操作颜色
-constexpr SkColor kAccentHover = 0xffae2148;    // 浅色主题主操作悬停颜色
-constexpr SkColor kAccentPressed = 0xff96203e;  // 浅色主题主操作按下颜色
-constexpr SkColor kAccentFg = 0xffffffff;       // 浅色主题主操作前景颜色
-constexpr SkColor kSurface = 0xaaffffff;        // 浅色主题次操作表面颜色
-constexpr SkColor kSurfaceHover = 0xeeffffff;   // 浅色主题次操作表面悬停颜色
-constexpr SkColor kSurfacePressed = 0xffe0e7ef; // 浅色主题次操作表面按下颜色
-constexpr SkColor kSurfaceSolid = 0xffffffff;   // 浅色主题实心底色
-constexpr SkColor kTrack = 0xffd6deea;          // 浅色主题进度轨道颜色
-constexpr SkColor kAvatarRing = 0xffe0e7f0;     // 浅色主题头像外环颜色
-constexpr SkColor kAvatarSurface = 0xffeaf0f7;  // 浅色主题头像占位底色
-constexpr SkColor kBorder = 0xffd9e1eb;         // 浅色主题边框颜色
-constexpr SkColor kDisabledBg = 0xffe6eaf0;     // 浅色主题禁用背景颜色
-constexpr SkColor kDisabledFg = 0xff536175;     // 浅色主题禁用前景颜色
-constexpr SkColor kSuccess = 0xff2f9e6e;        // 浅色主题成功颜色
-constexpr SkColor kWarning = 0xffd08a1e;        // 浅色主题警告颜色
-constexpr SkColor kDanger = 0xffd6455d;         // 浅色主题危险颜色
-constexpr SkColor kChartLine = 0xff2f9ecc;      // 浅色主题图表曲线颜色
-constexpr SkColor kChartFill = 0x1a2f9ecc;      // 浅色主题图表填充颜色
-constexpr SkColor kChartGrid = 0x143a526e;      // 浅色主题图表网格颜色
-constexpr SkColor kChartReference = 0x66d08a1e; // 浅色主题图表参考线颜色
+constexpr Color kPage = 0x68ffffff;           // 浅色主题页面半透明底色
+constexpr Color kCard = 0xbaffffff;           // 浅色主题资料卡底色
+constexpr Color kInset = 0xbfedf1f7;          // 浅色主题内嵌信息底色
+constexpr Color kTitle = 0xff141a24;          // 浅色主题标题和主要文字
+constexpr Color kBody = 0xff536175;           // 浅色主题正文文字
+constexpr Color kMuted = 0xff536175;          // 浅色主题辅助文字
+constexpr Color kAccent = 0xffc52a55;         // 浅色主题主操作颜色
+constexpr Color kAccentHover = 0xffae2148;    // 浅色主题主操作悬停颜色
+constexpr Color kAccentPressed = 0xff96203e;  // 浅色主题主操作按下颜色
+constexpr Color kAccentFg = 0xffffffff;       // 浅色主题主操作前景颜色
+constexpr Color kSurface = 0xaaffffff;        // 浅色主题次操作表面颜色
+constexpr Color kSurfaceHover = 0xeeffffff;   // 浅色主题次操作表面悬停颜色
+constexpr Color kSurfacePressed = 0xffe0e7ef; // 浅色主题次操作表面按下颜色
+constexpr Color kSurfaceSolid = 0xffffffff;   // 浅色主题实心底色
+constexpr Color kTrack = 0xffd6deea;          // 浅色主题进度轨道颜色
+constexpr Color kAvatarRing = 0xffe0e7f0;     // 浅色主题头像外环颜色
+constexpr Color kAvatarSurface = 0xffeaf0f7;  // 浅色主题头像占位底色
+constexpr Color kBorder = 0xffd9e1eb;         // 浅色主题边框颜色
+constexpr Color kDisabledBg = 0xffe6eaf0;     // 浅色主题禁用背景颜色
+constexpr Color kDisabledFg = 0xff536175;     // 浅色主题禁用前景颜色
+constexpr Color kSuccess = 0xff2f9e6e;        // 浅色主题成功颜色
+constexpr Color kWarning = 0xffd08a1e;        // 浅色主题警告颜色
+constexpr Color kDanger = 0xffd6455d;         // 浅色主题危险颜色
+constexpr Color kChartLine = 0xff2f9ecc;      // 浅色主题图表曲线颜色
+constexpr Color kChartFill = 0x1a2f9ecc;      // 浅色主题图表填充颜色
+constexpr Color kChartGrid = 0x143a526e;      // 浅色主题图表网格颜色
+constexpr Color kChartReference = 0x66d08a1e; // 浅色主题图表参考线颜色
 
 /** 主题颜色令牌，界面颜色只从这里取值。 */
 struct ColorTokens {
-  SkColor page = kPage;                      // 页面半透明底色
-  SkColor card = kCard;                      // 资料卡底色
-  SkColor inset = kInset;                    // 内嵌信息底色
-  SkColor text_title = kTitle;               // 标题和主要文字
-  SkColor text_body = kBody;                 // 正文文字
-  SkColor text_muted = kMuted;               // 辅助文字
-  SkColor accent = kAccent;                  // 主操作颜色
-  SkColor accent_hover = kAccentHover;       // 主操作悬停颜色
-  SkColor accent_pressed = kAccentPressed;   // 主操作按下颜色
-  SkColor accent_fg = kAccentFg;             // 主操作前景颜色
-  SkColor surface = kSurface;                // 次操作表面颜色
-  SkColor surface_hover = kSurfaceHover;     // 次操作表面悬停颜色
-  SkColor surface_pressed = kSurfacePressed; // 次操作表面按下颜色
-  SkColor surface_solid = kSurfaceSolid;     // 实心底色
-  SkColor track = kTrack;                    // 进度轨道颜色
-  SkColor avatar_ring = kAvatarRing;         // 头像外环颜色
-  SkColor avatar_surface = kAvatarSurface;   // 头像占位底色
-  SkColor border = kBorder;                  // 边框颜色
-  SkColor disabled_bg = kDisabledBg;         // 禁用背景颜色
-  SkColor disabled_fg = kDisabledFg;         // 禁用前景颜色
-  SkColor success = kSuccess;                // 成功颜色
-  SkColor warning = kWarning;                // 警告颜色
-  SkColor danger = kDanger;                  // 危险颜色
-  SkColor chart_line = kChartLine;           // 图表曲线颜色
-  SkColor chart_fill = kChartFill;           // 图表填充颜色
-  SkColor chart_grid = kChartGrid;           // 图表网格颜色
-  SkColor chart_reference = kChartReference; // 图表参考线颜色
+  Color page = kPage;                      // 页面半透明底色
+  Color card = kCard;                      // 资料卡底色
+  Color inset = kInset;                    // 内嵌信息底色
+  Color text_title = kTitle;               // 标题和主要文字
+  Color text_body = kBody;                 // 正文文字
+  Color text_muted = kMuted;               // 辅助文字
+  Color accent = kAccent;                  // 主操作颜色
+  Color accent_hover = kAccentHover;       // 主操作悬停颜色
+  Color accent_pressed = kAccentPressed;   // 主操作按下颜色
+  Color accent_fg = kAccentFg;             // 主操作前景颜色
+  Color surface = kSurface;                // 次操作表面颜色
+  Color surface_hover = kSurfaceHover;     // 次操作表面悬停颜色
+  Color surface_pressed = kSurfacePressed; // 次操作表面按下颜色
+  Color surface_solid = kSurfaceSolid;     // 实心底色
+  Color track = kTrack;                    // 进度轨道颜色
+  Color avatar_ring = kAvatarRing;         // 头像外环颜色
+  Color avatar_surface = kAvatarSurface;   // 头像占位底色
+  Color border = kBorder;                  // 边框颜色
+  Color disabled_bg = kDisabledBg;         // 禁用背景颜色
+  Color disabled_fg = kDisabledFg;         // 禁用前景颜色
+  Color success = kSuccess;                // 成功颜色
+  Color warning = kWarning;                // 警告颜色
+  Color danger = kDanger;                  // 危险颜色
+  Color chart_line = kChartLine;           // 图表曲线颜色
+  Color chart_fill = kChartFill;           // 图表填充颜色
+  Color chart_grid = kChartGrid;           // 图表网格颜色
+  Color chart_reference = kChartReference; // 图表参考线颜色
 };
 
 /** 主题度量令牌，控件尺寸和字号只从这里取值。 */
@@ -122,9 +122,9 @@ Signal<const Theme &> &theme_changed();
  */
 void set_theme(Theme next);
 
-} // namespace ui::theme
+} // namespace yuri::ui::theme
 
-namespace ui::theme {
+namespace yuri::ui::theme {
 
 Theme dark_theme() {
   Theme result;
@@ -178,4 +178,4 @@ void set_theme(Theme next) {
   theme_changed().emit(theme());
 }
 
-} // namespace ui::theme
+} // namespace yuri::ui::theme
