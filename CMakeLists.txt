@@ -10,7 +10,6 @@ include(cmake/dependencies.cmake) # 包含第三方依赖
 
 # 生成lib
 add_library(yuri_lib STATIC)
-target_include_directories(yuri_lib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(yuri_lib PUBLIC ${THIRD_PARTY_LIBS})
 include(cmake/wayland.cmake)
 
@@ -25,12 +24,6 @@ option(BUILD_TESTING "Build the testing tree." ON)
 if (BUILD_TESTING)
   enable_testing()
   add_subdirectory(test)
-endif ()
-
-# 构建性能基准测试
-option(BUILD_BENCHMARK "Build the rendering benchmark." OFF)
-if (BUILD_BENCHMARK)
-  add_subdirectory(bench)
 endif ()
 
 # 配置模块支持

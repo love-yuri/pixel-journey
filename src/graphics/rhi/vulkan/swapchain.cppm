@@ -109,6 +109,7 @@ namespace yuri::graphics::rhi::vulkan {
 vk::SurfaceKHR create_surface(const vk::Instance &instance, const NativeWindowHandle &handle) {
   switch (handle.kind) {
     case NativeWindowHandle::Kind::Wayland: {
+#if defined(__linux__)
       if (handle.display == nullptr || handle.surface == nullptr) {
         throw std::runtime_error("创建 Vulkan Surface 失败: Wayland 句柄不完整");
       }
@@ -118,6 +119,9 @@ vk::SurfaceKHR create_surface(const vk::Instance &instance, const NativeWindowHa
       return vk::check_vk_result(
         instance.createWaylandSurfaceKHR(info), "创建 Wayland Vulkan Surface"
       );
+#else
+      break;
+#endif
     }
     case NativeWindowHandle::Kind::Win32: {
 #if defined(_WIN32)

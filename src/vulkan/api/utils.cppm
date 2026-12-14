@@ -82,12 +82,13 @@ pick_physical_device_and_graphics_queue(const Instance &instance) {
   check_vk_result(devices.result, "获取Graphics");
   yuri::info("找到 {} 个GPU设备", devices.value.size());
 
+  const char *const gpu_filter = std::getenv("YURI_GPU");
+  std::optional<std::tuple<PhysicalDevice, std::uint32_t>> fallback;
+
   // 遍历组内的每个物理设备
   for (const auto device : devices.value) {
+    const PhysicalDeviceProperties props = device.getProperties();
     if constexpr (yuri::is_debug_mode) {
-      // 获取设备属性
-      PhysicalDeviceProperties props = device.getProperties();
-
       // 打印设备详细信息
       yuri::info("GPU {}", props.deviceName.data());
       yuri::info("  - API 版本: {}", version_string(props.apiVersion));
@@ -99,9 +100,28 @@ pick_physical_device_and_graphics_queue(const Instance &instance) {
     const auto queueFamilies = device.getQueueFamilyProperties();
     for (std::uint32_t i = 0; i < queueFamilies.size(); ++i) {
       if (queueFamilies[i].queueFlags & QueueFlagBits::eGraphics) {
-        return { device, i };
+        if (gpu_filter == nullptr || gpu_filter[0] == '\0') {
+          return { device, i };
+        }
+        if (!fallback.has_value()) {
+          fallback = { device, i };
+        }
+        const std::string_view name(props.deviceName.data());
+        const std::string_view needle(gpu_filter);
+        auto it = std::ranges::search(name, needle, [](const char a, const char b) {
+          return std::tolower(static_cast<unsigned char>(a))
+                 == std::tolower(static_cast<unsigned char>(b));
+        });
+        if (!it.empty()) {
+          return { device, i };
+        }
+        break;
       }
     }
+  }
+
+  if (fallback.has_value()) {
+    return *fallback;
   }
 
   throw std::runtime_error("没有发现可用GPU设备!");

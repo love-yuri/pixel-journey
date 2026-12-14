@@ -28,8 +28,10 @@ yuri::Application::exec();  // 直到全部窗口关闭或调用 Application::qu
 | `Window` | `yuri.ui.window` | 顶层窗口：原生窗口、交换链和帧调度，本身不是控件 |
 | `Application` | `yuri.application` | 创建平台连接并驱动事件循环 |
 
-平台后端是第三方屏障：waylandpp、xkbcommon、Windows 头文件只出现在后端的全局模块片段里，
-上层只导入 `yuri.platform`，看不到任何平台类型。
+平台后端是第三方屏障：Linux 下的 waylandpp、xkbcommon 只出现在 `yuri.platform.wayland` 的全局模块片段里；
+Windows 下的系统头文件统一封装在 `src/win32/win32.cppm`（`module win32;`），`yuri.platform.win32` 与其他
+Windows 模块通过 `import win32; win32::xxx` 访问系统 API，避免多模块重复编译 Windows 头文件。上层只导入
+`yuri.platform`，看不到任何平台类型。
 
 ## 事件循环与按需渲染
 
@@ -52,6 +54,12 @@ while (还有窗口) {
 - **跟随合成器的刷新率**：呈现一帧后窗口等待平台回传 `FramePresented` 才画下一帧。
   Wayland 用 frame callback 实现，动画期间的帧率等于显示器的刷新率，不会空转；
   合成器长时间不回传（窗口被遮挡或最小化）时，每 200 ms 兜底绘制一帧。
+- **Win32 上的帧节奏**：系统没有帧回调。`request_frame()` 投递一条私有消息，下一次消息循环把它翻译成
+  `FramePresented`；节拍来自阻塞的呈现本身（Direct3D 11 的 `Present(1)`、Vulkan 的 FIFO 队列），
+  所以动画期间的帧率同样等于显示器刷新率。窗口被其他窗口完全遮住时 DX11 的 `Present(1)` 不再等待，
+  交换链会识别这种状态并用 `DwmFlush()` 等到下一次合成，不会空转。
+- **自己驱动事件循环时**：`display.poll()` 可能已经带回 `FramePresented`，处理完要重新判断窗口是否就绪再
+  调用 `display.wait()`，否则没有可等待的时限时会一直阻塞到下一条消息（`render_bench --window` 即此写法）。
 - **动画只重绘自己的窗口**：控件通过 `start_animation` 发起的动画，每推进一帧只向该控件所属的窗口
   请求重绘；宿主销毁时自动取消它发起的动画。
 
@@ -146,14 +154,27 @@ yuri::ui::dispatcher.post_delayed(std::chrono::milliseconds(300), [&] { /* 延�
 | 后端 | 平台 | 状态 |
 |---|---|---|
 | `yuri.platform.wayland` | Linux / Wayland | 已验证。需要 `xdg_wm_base`、`wl_compositor`、`wl_shm`；可选 `wp_viewporter`、`wp_fractional_scale_manager_v1`、`wp_cursor_shape_manager_v1`、`zxdg_decoration_manager_v1` |
-| `yuri.platform.win32` | Windows | **按同一接口编写，尚未在 Windows 上编译和运行** |
+| `yuri.platform.win32` | Windows | 已验证（Windows 11，RTX 4060 Laptop 与 Radeon 780M，148 Hz，125% 缩放）：窗口、事件循环、按需渲染、改尺寸、DPI 换算、透明窗口 |
 
 `WindowHints` 的各项由后端按平台能力实现，不支持的项目被忽略：
 
-- `transparent`：帧缓冲按预乘 Alpha 与桌面合成。
-- `decorated`：Wayland 通过装饰协议协商，没有装饰协议的合成器自行决定；Win32 去掉标题栏。
+- `transparent`：帧缓冲按预乘 Alpha 与桌面合成。Wayland 向交换链请求预乘合成模式；Win32 用空区域的
+  `DwmEnableBlurBehindWindow` 让 DWM 按窗口像素的 Alpha 合成。**Windows 上透明窗口需要 Direct3D 11
+  后端**：本机的 NVIDIA 驱动对 Vulkan 的 Win32 表面只报告 `Opaque` 一种合成模式，Vulkan 交换链拿不到
+  预乘合成，会退回不透明。`render_bench --transparency` 检查这一点。
+- `decorated`：Wayland 通过装饰协议协商，没有装饰协议的合成器自行决定；Win32 去掉标题栏（`WS_POPUP`，
+  可缩放时保留 `WS_THICKFRAME`）。
 - `resizable`：限制最小和最大内容尺寸。
-- `floating`、`tool_window`、`focus_on_show`：Wayland 上由合成器的窗口规则决定。
+- `floating`、`tool_window`、`focus_on_show`：Wayland 上由合成器的窗口规则决定；Win32 分别对应
+  `WS_EX_TOPMOST`、`WS_EX_TOOLWINDOW`、显示时不激活（`SW_SHOWNOACTIVATE`）。
+
+窗口的初始缩放在创建时由 `ui::Window` 向原生窗口读取，因为 Win32 在窗口创建时没有缩放事件；
+此后显示器 DPI 变化时才回传 `ScaleChanged`。
+
+Windows 上后端以 Per-Monitor V2 DPI 感知运行：系统投递的是物理像素，后端按窗口当前的 DPI 把鼠标坐标、
+`WM_SIZE` 和窗口尺寸在物理像素与逻辑像素之间换算，`Resize` 报告逻辑尺寸，`pixel_size()` 报告帧缓冲尺寸。
+Windows 上没有 Fontconfig，内置字体路径加载失败时 `font::load_from_file` 回退到系统字体目录里的
+微软雅黑、Segoe UI 等候选字体。
 
 Linux 上 `waylandpp` 自带的 `wl_surface` 绑定止于 v5，后端把 `wl_compositor` 绑定在 v5；
 `xdg-shell` 等协议由 `wayland-scanner++` 在构建时生成到 `build/` 下。

@@ -1,8 +1,9 @@
 # 渲染框架（yuri.graphics）
 
 `yuri.graphics` 是自研的 2D 绘制库。变换、裁剪、路径、文本、SVG 这些后端无关的绘制接口建在一层很薄的
-渲染后端抽象（RHI）之上，目前唯一的后端是 Vulkan。它为界面场景设计：CPU 侧每帧复用同一份绘制列表、
-不分配内存，GPU 侧用实例化绘制把上千个图元合并成一次绘制调用，路径和描边用解析抗锯齿而不是多重采样。
+渲染后端抽象（RHI）之上，当前提供 **Vulkan**（跨平台，Linux 默认）与 **Direct3D 11**（Windows 默认）两个后端。
+它为界面场景设计：CPU 侧每帧复用同一份绘制列表、不分配内存，GPU 侧用实例化绘制把上千个图元合并成一次绘制调用，
+路径和描边用解析抗锯齿而不是多重采样。
 
 与 Skia 的性能对比见[性能基准](benchmark.md)，代码在 `src/graphics/`。
 
@@ -51,12 +52,14 @@ GPU                       Quad 管线（8 种 SDF 图元）· Mesh 管线（解�
 | `yuri.graphics.text` | `text/` | FreeType/Fontconfig 屏障、`Typeface`/`Font`/`FontMetrics`、字形图集 `GlyphAtlas`、`TextBlob` |
 | `yuri.graphics.canvas` | `canvas/` | `DrawList` 与 `Canvas` |
 | `yuri.graphics.svg` | `svg/` | expat 解析的 SVG 子集，展开成填充三角形 |
-| `yuri.graphics.rhi` | `rhi/` | 抽象接口 `RenderDevice`、`Swapchain`、`OffscreenTarget` |
+| `yuri.graphics.rhi` | `rhi/` | 抽象接口 `RenderDevice`、`Swapchain`、`OffscreenTarget` 与后端工厂 |
 | `yuri.graphics.rhi.vulkan` | `rhi/vulkan/` | Vulkan 实现，唯一接触 Vulkan 的图形模块 |
+| `yuri.graphics.rhi.dx11` | `rhi/dx11/` | Direct3D 11 实现（仅 Windows 构建，经 `import win32;` 访问 D3D11/DXGI） |
 
-依赖自下而上：`types → geometry → text → svg → canvas → rhi → rhi.vulkan`（`Canvas` 导入 `svg`，`draw_svg()`
-直接把文档展开成顶点）。Vulkan 相关的第三方屏障（vulkan-hpp 的 `vk::`、`yuri::vulkan::vulkan_context()`）
-在 `src/vulkan/`，只有 `rhi.vulkan` 导入它。
+依赖自下而上：`types → geometry → text → svg → canvas → rhi → rhi.vulkan / rhi.dx11`（`Canvas` 导入 `svg`，
+`draw_svg()` 直接把文档展开成顶点）。Vulkan 相关的第三方屏障（vulkan-hpp 的 `vk::`、`yuri::vulkan::vulkan_context()`）
+在 `src/vulkan/`，只有 `rhi.vulkan` 导入它；Windows 下的 Win32/D3D11/DXGI 屏障统一在 `src/win32/win32.cppm`
+（`import win32;`），只有 Windows 专用模块导入它。
 
 ## 类型
 
@@ -240,9 +243,10 @@ struct PathVertex {                // 48 字节
 | `Swapchain` | `begin_frame()` 返回复用的 `Canvas*`；`end_frame(是否采集 GPU 时间)` 提交并呈现，返回是否需要重建；`recreate()`、`set_present_mode()` |
 | `OffscreenTarget` | `begin_frame()`、`submit()`、`wait_idle()`、`readback_bgra()` / `readback_rgba()` |
 
-`rhi::default_device()` 在第一次调用时创建设备，之后一直复用。物理设备按驱动枚举的顺序取第一个带图形队列族的，
-目前没有独显优先之类的评分。`SwapchainDesc` 带着 `NativeWindowHandle`、像素尺寸、是否透明和呈现模式；
-`NativeWindowHandle` 的类型来自 `yuri.platform`，所以 RHI 层不依赖任何窗口库。
+`rhi::default_device()` 在第一次调用时按当前平台默认后端创建设备（Windows 默认 `Direct3D11`，Linux 默认 `Vulkan`，
+可在首次调用前用 `rhi::set_default_backend()` 切换），之后一直复用。环境变量 `YURI_GPU` 可按适配器名称子串指定
+使用的 GPU（未设置时取枚举到的第一个硬件设备）。`SwapchainDesc` 带着 `NativeWindowHandle`、像素尺寸、
+是否透明和呈现模式；`NativeWindowHandle` 的类型来自 `yuri.platform`，所以 RHI 层不依赖任何窗口库。
 
 离屏目标用于测试和基准：每个飞行中帧各有一张设备本地的 BGRA8 图像，`readback_*()` 同步读回像素，
 自动化测试靠它做像素断言。
@@ -321,6 +325,26 @@ struct PathVertex {                // 48 字节
 - **GPU 计时**默认关闭，打开后每帧在命令流的前后各写一个时间戳查询。只有 `render_bench` 打开它；
   窗口路径传入的是 `render_stats->monitoring()`，而 `begin_monitoring()` 目前没有调用方。
 
+## Direct3D 11 后端
+
+Direct3D 11 后端位于 `src/graphics/rhi/dx11/`（模块 `yuri.graphics.rhi.dx11`），仅在 Windows 上编译，全部系统
+类型与接口通过 `import win32;` 从 `src/win32/win32.cppm` 获取。它是 Windows 下的默认渲染后端，与 Vulkan 后端
+共享同一份 64 字节 `QuadInstance`、48 字节 `PathVertex`、图元类型编号与 12.4 定点打包契约，离屏快照逐像素一致。
+
+- **着色器**：6 个 HLSL SM 5.0 着色器源码与预编译 DXBC 字节码内嵌在 `src/graphics/rhi/dx11/shaders.cppm`，
+  修改 HLSL 后用 `python3 script/build_dx11_shaders.py`（依赖 Windows SDK 的 `fxc.exe`）重新生成；构建与运行
+  期都不依赖 `d3dcompiler`。视口常量中 `scale_y = -2 / (height * downscale)` 翻转 Y 轴以匹配 DX11 NDC。
+- **动态上传**：实例缓冲、网格顶点缓冲、图层合成缓冲和视口/模糊常量缓冲均为 `D3D11_USAGE_DYNAMIC`，每帧通过
+  `D3D11_MAP_WRITE_DISCARD` 触发驱动内部重命名，无 GPU 停顿；视口常量在尺寸未变时跳过映射。字形图集的脏行带通过
+  `UpdateSubresource` 增量上传到 `DXGI_FORMAT_R8_UNORM` 纹理；图片连同完整 mipmap 链一次创建为 `D3D11_USAGE_IMMUTABLE`。
+- **离屏图层与嵌套**：与 Vulkan 相同的 64 像素对齐图层池与降采样可分离高斯模糊；录制时维护目标栈，支持嵌套图层
+  逐层合成回外层目标，切换 RTV/SRV 前主动解绑以避免 D3D11 读写冒险。
+- **交换链与节奏**：不透明窗口采用 `DXGI_SWAP_EFFECT_FLIP_DISCARD` 三缓冲（支持时启用 `ALLOW_TEARING` 供
+  `PresentMode::Immediate` 使用）；透明窗口配合 `DwmEnableBlurBehindWindow` 使用 `DXGI_SWAP_EFFECT_DISCARD`。
+  垂直同步下若窗口被完全遮挡导致 `Present(1)` 连续瞬间返回，以 `DwmFlush()` 兜底按显示器刷新率限速，避免动画空转。
+- **离屏目标与同步**：多缓冲 `DXGI_FORMAT_B8G8R8A8_UNORM` 纹理配 `D3D11.4` `ID3D11Fence` 阻塞等待（不支持的系统回退
+  事件查询轮询），GPU 耗时用 `TIMESTAMP_DISJOINT` + 首尾 `TIMESTAMP` 查询采集，像素读回经延迟创建的 `STAGING` 纹理完成。
+
 ## 设计要点
 
 - **实例打包**：每个图元就是一条 64 字节的实例，裁剪矩形随实例走。上千个图元合并成一次实例化绘制，
@@ -332,14 +356,20 @@ struct PathVertex {                // 48 字节
 - **热路径跨模块内联**：`Canvas`、`DrawList`、`Matrix`、`TextBlob` 等按绘制项调用的函数显式写了 `inline`，
   原因见[代码样式](style.md)的“跨模块内联”。
 - **后端契约**：实例布局、顶点属性表、视口推送常量、图元类型编号、12.4 定点打包和呈现模式的集合，
-  是为将来的 Direct3D 11 后端保留的契约，两边必须逐位一致。
+  在 Vulkan 与 Direct3D 11 两个后端之间逐位一致。
 
 ## 已知限制
 
-- **嵌套图层合成不正确**。`EndLayer` 处理完内层图层后，渲染目标被固定切回主目标，而不是外层图层。
+- **Vulkan 后端嵌套图层合成不正确**（Direct3D 11 后端已维护目标栈，不受此影响）。`EndLayer` 处理完内层图层后，
+  Vulkan 后端将渲染目标固定切回主目标，而不是外层图层。
   结果是内层图层直接合成到主目标，外层图层在内层结束之后的内容也画到了主目标上，不再受外层的透明度、
   模糊和圆角裁剪影响；外层图层最后才合成，只包含内层开始之前的内容（`rhi/vulkan/device.cppm` 的 `EndLayer`
   分支）。单层图层不受影响。
+- **Windows 上 Vulkan 后端的透明窗口不透明**。交换链请求预乘合成，但 NVIDIA 驱动对 Win32 表面只报告
+  `Opaque`，于是退回不透明；透明窗口在 Windows 上要用 Direct3D 11 后端。
+- **MSVC 的 Debug 构建不提供 Vulkan 后端**，`create_device(BackendType::Vulkan)` 直接抛出说明。vulkan-hpp 的
+  成员是模板，MSVC 在 Debug 下把经 IFC 导入的模板体在没有包含其头文件的 RHI 单元里本地实例化，生成的
+  函数体不正确（第一处 `PhysicalDevice::getMemoryProperties()` 就崩溃）；Release 构建不受影响。
 - 路径填充不处理洞、自交和奇偶规则，重叠的轮廓重复填充。
 - `Paint::anti_alias` 不起作用，抗锯齿恒开。
 - `Typeface` 和全局字形图集没有加锁：字体的创建、文本的烘焙和绘制需要在同一个线程上，或者由调用方自己同步。
@@ -349,9 +379,10 @@ struct PathVertex {                // 48 字节
 
 ## 扩展
 
-**增加一种 SDF 图元**：在 `PrimitiveType` 里加一个枚举值，在 `shaders.cppm` 的 Quad 片元着色器里加对应的
-`v_type` 分支，在 `Canvas` 里加入口并打包实例，然后运行 `python3 script/build_shaders.py` 重新生成内嵌的
-SPIR-V。枚举值和着色器分支必须一一对应。
+**增加一种 SDF 图元**：在 `PrimitiveType` 里加一个枚举值，分别在 `rhi/vulkan/shaders.cppm` 和 `rhi/dx11/shaders.cppm`
+的 Quad 片元着色器里加对应的 `v_type` 分支，在 `Canvas` 里加入口并打包实例，然后运行
+`python3 script/build_shaders.py`（SPIR-V）和 `python3 script/build_dx11_shaders.py`（DXBC）重新生成内嵌字节码。
+枚举值和着色器分支必须一一对应。
 
 **增加一个后端**：实现 `RenderDevice`、`Swapchain`、`OffscreenTarget` 三个接口即可，`Canvas` 及其上层不用改动。
 `DrawList` 的数据布局和 `PrimitiveType` 的数值就是与后端的契约，不能单独修改。

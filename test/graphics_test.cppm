@@ -470,6 +470,48 @@ void test_alpha_layer() {
   require(surface.pixel(24, 6) == 0xFFFFFFFFu, "图层外的绘制不受影响");
 }
 
+/**
+ * 验证嵌套图层逐层合成：内层图层的不透明度作用在外层图层之内，外层在内层之后的内容同样受外层约束。
+ * 直接写到主目标的错误合成会让内层的透明度与外层之后的绘制都不受外层影响。
+ */
+void test_nested_alpha_layer() {
+  Surface surface(32, 32);
+  surface.draw([&](Canvas *canvas) {
+    canvas->save_layer_alpha(0.5f);
+    Paint red;
+    red.set_color(colors::red);
+    canvas->draw_rect(Rect::make_xywh(2, 2, 8, 8), red);
+    canvas->save_layer_alpha(0.5f);
+    Paint green;
+    green.set_color(colors::green);
+    canvas->draw_rect(Rect::make_xywh(16, 16, 8, 8), green);
+    canvas->restore();
+    Paint blue;
+    blue.set_color(colors::blue);
+    canvas->draw_rect(Rect::make_xywh(4, 20, 8, 8), blue);
+    canvas->restore();
+  });
+  surface.readback();
+  require(surface.alpha(5, 5) >= 127 && surface.alpha(5, 5) <= 129, "外层图层内的像素为半透明");
+  // 内层叠在外层之内：0.5 × 0.5 = 0.25
+  const auto inner = surface.alpha(20, 20);
+  require(
+    inner >= 62 && inner <= 66,
+    std::format("内层图层的不透明度与外层相乘，实际 {}，应约为 64", inner)
+  );
+  const auto after = surface.alpha(6, 24);
+  require(
+    after >= 127 && after <= 129,
+    std::format("外层图层在内层结束之后的内容仍受外层不透明度约束，实际 {}", after)
+  );
+  // 预乘的纯绿色：红蓝通道为零，绿通道等于透明度
+  const auto inner_pixel = surface.pixel(20, 20);
+  require(
+    (inner_pixel & 0x00FF00FFu) == 0u && ((inner_pixel >> 8u) & 0xFFu) == (inner_pixel >> 24u),
+    std::format("内层像素是预乘的纯绿色，实际 {:08X}", inner_pixel)
+  );
+}
+
 /** 验证 SVG 的描边、不透明度、圆弧路径、currentColor，以及加载失败的处理。 */
 void test_svg_rendering() {
   using yuri::ui::render::RenderSvg;
@@ -554,9 +596,38 @@ constexpr std::array kTestCases {
  * 运行全部渲染器测试。
  * @return 全部通过时为 0，有用例失败为 1
  */
-extern "C++" int main() {
+extern "C++" int main(const int argc, const char **argv) {
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view option = argv[i];
+    if (i + 1 < argc && option == "--backend") {
+      const std::string_view backend = argv[++i];
+      if (backend == "dx11" || backend == "d3d11") {
+        rhi::set_default_backend(rhi::BackendType::Direct3D11);
+      } else if (backend == "vulkan" || backend == "vk") {
+        rhi::set_default_backend(rhi::BackendType::Vulkan);
+      }
+    }
+  }
+  const rhi::RenderDevice *device = nullptr;
+  try {
+    device = &rhi::default_device();
+  } catch (const std::exception &error) {
+    std::println("无法创建渲染设备：{}", error.what());
+    return 1;
+  }
+  const auto &dev = *device;
+  const std::string_view backend_name =
+    dev.backend_type() == rhi::BackendType::Direct3D11 ? "Direct3D11" : "Vulkan";
+  std::println("渲染器测试后端：{} ({})", backend_name, dev.adapter_name());
+
+  // 嵌套图层只有 Direct3D 11 后端合成正确；Vulkan 后端的 EndLayer 会回到主目标，见 docs/graphics.md
+  std::vector<TestCase> cases(kTestCases.begin(), kTestCases.end());
+  if (dev.backend_type() == rhi::BackendType::Direct3D11) {
+    cases.push_back(TestCase { "nested_alpha_layer", test_nested_alpha_layer });
+  }
+
   std::size_t failed = 0;
-  for (const auto &test : kTestCases) {
+  for (const auto &test : cases) {
     const auto start = std::chrono::steady_clock::now();
     try {
       test.run();
@@ -569,10 +640,7 @@ extern "C++" int main() {
     }
   }
   std::println(
-    "渲染器测试：通过 {}，失败 {}，总计 {}",
-    std::size(kTestCases) - failed,
-    failed,
-    std::size(kTestCases)
+    "渲染器测试：通过 {}，失败 {}，总计 {}", cases.size() - failed, failed, cases.size()
   );
   return failed == 0 ? 0 : 1;
 }

@@ -133,6 +133,11 @@ public:
   /** 返回当前设备所实现的底层图形后端类型。 */
   [[nodiscard]] virtual BackendType backend_type() const noexcept = 0;
 
+  /** 返回当前设备使用的 GPU 适配器名称。 */
+  [[nodiscard]] virtual std::string_view adapter_name() const noexcept {
+    return {};
+  }
+
   /**
    * 为指定窗口创建交换链。
    * @param desc 交换链描述参数

@@ -14,6 +14,9 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_BENCHMARK=ON
 ./build/bench/render_bench --features dir   # 路径、描边、图层、模糊、描边文字和 SVG 图标的样张
 ./build/bench/render_bench --window         # 需要显示会话：真实窗口的交换链冒烟检查
 ./build/bench/render_bench --on-demand      # 需要显示会话：空闲 → 动画 → 空闲的按需渲染检查
+./build/bench/render_bench --transparency   # 需要显示会话：透明窗口检查，Windows 上自动读取屏幕像素判定
+./build/bench/render_bench --backend vulkan # Windows：选择渲染后端，dx11（默认）或 vulkan
+YURI_GPU=4060 ./build/bench/render_bench    # 按适配器名称的子串选择 GPU，两个后端都支持
 ```
 
 ## 场景
@@ -49,10 +52,14 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_BENCHMARK=ON
 | `RSS` | 常驻内存 |
 | `SCLK` | GPU 核心频率的最小、平均、最大值，单位 MHz |
 
+`HW_GPU` 与 `SCLK` 读的是 Linux 的 sysfs，Windows 上恒为 -1。`CPU` 是单位墙钟时间内的处理器时间，
+帧率越高的程序每秒要构的帧越多，所以它不能直接当作“每帧的 CPU 开销”来比较两个帧率相差很大的程序；
+比较每帧开销用 `rec` 加 `sub+wait`。
+
 `rec` 只在 CPU 上计时，不受 GPU 负载影响，是评估 CPU 侧改动最稳定的指标。例如给热路径补上 `inline` 之后，
 `rects_1000` 和 `stress_5000` 的 `rec` 降低约 7.5%，而帧率没有变化，因为这些场景受 GPU 限制。
 
-## 与 Skia 的对比
+## 与 Skia 的对比（Linux）
 
 ### 测试环境
 
@@ -110,6 +117,95 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_BENCHMARK=ON
 - **结果只对这台机器和这两个构建有效。** Skia 一方的程序是 2026-12-12 构建的快照，换一台机器需要重新构建
   才能复现。
 
+## Windows 上的对比：Direct3D 11 与 Vulkan 对 Skia
+
+### 测试环境
+
+| 项 | 值 |
+|---|---|
+| 处理器 | AMD Ryzen 7 8845H（8 核 16 线程） |
+| 显卡 | NVIDIA GeForce RTX 4060 Laptop GPU（独显；这台机器另有 Radeon 780M 核显，没有参与本次采样） |
+| 内存 | 31 GB |
+| 系统 | Windows 11 专业版（内部版本 26300），显示器 2560×1440 @ 148 Hz，缩放 125% |
+| 编译器 | MSVC 19.51，Release |
+| Skia 一方 | `main` 分支（提交 `9367272`），Skia m159（提交 `a6c6ea6d7f`，2026-11-08），静态库，Ganesh 的 Vulkan 后端 |
+| 本框架一方 | `dev` 分支当前代码，`rhi::OffscreenTarget`，Direct3D 11 与 Vulkan 两个后端 |
+
+四个程序在同一块显卡上渲染同一套场景、同样的画布尺寸和三缓冲，都是离屏。Skia 一方由 `bench/skia_baseline/`
+链接 `main` 分支的源码得到，不修改被测仓库，场景、预热和采样协议与本基准一致，导出的快照逐场景对应。
+
+Skia 一方测了两个变体。`main` 分支把 `is_debug_mode` 写死为 `true`，Vulkan 实例因此带着验证层；另一个变体是
+把这一行改成 `false` 的源码副本。关闭验证层的变体与 Release 构建的本框架对等，是下面主表里的“Skia”。
+
+### 结果
+
+同一台机器上把四个程序交替运行 6 对（奇数对按 Skia → 本框架的顺序，偶数对反过来），结论取**每一对比值的中位数**；
+绝对数值是各自 6 次运行的中位数，仅供参照。下表是 Direct3D 11 后端对关闭验证层的 Skia。
+
+| 场景 | Skia 帧率 | DX11 帧率 | 帧率倍数 | 每帧 CPU 时间（Skia → DX11） | 每帧 CPU 时间比值 |
+|---|---|---|---|---|---|
+| `demo_ui` | 15,871 | 25,734 | 1.69× | 62 µs → 39 µs | 0.60 |
+| `rects_1000` | 701 | 14,074 | 20.46× | 1,430 µs → 72 µs | 0.05 |
+| `ui_cards_text` | 1,859 | 14,042 | 7.55× | 539 µs → 70 µs | 0.13 |
+| `text_heavy` | 4,671 | 13,154 | 2.87× | 214 µs → 76 µs | 0.35 |
+| `stress_5000` | 304 | 7,660 | 25.14× | 3,240 µs → 131 µs | 0.04 |
+
+“每帧 CPU 时间”是 `rec` 加 `sub+wait`。Skia 的绘制调用只往操作列表里录制，GPU 命令在 `flush` 时才编码，
+这部分落在本基准的 `sub+wait` 里，所以比较时要把两列加起来。
+
+其余指标同样取配对比值的中位数（DX11 / Skia，小于 1 表示 DX11 更低）：
+
+| 场景 | 每帧耗时 `avg` | `p50` | `p95` | `p99` | GPU 耗时 | 处理器占用 | 常驻内存 |
+|---|---|---|---|---|---|---|---|
+| `demo_ui` | 0.60 | 0.61 | 0.75 | 0.51 | 0.19 | 1.33 | 0.53 |
+| `rects_1000` | 0.05 | 0.04 | 0.06 | 0.11 | 0.08 | 1.30 | 0.53 |
+| `ui_cards_text` | 0.13 | 0.11 | 0.17 | 0.22 | 0.21 | 1.30 | 0.55 |
+| `text_heavy` | 0.35 | 0.33 | 0.36 | 0.41 | 0.42 | 1.36 | 0.57 |
+| `stress_5000` | 0.04 | 0.04 | 0.05 | 0.05 | 0.07 | 1.20 | 0.56 |
+
+处理器占用一列大于 1，是因为 DX11 每秒构的帧数是 Skia 的 2 到 25 倍，单位时间内的处理器时间自然更多；
+每帧的处理器时间降到了 Skia 的 4% 到 60%（上一表最后一列）。
+
+帧率倍数在两个后端与 Skia 的两个变体上的完整结果：
+
+| 场景 | DX11 / Skia | Vulkan / Skia | DX11 / Skia（验证层开） | Vulkan / Skia（验证层开） |
+|---|---|---|---|---|
+| `demo_ui` | 1.69× | 2.08× | 4.30× | 5.60× |
+| `rects_1000` | 20.46× | 23.01× | 28.19× | 32.17× |
+| `ui_cards_text` | 7.55× | 8.58× | 10.97× | 13.07× |
+| `text_heavy` | 2.87× | 3.54× | 5.62× | 7.09× |
+| `stress_5000` | 25.14× | 29.79× | 31.83× | 39.63× |
+
+本框架两个后端之间的比较（DX11 / Vulkan，配对比值的中位数）：
+
+| 场景 | 帧率 | 每帧 CPU 时间 | GPU 耗时 | `sub+wait` |
+|---|---|---|---|---|
+| `demo_ui` | 0.79 | 1.27 | 0.78 | 1.27 |
+| `rects_1000` | 0.86 | 1.16 | 1.09 | 1.44 |
+| `ui_cards_text` | 0.90 | 1.10 | 1.07 | 1.27 |
+| `text_heavy` | 0.79 | 1.26 | 0.90 | 1.57 |
+| `stress_5000` | 0.86 | 1.17 | 1.26 | 1.71 |
+
+读法：
+
+- Direct3D 11 后端在五个场景上的帧率是 Skia 的 1.69 到 25.14 倍，GPU 每帧耗时降到 Skia 的 7% 到 42%，
+  常驻内存约为一半。倍数最小的两个场景与 Linux 上一致：`demo_ui` 每帧只有 16 个实例，`text_heavy`
+  每帧约 4200 个字形，两者在 Skia 一方都相对轻。
+- 这台机器上五个场景对 Skia 和对本框架都是 CPU 受限的：本框架每帧的 GPU 耗时只有 7 到 86 µs，而 CPU 一帧
+  要 39 到 131 µs，所以本框架的帧率由 CPU 决定。Linux 那一组是 GPU 受限的，两组的倍数不能直接比。
+- Vulkan 后端比 Direct3D 11 后端快 11% 到 27%，差别全部在提交路径（`sub+wait` 是 1.27 到 1.71 倍），
+  两者的 `rec` 相同、GPU 耗时基本相同：D3D11 运行时对每次 API 调用的检查与状态跟踪比 Vulkan 重。
+  真实的界面窗口受垂直同步限制（这台机器 148 Hz），一帧的预算是 6.8 ms，这个差别在窗口里体现不出来。
+- 验证层让 Skia 慢 1.28 到 2.70 倍。`main` 分支上的 `is_debug_mode` 是写死的，用那一支做性能对比时
+  要先关掉验证层。
+
+### 这组对比没有覆盖的内容
+
+- 只有一台机器、一块独显。Radeon 780M 核显上只跑了像素断言测试，没有采样性能。
+- 其余各条与 Linux 一节相同：矢量几何管线没有被测到，Skia 是通用的绘图库，结果只对这两个构建有效。
+- 两个后端在离屏目标上等待 GPU 的方式不同（Direct3D 11 用 D3D11.4 围栏阻塞等待，Vulkan 等栅栏），
+  `sub+wait` 一列包含这部分等待，所以它不纯粹是提交开销。
+
 ## 测量方法
 
 比较两个版本时不要各跑一次然后看绝对帧率。这台机器的核显和桌面会话共用，同一个程序在不同进程里的帧率
@@ -121,9 +217,26 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_BENCHMARK=ON
 
 评估只影响 CPU 的改动时直接比较 `rec`，它不受 GPU 负载影响。
 
+Windows 这一组里，同一个程序的帧率在 6 次运行之间最多相差 1.6 倍（Skia 带验证层的变体是 2.0 倍），
+所以同样只能用配对比值来读。
+
+### 构建 Skia 基线
+
+`bench/skia_baseline/` 是一个独立的 CMake 工程：把 `main` 分支（Skia + GLFW + Vulkan）的源码编译成库，
+再链接同一套场景的 Skia 版 `render_bench`。它沿用被测仓库的工具链、依赖和编译选项，不修改被测仓库。
+
+```bash
+cmake -S bench/skia_baseline -B build-skia-baseline -G Ninja -DCMAKE_BUILD_TYPE=Release       -DYURI_SKIA_SOURCE_DIR=../pixel-journey-main
+./build-skia-baseline/render_bench --reps 3
+```
+
+输出的统计行以 `[Skia med]` 开头，列的格式与 `bench/render_bench` 完全一致。要测关闭验证层的变体，
+把 `main` 分支的源码复制一份，将 `src/configuration/common_config.cppm` 里的 `is_debug_mode` 改为 `false`，
+再让 `YURI_SKIA_SOURCE_DIR` 指向这份副本。
+
 ## 窗口模式
 
-两个需要显示会话的选项用来检查真实窗口路径，在上述环境的本机构建上：
+三个需要显示会话的选项用来检查真实窗口路径。Linux 上（上述环境）：
 
 | 检查 | 内容 | 结果 |
 |---|---|---|
@@ -132,3 +245,18 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_BENCHMARK=ON
 
 `--on-demand` 的三个数字对应按需渲染的三条性质：空闲时几乎不画，动画期间帧率等于显示器的刷新率（144 Hz），
 动画结束后立刻回到空闲。原理见[窗口、平台与事件](window.md)。
+
+Windows 上（148 Hz，MSVC 19.51 Release）两个后端的结果：
+
+| 检查 | Direct3D 11 | Vulkan |
+|---|---|---|
+| `--window` | 240 帧用时 1646 ms，平均 145.8 fps | 240 帧用时 1709 ms，平均 140.5 fps |
+| `--on-demand` | 1 帧、146 帧、3 帧 | 1 帧、151 帧、1 帧 |
+| `--transparency` | 通过：1928 个采样透出下层窗口，144 个是红色方块 | 失败：透明区域是不透明黑色 |
+
+`--transparency` 在一张不透明的品红窗口上叠一张只画了一个红色方块的透明窗口，稍等片刻后读取屏幕上这片
+区域的像素：透明处应当透出品红，其余只有红色方块。它允许少量采样被鼠标指针之类的临时遮挡盖住。两个窗口
+都置顶且不激活，检查期间这片区域（屏幕左上部分）不能被其他置顶窗口遮挡。
+
+Vulkan 后端在这块显卡上通不过透明检查：驱动对 Win32 表面只报告 `Opaque` 一种合成模式，交换链请求不到预乘
+合成，按设计退回不透明。Windows 上的 `TransparentWindow` 需要 Direct3D 11 后端。

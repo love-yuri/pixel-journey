@@ -9,7 +9,7 @@
 | 项 | 技术 |
 |---|---|
 | 语言 | C++23 / C++ Modules (.cppm) |
-| 图形 API | Vulkan (vulkan-hpp) |
+| 图形 API | Direct3D 11（Windows 默认）/ Vulkan (vulkan-hpp) |
 | 2D 渲染 | 自研 yuri.graphics（实例化 SDF 图元 + 解析抗锯齿路径网格 + SVG + FreeType 字形图集） |
 | 窗口与输入 | 自研 yuri.platform（Linux 走 Wayland / waylandpp，Windows 走 Win32），不依赖窗口库 |
 | 构建系统 | CMake ≥ 4.0.0 + Ninja |
@@ -49,7 +49,7 @@ pixel-journey/
 │   ├── wayland.cmake               # Wayland 后端的依赖与协议生成 (waylandpp、xkbcommon、wayland-scanner++)
 │   ├── source_files.cmake          # 源文件收集
 │   └── toolchain.cmake             # 工具链配置 (vcpkg)
-├── script/                        # 着色器生成脚本 (build_shaders.py)
+├── script/                        # 着色器生成脚本 (build_shaders.py、build_dx11_shaders.py)
 ├── examples/                       # 独立控件展示应用，后续扩展为控件 Gallery
 │   ├── CMakeLists.txt              # yuri_demo 构建目标
 │   └── main.cpp                    # 演示应用入口（普通翻译单元）
@@ -61,17 +61,18 @@ pixel-journey/
 │   ├── core/                       # yuri.core            信号槽、ServiceCollection、类型特征
 │   ├── utils/                      # yuri.utils           UUID、定时器、线程池
 │   ├── profiling/                  # yuri.profiling       FPS 计数、帧时钟、渲染统计
+│   ├── win32/                      # win32                Win32/DWM/PSAPI/D3D11/DXGI 系统屏障 (仅 Windows)
 │   ├── vulkan/                     # yuri.vulkan          vulkan-hpp 屏障 (api、detail、context)
 │   ├── platform/                   # yuri.platform        平台抽象层：事件类型、原生窗口、事件循环
 │   │   ├── wayland/                #   yuri.platform.wayland   Wayland 后端 (waylandpp)
-│   │   └── win32/                  #   yuri.platform.win32     Win32 后端 (尚未在 Windows 上验证)
+│   │   └── win32/                  #   yuri.platform.win32     Win32 后端 (基于 import win32;)
 │   ├── graphics/                   # yuri.graphics        2D 绘制库
 │   │   ├── types/                  #   颜色、几何类型、画笔、路径 (贝塞尔曲线)、图片 (PNG/JPEG)
 │   │   ├── geometry/               #   曲线展平、描边展开、抗锯齿三角化
 │   │   ├── text/                   #   FreeType 字体、字体度量与字形图集
 │   │   ├── canvas/                 #   绘制列表与 2D 画布 (旋转、路径、图层与模糊)
 │   │   ├── svg/                    #   SVG 子集解析与渲染
-│   │   └── rhi/                    #   渲染后端抽象 (rhi/vulkan 为 Vulkan 实现)
+│   │   └── rhi/                    #   渲染后端抽象 (rhi/vulkan 与 Windows 下的 rhi/dx11)
 │   ├── ui/                         # yuri.ui              完整 UI 框架
 │   │   ├── core/                   #   Widget、MouseWidget、MouseRouter、WindowBase、Property
 │   │   ├── components/             #   控件：Box、Button、Label、ScrollArea、ProgressBar 等
@@ -154,6 +155,10 @@ pixel-journey/
 对比双方都是 Vulkan 后端、离屏三缓冲。这组场景只有矩形、圆角、描边和文本，不含路径、图层与模糊，
 代表的是界面类的绘制负载。场景、指标含义、测试环境、测量方法和其余指标的对比见[性能基准](docs/benchmark.md)。
 
+Windows 上（RTX 4060 Laptop GPU，MSVC Release）用同一套场景对比 Direct3D 11 后端与 `main` 分支的 Skia（关闭验证层），
+五个场景的帧率倍数依次是 1.69×、20.46×、7.55×、2.87×、25.14×。这一组里双方都受 CPU 限制，与 Linux 上的
+GPU 受限不可直接比较，数字与方法见性能基准的“Windows 上的对比”一节。
+
 ## 快速开始
 
 Linux 版打开窗口需要原生 Wayland 会话；自动化测试和离屏基准不需要，可以跑在无头环境里。
@@ -178,11 +183,12 @@ cmake --build .
 ctest --output-on-failure
 ```
 
-> **Windows**: 使用 Clang 构建需链接 libc++，使用 MSVC 可直接在 VS 开发者终端中构建。Win32 平台后端
-> 已按接口写好，但还没有在 Windows 上编译和运行过。
+> **Windows**: 使用 MSVC + Ninja + vcpkg 可直接在 VS 开发者终端中构建，默认使用 Win32 平台层与
+> Direct3D 11 渲染后端（亦可通过 `--backend vulkan` 切换至 Vulkan）。所有 Win32/DX11 系统头文件集中封装在
+> `src/win32/win32.cppm`（`import win32; win32::xxx`）以避免重复编译。
 
-第三方依赖只有 waylandpp 与 xkbcommon（Linux）、Vulkan、FreeType、Fontconfig（Linux）、libpng、libjpeg-turbo 和 expat，
-不依赖任何窗口库；着色器以预编译的 SPIR-V 形式内嵌在源码中，构建时不需要着色器编译器。
+第三方依赖只有 waylandpp 与 xkbcommon（Linux）、Vulkan / Direct3D 11（Windows SDK）、FreeType、Fontconfig（Linux）、libpng、libjpeg-turbo 和 expat，
+不依赖任何窗口库；着色器以预编译的 SPIR-V / DXBC 形式内嵌在源码中，构建时不需要着色器编译器。
 
 ## 控件示例
 

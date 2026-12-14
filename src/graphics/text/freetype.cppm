@@ -96,6 +96,23 @@ std::string find_system_font_path(const bool prefer_bold) {
   FcPatternDestroy(pattern);
   FcConfigDestroy(config);
   return result_path;
+#elif defined(_WIN32)
+  const std::array<const char *, 4> candidates =
+    prefer_bold ?
+      std::array<const char *, 4> { R"(C:\Windows\Fonts\msyhbd.ttc)",
+                                    R"(C:\Windows\Fonts\segoeuib.ttf)",
+                                    R"(C:\Windows\Fonts\arialbd.ttf)",
+                                    R"(C:\Windows\Fonts\simhei.ttf)" } :
+      std::array<const char *, 4> { R"(C:\Windows\Fonts\msyh.ttc)",
+                                    R"(C:\Windows\Fonts\segoeui.ttf)",
+                                    R"(C:\Windows\Fonts\arial.ttf)",
+                                    R"(C:\Windows\Fonts\simhei.ttf)" };
+  for (const auto *const candidate : candidates) {
+    if (std::filesystem::exists(candidate)) {
+      return candidate;
+    }
+  }
+  return {};
 #else
   static_cast<void>(prefer_bold);
   return {};

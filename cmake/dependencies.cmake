@@ -25,7 +25,7 @@ message(STATUS "JPEG version: ${JPEG_VERSION}")
 # ----------------------------------------------------------------------------
 # expat (SVG 文档解析)
 # ----------------------------------------------------------------------------
-find_package(expat REQUIRED)
+find_package(expat CONFIG REQUIRED)
 list(APPEND THIRD_PARTY_LIBS expat::expat)
 message(STATUS "expat version: ${expat_VERSION}")
 
@@ -52,5 +52,6 @@ endif()
 # ----------------------------------------------------------------------------
 if(WIN32)
     # dwmapi：Win32 平台后端用它协商深色标题栏和透明合成
-    list(APPEND THIRD_PARTY_LIBS winmm.lib dwmapi.lib)
+    # d3d11 / dxgi：Direct3D 11 渲染后端；psapi：基准程序读取进程内存
+    list(APPEND THIRD_PARTY_LIBS winmm.lib dwmapi.lib d3d11.lib dxgi.lib psapi.lib)
 endif()

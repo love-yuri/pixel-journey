@@ -251,7 +251,7 @@ public:
    * @return 窗口
    * @throws std::runtime_error 控件没有挂载到任何窗口
    */
-  [[nodiscard]] WindowBase &window();
+  [[nodiscard]] WindowBase &window() const;
 
   /**
    * 获取当前控件所属的窗口，未挂载到窗口时返回空指针。
@@ -831,7 +831,7 @@ Widget *Widget::root_widget() noexcept {
   return root;
 }
 
-WindowBase &Widget::window() {
+WindowBase &Widget::window() const {
   if (auto *const attached = attached_window()) {
     return *attached;
   }

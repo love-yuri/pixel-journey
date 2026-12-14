@@ -2,9 +2,7 @@
 // SVG 图标渲染节点：文档由 yuri.graphics.svg 解析并按缩放缓存三角化结果
 //
 module;
-#ifdef _WIN32
-#include <windows.h>
-#else
+#ifndef _WIN32
 #include <unistd.h>
 #endif
 export module yuri.ui.render:svg;
@@ -13,6 +11,9 @@ import :base;
 import yuri.graphics;
 import yuri.log;
 import std;
+#ifdef _WIN32
+import win32;
+#endif
 
 using namespace yuri::graphics;
 
@@ -21,8 +22,9 @@ namespace yuri::ui::render {
 /** 获取当前可执行文件所在目录。 */
 std::filesystem::path executable_directory() {
 #ifdef _WIN32
-  std::wstring buffer(MAX_PATH, L'\0');
-  const auto size = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+  std::wstring buffer(win32::kMaxPath, L'\0');
+  const auto size =
+    win32::GetModuleFileNameW(nullptr, buffer.data(), static_cast<win32::DWORD>(buffer.size()));
   if (size == 0) {
     return {};
   }

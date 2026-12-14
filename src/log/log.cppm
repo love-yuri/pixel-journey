@@ -5,13 +5,13 @@
  * @Description: 高性能的日志库基于c++11，支持更多类型和更美观的输出，单文件 13万条/s 单控制台 5万/s
  */
 module;
-#ifdef _WIN32
-#include <windows.h>
-#endif
 #include <ctime>
 export module yuri.log;
 
 import std;
+#ifdef _WIN32
+import win32;
+#endif
 
 export namespace yuri {
 
@@ -120,12 +120,12 @@ private:
     std::call_once(once_flag, [] {
 #ifdef _WIN32
       // 设置编码
-      SetConsoleOutputCP(CP_UTF8);
-      SetConsoleCP(CP_UTF8);
-      const auto hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
-      DWORD mode;
-      if (GetConsoleMode(hConsole, &mode)) {
-        SetConsoleMode(hConsole, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+      win32::SetConsoleOutputCP(win32::kCpUtf8);
+      win32::SetConsoleCP(win32::kCpUtf8);
+      const auto hConsole = win32::GetStdHandle(win32::kStdOutputHandle);
+      win32::DWORD mode = 0;
+      if (win32::GetConsoleMode(hConsole, &mode)) {
+        win32::SetConsoleMode(hConsole, mode | win32::kEnableVirtualTerminalProcessing);
       }
 #endif
     });

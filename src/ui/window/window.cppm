@@ -272,6 +272,9 @@ void Window::create_resources(
     .title = title, .width = width, .height = height, .hints = hints
   };
   native_ = display->create_window(desc, *this);
+  // 内容缩放的初值取自原生窗口。Wayland 的缩放随后由合成器告知；Win32 在窗口创建时没有缩放事件，
+  // 不在这里读取的话，缩放不为 1 的显示器上内容不会随帧缓冲一起放大
+  on_scale_changed(native_->scale());
   const auto [pixel_width, pixel_height] = native_->pixel_size();
   swapchain_ = rhi::default_device().create_swapchain(
     { native_->native_handle(),

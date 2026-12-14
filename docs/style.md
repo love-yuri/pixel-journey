@@ -42,7 +42,9 @@
   `yuri.graphics.canvas`）、`yuri::graphics::Font`（声明在 `yuri.graphics.text`）、`yuri::ui::Widget`
   （声明在 `yuri.ui.core`）。
 - 第三方库的命名空间保持原样，不强行改挂：vulkan-hpp 的 `vk::`（`yuri.vulkan` 的辅助类型也放在其中）、
-  waylandpp 的 `wayland::`、Win32 API 的全局 C 名字。后两者只出现在平台后端的全局模块片段里，不向上层导出。
+  waylandpp 的 `wayland::`。后两者只出现在平台后端的全局模块片段里，不向上层导出。Win32 API 不同：
+  全部系统头文件封装在 `src/win32/win32.cppm`（`export module win32;`），使用方 `import win32;` 后写
+  `win32::xxx`（规则见 §2.4）。
 - 文件名与模块叶子名或分区名一致。唯一的例外是 `src/graphics/canvas/canvas2d.cppm`：它是分区
   `yuri.graphics.canvas:canvas`，而 `canvas.cppm` 已被接口单元占用。
 - 每个目录有一个聚合模块，只做重导出：
@@ -116,9 +118,29 @@ export AnimationManager *animation_manager = animation_manager_instance.get(); /
 
 ### 2.4 模块屏障
 
-Vulkan、waylandpp、xkbcommon、Windows 头文件、FreeType、Fontconfig、libpng 只在模块全局片段中包含，业务代码
+Vulkan、waylandpp、xkbcommon、FreeType、Fontconfig、libpng 只在模块全局片段中包含，业务代码
 不直接 `#include` 第三方头文件。上层需要的名字由屏障逐个导出（`vulkan/api/core.cppm` 的 `using vk::Instance;`、
 `text/freetype.cppm` 的 `using ::FT_Bitmap;`）；平台后端不导出任何第三方名字，对外只有一个 `connect()`。
+
+#### Win32 屏障（`src/win32/win32.cppm`）
+
+Windows 头文件体量很大，每多一个包含它的模块单元就多一次完整编译，所以所有 Win32 / DWM / PSAPI / D3D11 / DXGI
+头文件只在 `win32.cppm` 的全局片段里包含一次，`export module win32;`。除它之外的任何单元都不得
+`#include <windows.h>`、`<d3d11.h>`、`<dxgi.h>`、`<dwmapi.h>`、`<psapi.h>`，一律 `import win32;`。
+
+- 需要新的系统类型或函数时，先在屏障里加 `using ::名字;`，再到使用方调用。
+- 宏不能跨模块导出，按下面的规则改写成屏障里的名字：
+
+  | 宏的种类 | 例子 | 改写 |
+  |---|---|---|
+  | 常量宏 | `WM_SIZE`、`VK_SHIFT`、`INFINITE`、`CW_USEDEFAULT` | `constexpr` 加 `k` 前缀小驼峰：`win32::kWmSize`、`win32::kInfinite` |
+  | 函数式宏 | `GET_X_LPARAM`、`FAILED`、`SUCCEEDED` | `constexpr` 函数：`win32::get_x_lparam()`、`win32::failed()` |
+  | 返回指针的“宏” | `IDC_ARROW` | `inline` 函数：`win32::idc_arrow()` |
+  | 带 `K32` 前缀别名的函数 | `K32GetProcessMemoryInfo` | 薄包装：`win32::get_process_memory_info()` |
+  | 带前缀的枚举项（不是宏） | `D3D11_MAP_WRITE_DISCARD`、`DXGI_SWAP_EFFECT_FLIP_DISCARD` | 原名 `using`，保持与 SDK 文档一致：`win32::D3D11_MAP_WRITE_DISCARD` |
+
+- COM 接口指针用屏障自带的 `win32::ComPtr<T>`（不引入 WRL）：`put()` 取输出地址，`as()` 查询接口。
+- `SetProcessDpiAwarenessContext` 这类按系统版本动态取的函数，函数指针类型也在屏障里定义并导出。
 
 模块语法上容易踩的几个点：
 
