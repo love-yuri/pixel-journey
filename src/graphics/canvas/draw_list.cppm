@@ -1,0 +1,273 @@
+//
+// 零分配复用的 2D 绘制命令列表（64 字节单缓存行实例布局，Vulkan 与 DX11 共享完全一致的契约）
+//
+
+export module yuri.graphics.canvas:draw_list;
+
+import yuri.graphics.types;
+import std;
+
+export namespace yuri::graphics {
+
+/** 实例化 2D 图元类型枚举（与着色器 v_type 数值严格对应）。 */
+enum class PrimitiveType : std::uint32_t {
+  FilledRect = 0,  // 实心矩形 / 圆角矩形
+  StrokedRect = 1, // 描边矩形 / 圆角边框
+  Glyph = 2,       // R8 字形图集文本
+  Image = 3,       // 预乘 RGBA8 纹理图片
+  Circle = 4,      // 实心或描边圆
+  Line = 5,        // 圆头抗锯齿线段
+  RotatedRect = 6, // 旋转的实心或描边圆角矩形
+  Ellipse = 7,     // 实心或描边椭圆
+};
+
+/** 将像素浮点半径/线宽量化为 12.4 定点 16 位无符号整数（支持 0~4095.9375 px）。 */
+constexpr std::uint32_t pack_fixed16(const float pixels) noexcept {
+  if (pixels <= 0.0f) {
+    return 0u;
+  }
+  const float scaled = pixels * 16.0f + 0.5f;
+  return scaled >= 65535.0f ? 65535u : static_cast<std::uint32_t>(scaled);
+}
+
+/**
+ * 打包两个 12.4 定点参数到单个 32 位整数。
+ * @param radius 圆角半径（像素），占低 16 位
+ * @param stroke_width 描边宽度（像素），占高 16 位
+ */
+constexpr std::uint32_t pack_radius_stroke(const float radius, const float stroke_width) noexcept {
+  return pack_fixed16(radius) | (pack_fixed16(stroke_width) << 16u);
+}
+
+/**
+ * 打包图元类型（低 8 位）与圆角裁剪半径（高 16 位）。
+ * @param type 图元类型
+ * @param clip_radius 圆角裁剪半径（像素）
+ */
+constexpr std::uint32_t pack_type_clip(const PrimitiveType type, const float clip_radius) noexcept {
+  return static_cast<std::uint32_t>(type) | (pack_fixed16(clip_radius) << 16u);
+}
+
+/**
+ * GPU 实例化 2D 图元结构（精确 64 字节 = 1 个 CPU 缓存行 = 4 个 vec4）。
+ * 与 Vulkan VK_VERTEX_INPUT_RATE_INSTANCE 和 DX11 D3D11_INPUT_PER_INSTANCE_DATA 完全对应。
+ * 旋转矩形与椭圆复用同一布局：bounds 存放 (中心 x, 中心 y, 半宽, 半高)，uv_rect 存放局部坐标轴。
+ */
+struct alignas(16) QuadInstance {
+  float bounds[4] {};      // location 0: (x0, y0, x1, y1) 像素空间逻辑包围盒
+  float clip_rect[4] {};   // location 1: (cx0, cy0, cx1, cy1) 像素空间裁剪矩形
+  float uv_rect[4] {};     // location 2: (u0, v0, u1, v1) 纹理坐标或线段端点 (ax, ay, bx, by)
+  std::uint32_t color = 0; // location 3.x: 打包 0xAARRGGBB 颜色
+  std::uint32_t radius_stroke = 0; // location 3.y: low16=radius*16, high16=stroke_width*16
+  std::uint32_t type_clip = 0;     // location 3.z: low8=PrimitiveType, high16=clip_radius*16
+  std::uint32_t flags = 0;         // location 3.w: 保留标志位
+};
+
+static_assert(sizeof(QuadInstance) == 64, "QuadInstance 必须精确为 64 字节以对齐单缓存行");
+
+/**
+ * 填充三角形顶点（精确 48 字节）。
+ * edge 为本顶点处各条轮廓边距函数的取值，片元着色器据此做解析抗锯齿。
+ */
+struct PathVertex {
+  float x = 0.0f;          // location 0.x: 像素 X 坐标
+  float y = 0.0f;          // location 0.y: 像素 Y 坐标
+  std::uint32_t color = 0; // location 1: 打包 0xAARRGGBB 颜色
+  float clip_rect[4] {};   // location 2: 像素空间裁剪矩形
+  float edge[5] {};        // location 3、4: 各条轮廓边的边距函数在本顶点的取值
+};
+
+static_assert(sizeof(PathVertex) == 48, "PathVertex 必须精确为 48 字节以匹配 GPU 管线步长");
+
+/** 绘制批次类型。 */
+enum class BatchKind : std::uint8_t {
+  QuadAtlas,  // SDF 形状与 R8 字形图集（默认单次合批）
+  QuadImage,  // 绑定指定 RGBA8 纹理图片的批次
+  Mesh,       // 抗锯齿填充三角形网格
+  BeginLayer, // 开始离屏图层，其后的内容先绘制到图层纹理
+  EndLayer,   // 结束离屏图层，按透明度与模糊参数合成到当前目标
+};
+
+/** 单个 GPU 绘制批次，按提交顺序保持严格的画家顺序（Painter's Order）。 */
+struct DrawBatch {
+  BatchKind kind = BatchKind::QuadAtlas; // 批次管线与纹理类型
+  std::uint32_t first = 0;               // 在对应缓冲中的起始索引（实例偏移或顶点偏移）
+  std::uint32_t count = 0;               // 实例数量或顶点数量
+  Rect bounds {};                        // 图层范围（设备像素），仅 BeginLayer 使用
+  Rect clip {};                          // 图层合成时的裁剪矩形（设备像素），仅 BeginLayer 使用
+  float sigma = 0.0f;                    // 图层高斯模糊半径（像素），0 表示不模糊
+  float alpha = 1.0f;                    // 图层整体不透明度
+  float clip_radius = 0.0f;              // 图层合成时的圆角裁剪半径（像素）
+  ImagePtr image {};                     // QuadImage 批次引用的图片对象
+};
+
+/** 每帧复用的 2D 绘制列表：只重置长度、不释放内存，消除热路径堆分配。 */
+class DrawList final {
+public:
+  DrawList() {
+    quads_.reserve(2048);
+    batches_.reserve(32);
+    mesh_vertices_.reserve(1024);
+  }
+
+  /** 清空本帧数据并保留已分配容量。 */
+  void reset(const float width, const float height) noexcept {
+    viewport_width_ = width;
+    viewport_height_ = height;
+    clear_color_ = colors::transparent;
+    has_clear_ = false;
+    quads_.clear();
+    mesh_vertices_.clear();
+    batches_.clear();
+  }
+
+  /** 设置清屏颜色。 */
+  void set_clear_color(const Color color) noexcept {
+    clear_color_ = color;
+    has_clear_ = true;
+  }
+
+  /** 获取清屏颜色。 */
+  [[nodiscard]] Color clear_color() const noexcept {
+    return clear_color_;
+  }
+
+  /** 是否显式调用过 clear。 */
+  [[nodiscard]] bool has_clear() const noexcept {
+    return has_clear_;
+  }
+
+  /** 目标视口宽度。 */
+  [[nodiscard]] float viewport_width() const noexcept {
+    return viewport_width_;
+  }
+
+  /** 目标视口高度。 */
+  [[nodiscard]] float viewport_height() const noexcept {
+    return viewport_height_;
+  }
+
+  /**
+   * 追加一个 SDF 形状或字形图集实例，自动与末尾同类批次合并。
+   * @param quad 实例化图元数据
+   */
+  inline void push_quad(const QuadInstance &quad) {
+    QuadInstance *const out = allocate_atlas_quads(1);
+    *out = quad;
+  }
+
+  /**
+   * 预留连续图集/形状实例空间并返回可写首地址，供批量热循环直接写入。
+   * @param count 准备写入的实例数量
+   * @return 连续 QuadInstance 写入指针，数量为零时为空指针
+   */
+  [[nodiscard]] QuadInstance *allocate_atlas_quads(const std::uint32_t count) {
+    if (count == 0) {
+      return nullptr;
+    }
+    const auto first = static_cast<std::uint32_t>(quads_.size());
+    quads_.resize(first + count);
+    if (!batches_.empty() && batches_.back().kind == BatchKind::QuadAtlas) {
+      batches_.back().count += count;
+    } else {
+      batches_.push_back(
+        DrawBatch { .kind = BatchKind::QuadAtlas, .first = first, .count = count }
+      );
+    }
+    return quads_.data() + first;
+  }
+
+  /**
+   * 追加一个图片纹理实例，相邻引用同一张图片时自动合并批次。
+   * @param quad 图片实例数据
+   * @param image 图片资源指针
+   */
+  void push_image_quad(const QuadInstance &quad, const ImagePtr &image) {
+    const auto index = static_cast<std::uint32_t>(quads_.size());
+    quads_.push_back(quad);
+    if (
+      !batches_.empty() && batches_.back().kind == BatchKind::QuadImage && batches_.back().image
+      && image && batches_.back().image->id() == image->id()
+    ) {
+      ++batches_.back().count;
+    } else {
+      batches_.push_back(
+        DrawBatch { .kind = BatchKind::QuadImage, .first = index, .count = 1, .image = image }
+      );
+    }
+  }
+
+  /**
+   * 追加一组抗锯齿填充三角形顶点，数量应为 3 的倍数。
+   * @param vertices 顶点列表
+   */
+  void push_triangles(const std::span<const PathVertex> vertices) {
+    if (vertices.empty()) {
+      return;
+    }
+    const auto first = static_cast<std::uint32_t>(mesh_vertices_.size());
+    mesh_vertices_.insert(mesh_vertices_.end(), vertices.begin(), vertices.end());
+    const auto count = static_cast<std::uint32_t>(vertices.size());
+    if (!batches_.empty() && batches_.back().kind == BatchKind::Mesh) {
+      batches_.back().count += count;
+    } else {
+      batches_.push_back(DrawBatch { .kind = BatchKind::Mesh, .first = first, .count = count });
+    }
+  }
+
+  /**
+   * 开始一个离屏图层：后续绘制先进入图层纹理，直到对应的结束批次。
+   * @param bounds 图层范围（设备像素）
+   * @param clip 图层合成时的裁剪矩形（设备像素）
+   * @param sigma 高斯模糊半径（像素），0 表示不模糊
+   * @param alpha 图层整体不透明度
+   * @param clip_radius 图层合成时的圆角裁剪半径（像素）
+   */
+  void push_begin_layer(
+    const Rect &bounds,
+    const Rect &clip,
+    const float sigma,
+    const float alpha,
+    const float clip_radius
+  ) {
+    batches_.push_back(
+      DrawBatch { .kind = BatchKind::BeginLayer,
+                  .bounds = bounds,
+                  .clip = clip,
+                  .sigma = sigma,
+                  .alpha = alpha,
+                  .clip_radius = clip_radius }
+    );
+  }
+
+  /** 结束最近开始的离屏图层。 */
+  void push_end_layer() {
+    batches_.push_back(DrawBatch { .kind = BatchKind::EndLayer });
+  }
+
+  /** 只读访问全部实例数据。 */
+  [[nodiscard]] std::span<const QuadInstance> quads() const noexcept {
+    return quads_;
+  }
+
+  /** 只读访问全部三角形顶点。 */
+  [[nodiscard]] std::span<const PathVertex> mesh_vertices() const noexcept {
+    return mesh_vertices_;
+  }
+
+  /** 只读访问全部绘制批次。 */
+  [[nodiscard]] std::span<const DrawBatch> batches() const noexcept {
+    return batches_;
+  }
+
+private:
+  float viewport_width_ = 0.0f;           // 目标视口宽度
+  float viewport_height_ = 0.0f;          // 目标视口高度
+  Color clear_color_ = colors::white;     // 清屏颜色
+  bool has_clear_ = false;                // 是否已设置清屏色
+  std::vector<QuadInstance> quads_;       // 实例化图元数组
+  std::vector<PathVertex> mesh_vertices_; // 填充三角形顶点数组
+  std::vector<DrawBatch> batches_;        // 顺序绘制批次数组
+};
+
+} // namespace yuri::graphics
