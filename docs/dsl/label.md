@@ -1,13 +1,13 @@
 # Label 文字
 
-`Label(text)` → `TextNode`（`src/ui/dsl/label_node.cppm`），控件 `ui::components::Label`，单行文本。
+`Label(text)` → `TextNode`（`src/ui/dsl/label.cppm`），控件 `yuri::ui::components::Label`，单行文本。
 
 ```cpp
-ui::components::Label *name = nullptr;
+yuri::ui::components::Label *name = nullptr;
 dsl::mount_into(
   parent,
   dsl::VBox().spacing(4).children(
-    dsl::Label("正在播放").role(ui::components::LabelRole::Caption),
+    dsl::Label("正在播放").role(yuri::ui::components::LabelRole::Caption),
     dsl::Label("晴天").size(22).ref(name),
     dsl::Label("周杰伦 · 叶惠美").color(0xff536175),
     dsl::Label("").text(profile.nick_name),                       // 绑定字符串属性
@@ -21,7 +21,7 @@ dsl::mount_into(
 | 方法 | 说明 |
 |---|---|
 | `size(float)` | 字号 |
-| `color(SkColor)` | 文字颜色 |
+| `color(yuri::graphics::Color)` | 文字颜色 |
 | `content_align(Alignment)` | 文字在控件内的对齐 |
 | `role(LabelRole)` | `Display` / `Title` / `Body` / `Caption`，按主题取字号和颜色 |
 | `text(Property<std::string> &)` | 绑定文字，立即回放当前值 |

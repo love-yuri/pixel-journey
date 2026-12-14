@@ -27,7 +27,7 @@
 ```cpp
 import yuri.ui;
 
-ui::theme::set_theme(ui::theme::dark_theme()); // 切到深色，所有主题化控件自动重建样式
+yuri::ui::theme::set_theme(yuri::ui::theme::dark_theme()); // 切到深色，所有主题化控件自动重建样式
 ```
 
 ## 3. 新增令牌
@@ -36,7 +36,7 @@ ui::theme::set_theme(ui::theme::dark_theme()); // 切到深色，所有主题化
 
 ```cpp
 struct ColorTokens {
-  SkColor surface_solid = kSurfaceSolid; // 实心底色
+  yuri::graphics::Color surface_solid = kSurfaceSolid; // 实心底色
   // ...
 };
 
@@ -56,7 +56,7 @@ struct Metrics {
 
 ```cpp
 struct FooStyle {
-  SkColor background = 0; // 背景颜色
+  yuri::graphics::Color background = 0; // 背景颜色
 };
 
 /** 示例控件。 */
@@ -66,7 +66,7 @@ public:
    * 设置背景颜色（逃生口）；样式来源切换为 Custom。
    * @param color 背景颜色
    */
-  void set_background(SkColor color);
+  void set_background(yuri::graphics::Color color);
 
   /**
    * 生成主题样式，供 Themed 混入使用。
@@ -109,7 +109,7 @@ public:
   之后不再跟随主题。需要兼顾两者时，把主题令牌当参数传入：
 
 ```cpp
-const auto &tokens = ui::theme::theme();
+const auto &tokens = yuri::ui::theme::theme();
 auto *card = dsl::mount_into(
   parent,
   dsl::Border().background(tokens.colors.card).radius(tokens.metrics.radius_card)

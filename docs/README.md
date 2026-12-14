@@ -1,13 +1,17 @@
 # 文档
 
-`libs/pixel-journey` 的文档入口。新接触本项目时按“代码样式 → 主题 → DSL → 信号 / 动画”的顺序
-阅读；修改代码前先读 [代码样式](style.md)。
+`libs/pixel-journey` 的文档入口。新接触本项目时按“代码样式 → 渲染框架 → 窗口与平台 → 鼠标事件分发 → 主题 → DSL →
+信号 / 动画”的顺序阅读；修改代码前先读 [代码样式](style.md)。
 
 ## 索引
 
 | 文档 | 内容 |
 |---|---|
-| [代码样式](style.md) | 权威代码规范：命名、成员排列、注释、函数与模块组织、提交前检查 |
+| [代码样式](style.md) | 权威代码规范：命名、成员排列、注释、函数与模块组织、模块语法要点、Win32 模块屏障、提交前检查 |
+| [渲染框架](graphics.md) | `yuri.graphics` 的架构：一帧的数据流、SDF 实例与路径网格、矢量几何与解析抗锯齿、画布与绘制列表、文本与字形图集、SVG、RHI 抽象与 Vulkan 后端、已知限制、扩展方式 |
+| [性能基准](benchmark.md) | `render_bench` 的场景与指标、Linux 与 Windows 上和 Skia 的对比结果、Skia 基线工程、测量方法与注意事项 |
+| [窗口、平台与事件](window.md) | 平台抽象层与 Wayland / Win32 后端、事件循环与按需渲染、鼠标分发要点、调度器、从 `glfw::Window` 迁移 |
+| [鼠标事件分发](mouse-dispatch.md) | 从平台后端到控件处理器的完整链路：帧内缓冲与合并、宿主分派、命中、悬停切换、各事件的传播规则、按键与指针捕获、重绘与指针形状、生命周期 |
 | [主题](theme.md) | `ColorTokens` / `Metrics` 令牌、`Themed<>` 混入、主题化控件接入方式 |
 | [控件样式](ui-style.md) | `ButtonStyle` / `ButtonStyles` 四态样式与自定义快照 |
 | [DSL 总览](dsl/README.md) | 挂载、通用属性、`ref`、绑定、`custom`、`dump`、错误与节点索引 |
@@ -33,6 +37,10 @@
 docs/
 ├── README.md        # 本索引
 ├── style.md         # 代码样式（权威）
+├── graphics.md      # 渲染框架：yuri.graphics 的架构
+├── benchmark.md     # 性能基准与 Skia 对比
+├── window.md        # 窗口、平台抽象层、事件循环
+├── mouse-dispatch.md # 鼠标事件分发链路
 ├── theme.md         # 主题令牌与 Themed<>
 ├── ui-style.md      # 按钮样式
 ├── signal.md        # 信号槽
