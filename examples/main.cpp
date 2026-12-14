@@ -1,17 +1,14 @@
-
 import yuri.ui;
-import yuri.glfw;
 import yuri.application;
-import yuri.skia;
 import yuri.log;
 
-using namespace ui;
-using namespace ui::components;
-using namespace skia;
-using namespace glfw;
-using namespace ui::layout;
+using namespace yuri;
 
-static void create_left_widget(Splitter* splitter) {
+using namespace yuri::ui;
+using namespace yuri::ui::components;
+using namespace yuri::ui::layout;
+
+void create_left_widget(Splitter *splitter) {
   const auto border = new Border(splitter);
   const auto widget = new Widget(border);
   const auto layout = new VBoxLayout();
@@ -20,16 +17,22 @@ static void create_left_widget(Splitter* splitter) {
   widget->set_layout(layout);
   layout->set_spacing(10);
 
-  auto button = new Button("首页", widget);
+  static_cast<void>(new Button("首页", widget));
 
-  button = new Button("-------- 首页 --------", widget);
-  button->set_vertical_alignment(VerticalAlignment::Center);
-  button->set_horizontal_alignment(HorizontalAlignment::Center);
+  const auto centered = new Button("-------- 首页 --------", widget);
+  centered->set_vertical_alignment(VerticalAlignment::Center);
+  centered->set_horizontal_alignment(HorizontalAlignment::Center);
 
-  button = new Button("首页", widget);
+  static_cast<void>(new Button("首页", widget));
+
+  // 通知到时间后由后台定时器投递任务来移除，演示其他线程的任务能唤醒空闲的事件循环
+  const auto notify = new Button("弹出通知", widget);
+  notify->connect(notify->clicked, [] {
+    notification::success("空闲时事件循环阻塞、不绘制任何帧；这条通知到时间后自己消失");
+  });
 }
 
-static void create_right_widget(Splitter* splitter) {
+void create_right_widget(Splitter *splitter) {
   const auto widget = new Widget(splitter);
   const auto layout = new VBoxLayout();
 
@@ -40,9 +43,10 @@ static void create_right_widget(Splitter* splitter) {
 int main() {
   Application::init();
   Window window(1080, 720, "Pixel Journey");
-  window.set_layout(new HBoxLayout());
+  auto &content = window.content();
+  content.set_layout(new HBoxLayout());
 
-  const auto splitter = new Splitter(&window);
+  const auto splitter = new Splitter(&content);
   splitter->set_min_left_width(300);
 
   // 创建左侧界面
@@ -51,7 +55,10 @@ int main() {
   // 创建右侧界面
   create_right_widget(splitter);
 
+  // 通知容器挂在内容根控件的覆盖层上
+  content.set_overlay(new NotificationContainer());
+
   window.show();
-  Application::instance()->add(&window);
   Application::exec();
+  return 0;
 }
