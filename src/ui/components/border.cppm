@@ -5,39 +5,37 @@ import yuri.ui.core;
 import yuri.ui.layout.core;
 import yuri.ui.render;
 import yuri.ui.theme;
-import yuri.skia.resource;
-import yuri.skia.api;
+import yuri.graphics;
 
-using namespace skia;
-using namespace ui::layout;
-using namespace ui::render;
-using namespace ui::theme;
+using namespace yuri::graphics;
+using namespace yuri::ui::layout;
+using namespace yuri::ui::render;
+using namespace yuri::ui::theme;
 
 /** 在 Border 的内边距区域中排列唯一的子控件。 */
-class BorderLayout final : public Layout<ui::Widget> {
+class BorderLayout final : public Layout<yuri::ui::Widget> {
 public:
   /**
    * 从内容区域左上角排列子控件，扣除外边距后应用尺寸约束。
    * @param parent 拥有此布局的 Border 控件
    */
-  void apply(ui::Widget &parent) const override;
+  void apply(yuri::ui::Widget &parent) const override;
 
   /**
    * 测量唯一可见子控件的占用尺寸。
    * @param parent 拥有此布局的 Border 控件
    * @return 包含子控件外边距的期望尺寸
    */
-  [[nodiscard]] SkSize measure(const ui::Widget &parent) const override;
+  [[nodiscard]] Size measure(const yuri::ui::Widget &parent) const override;
 };
 
-
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /** 卡片样式。 */
 struct CardStyle {
-  SkColor background = 0; // 背景颜色
-  float radius = 0.0f;    // 圆角
-  Insets padding {};      // 内边距
+  Color background = 0; // 背景颜色
+  float radius = 0.0f;  // 圆角
+  Insets padding;       // 内边距
 };
 
 /** 卡片样式变体。 */
@@ -56,7 +54,7 @@ public:
   explicit Border(Widget *parent = nullptr);
 
   /** 获取背景颜色。 */
-  [[nodiscard]] SkColor bg() const noexcept {
+  [[nodiscard]] Color bg() const noexcept {
     return render_bg_.color();
   }
 
@@ -64,7 +62,7 @@ public:
    * 设置背景颜色（逃生口）；样式来源切换为 Custom。
    * @param color 背景颜色，支持透明度
    */
-  void set_background(SkColor color) noexcept;
+  void set_background(Color color) noexcept;
 
   /** 获取统一的圆角半径。 */
   [[nodiscard]] float radius() const noexcept {
@@ -78,7 +76,7 @@ public:
   void set_radius(float radius) noexcept;
 
   /** 获取边框颜色。 */
-  [[nodiscard]] SkColor border_color() const noexcept {
+  [[nodiscard]] Color border_color() const noexcept {
     return border_color_;
   }
 
@@ -92,7 +90,7 @@ public:
    * @param color 边框颜色
    * @param width 非负的边框宽度，0 表示不绘制边框
    */
-  void set_border(SkColor color, float width) noexcept;
+  void set_border(Color color, float width) noexcept;
 
   /** 获取四边内边距。 */
   [[nodiscard]] Insets padding() const noexcept {
@@ -134,7 +132,7 @@ public:
 
   /** 获取唯一的子控件，没有内容时返回空指针。 */
   [[nodiscard]] Widget *child() const noexcept {
-    for (auto* child: children_) {
+    for (auto *child : children_) {
       if (child->visible()) {
         return child;
       }
@@ -143,30 +141,30 @@ public:
   }
 
   /** 获取扣除内边距后的本地内容区域，宽高最小为零。 */
-  [[nodiscard]] SkRect content_bounds() const noexcept;
+  [[nodiscard]] Rect content_bounds() const noexcept;
 
   /**
    * 绘制背景，子控件由 Widget 按布局后的坐标绘制。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
   /** 更新背景区域，并通过内部布局排列和更新子控件。 */
   void layout_children() override;
 
 protected:
   /** 测量唯一子控件的期望尺寸和外边距，并加上容器内边距。 */
-  [[nodiscard]] SkSize measure_content() const override;
+  [[nodiscard]] Size measure_content() const override;
 
 private:
-  SkColor bg_ = skia_colors::transparent;   // 背景颜色
-  float radius_ = 0.0f;                     // 统一圆角半径
-  Insets padding_;                          // 四边内边距
-  CardVariant variant_ = CardVariant::Card; // 卡片样式变体
-  SkColor border_color_ = skia_colors::transparent; // 边框颜色
-  float border_width_ = 0.0f;                       // 边框宽度
-  RenderBackground render_bg_ {};           // 背景绘制节点
-  RenderBorder render_border_ {};           // 边框绘制节点
+  Color bg_ = colors::transparent;           // 背景颜色
+  float radius_ = 0.0f;                      // 统一圆角半径
+  Insets padding_;                           // 四边内边距
+  CardVariant variant_ = CardVariant::Card;  // 卡片样式变体
+  Color border_color_ = colors::transparent; // 边框颜色
+  float border_width_ = 0.0f;                // 边框宽度
+  RenderBackground render_bg_ {};            // 背景绘制节点
+  RenderBorder render_border_ {};            // 边框绘制节点
 };
 
 Border::Border(Widget *parent) : Widget(parent) {
@@ -177,7 +175,7 @@ Border::Border(Widget *parent) : Widget(parent) {
   set_layout(new BorderLayout());
 }
 
-void Border::set_background(const SkColor color) noexcept {
+void Border::set_background(const Color color) noexcept {
   mark_custom();
   bg_ = color;
   render_bg_.set_color(color);
@@ -190,7 +188,7 @@ void Border::set_radius(const float radius) noexcept {
   request_repaint();
 }
 
-void Border::set_border(const SkColor color, const float width) noexcept {
+void Border::set_border(const Color color, const float width) noexcept {
   mark_custom();
   border_color_ = color;
   border_width_ = std::max(0.0f, width);
@@ -216,21 +214,21 @@ void Border::set_variant(const CardVariant variant) {
 }
 
 CardStyle Border::make_style(const Theme &theme) const {
-  const auto &colors = theme.colors;
+  const auto &theme_colors = theme.colors;
   const auto &metrics = theme.metrics;
   switch (variant_) {
     case CardVariant::Card:
       return {
-      colors.card,
-      metrics.radius_card,
-      metrics.pad_card,
-    };
+        theme_colors.card,
+        metrics.radius_card,
+        metrics.pad_card,
+      };
     case CardVariant::Inset:
       return {
-      colors.inset,
-      metrics.radius_inset,
-      metrics.pad_inset,
-    };
+        theme_colors.inset,
+        metrics.radius_inset,
+        metrics.pad_inset,
+      };
   }
   return {};
 }
@@ -243,8 +241,8 @@ void Border::on_style_changed() {
   mark_layout_dirty();
 }
 
-SkRect Border::content_bounds() const noexcept {
-  return SkRect::MakeXYWH(
+Rect Border::content_bounds() const noexcept {
+  return Rect::make_xywh(
     padding_.left,
     padding_.top,
     std::max(0.0f, width_ - padding_.left - padding_.right),
@@ -252,7 +250,7 @@ SkRect Border::content_bounds() const noexcept {
   );
 }
 
-void Border::paint(SkCanvas *canvas) {
+void Border::paint(Canvas *canvas) {
   render_bg_.draw(canvas);
   render_border_.draw(canvas);
 }
@@ -263,19 +261,17 @@ void Border::layout_children() {
   Widget::layout_children();
 }
 
-SkSize Border::measure_content() const {
+Size Border::measure_content() const {
   const auto content = Widget::measure_content();
-  return SkSize::Make(
-    content.width() + padding_.left + padding_.right,
-    content.height() + padding_.top + padding_.bottom
+  return Size::make(
+    content.width + padding_.left + padding_.right, content.height + padding_.top + padding_.bottom
   );
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components
 
-
-void BorderLayout::apply(ui::Widget &parent) const {
-  const auto &border = static_cast<const ui::components::Border &>(parent);
+void BorderLayout::apply(yuri::ui::Widget &parent) const {
+  const auto &border = static_cast<const yuri::ui::components::Border &>(parent);
   auto *const child = border.child();
   if (child == nullptr || !child->visible()) return;
 
@@ -286,18 +282,18 @@ void BorderLayout::apply(ui::Widget &parent) const {
   const auto y = area.y() + margin.top;
   const auto width = constraints.clamp_width(area.width() - margin.left - margin.right);
   const auto height = constraints.clamp_height(area.height() - margin.top - margin.bottom);
-  child->apply_layout_geometry(SkRect::MakeXYWH(x, y, width, height));
+  child->apply_layout_geometry(Rect::make_xywh(x, y, width, height));
 }
 
-SkSize BorderLayout::measure(const ui::Widget &parent) const {
-  const auto *const child = static_cast<const ui::components::Border &>(parent).child();
-  if (child == nullptr || !child->visible()) return SkSize::MakeEmpty();
+Size BorderLayout::measure(const yuri::ui::Widget &parent) const {
+  const auto *const child = static_cast<const yuri::ui::components::Border &>(parent).child();
+  if (child == nullptr || !child->visible()) return Size::make_empty();
 
   const auto desired = child->desired_size();
   const auto margin = child->margin();
   const auto &constraints = child->size_constraints();
-  return SkSize::Make(
-    std::max(0.f, constraints.clamp_width(desired.width()) + margin.left + margin.right),
-    std::max(0.f, constraints.clamp_height(desired.height()) + margin.top + margin.bottom)
+  return Size::make(
+    std::max(0.f, constraints.clamp_width(desired.width) + margin.left + margin.right),
+    std::max(0.f, constraints.clamp_height(desired.height) + margin.top + margin.bottom)
   );
 }

@@ -1,101 +1,98 @@
 //
-// Created by yuri on 2026/7/13.
+// 通用弹出式上下文菜单
 //
 
 export module yuri.ui.components:context_menu;
 
 import yuri.ui.core;
 import yuri.core;
-import yuri.skia;
+import yuri.graphics;
 import yuri.ui.render;
 import yuri.ui.layout.core;
-import yuri.glfw.api;
 import std;
 
-using namespace skia;
-using namespace ui::layout;
-using namespace ui::render;
-using glfw::CursorType;
+using namespace yuri::graphics;
+using namespace yuri::ui::layout;
+using namespace yuri::ui::render;
 
-namespace {
+namespace yuri::ui::components {
 
-constexpr float kDefaultMenuWidth = 156.0f;                         // 默认菜单宽度
-constexpr float kOuterPadding = 8.0f;                               // 菜单外层鼠标缓冲区
-constexpr float kMenuPadding = 6.0f;                                // 菜单内边距
-constexpr float kMenuItemHeight = 36.0f;                            // 菜单项高度
-constexpr float kMenuRadius = 12.0f;                                // 菜单圆角
-constexpr SkColor kMenuBgColor = ColorFromARGB(250, 255, 255, 255); // 菜单背景色
-constexpr SkColor kMenuBorderColor = ColorFromARGB(32, 24, 31, 42); // 菜单描边色
-constexpr SkColor kMenuHoverColor = ColorFromARGB(24, 218, 52, 92); // 菜单项悬浮色
-constexpr SkColor kMenuTextColor = ColorFromARGB(255, 35, 43, 56);  // 菜单文字色
+constexpr float kDefaultMenuWidth = 156.0f;                   // 默认菜单宽度
+constexpr float kOuterPadding = 8.0f;                         // 菜单外层鼠标缓冲区
+constexpr float kMenuPadding = 6.0f;                          // 菜单内边距
+constexpr float kMenuItemHeight = 36.0f;                      // 菜单项高度
+constexpr float kMenuRadius = 12.0f;                          // 菜单圆角
+constexpr Color kMenuBgColor = from_argb(250, 255, 255, 255); // 菜单背景色
+constexpr Color kMenuBorderColor = from_argb(32, 24, 31, 42); // 菜单描边色
+constexpr Color kMenuHoverColor = from_argb(24, 218, 52, 92); // 菜单项悬浮色
+constexpr Color kMenuTextColor = from_argb(255, 35, 43, 56);  // 菜单文字色
 
-} // namespace
+} // namespace yuri::ui::components
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
-/** 上下文菜单项 */
+/** 上下文菜单项。 */
 class ContextMenuItem {
 public:
-  /** 创建上下文菜单项 */
+  /** 创建上下文菜单项。 */
   explicit ContextMenuItem(std::string name);
 
-  /** 获取菜单项名称 */
+  /** 获取菜单项名称。 */
   [[nodiscard]] const std::string &name() const noexcept;
 
 private:
   std::string name_; // 菜单项名称
 };
 
-/** 通用弹出式上下文菜单 */
-class ContextMenu final : public Widget {
+/** 通用弹出式上下文菜单。 */
+class ContextMenu final : public MouseWidget {
 public:
-  /** 创建上下文菜单 */
+  /** 创建上下文菜单。 */
   explicit ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor);
 
-  /** 销毁上下文菜单 */
+  /** 销毁上下文菜单。 */
   ~ContextMenu() override;
 
-  /** 更新菜单项 */
+  /** 更新菜单项。 */
   void set_items(std::vector<ContextMenuItem> items);
 
-  /** 在鼠标当前位置弹出菜单 */
+  /** 在鼠标当前位置弹出菜单。 */
   void popup_at_cursor();
 
-  /** 在窗口指定位置弹出菜单 */
+  /** 在窗口指定位置弹出菜单。 */
   void popup(float x, float y);
 
-  /** 隐藏菜单 */
+  /** 隐藏菜单。 */
   void hide();
 
-  /** 隐藏当前处于活动状态的上下文菜单 */
+  /** 隐藏当前处于活动状态的上下文菜单。 */
   static void hide_active();
 
-  /** 绘制上下文菜单 */
-  void paint(SkCanvas *canvas) override;
+  /** 绘制上下文菜单。 */
+  void paint(Canvas *canvas) override;
 
-  /** 菜单项点击事件 */
-  Signal<std::size_t> item_clicked{};
+  Signal<std::size_t> item_clicked {}; // 菜单项点击事件
 
 protected:
-  /** 更新菜单项悬浮状态 */
-  void on_mouse_move(float x, float y) override;
+  /** 更新菜单项悬浮状态。 */
+  bool on_mouse_move(float x, float y) override;
 
-  /** 清除菜单项悬浮状态 */
+  /** 指针离开菜单后隐藏菜单。 */
   void on_mouse_leave(float x, float y) override;
 
-  /** 处理菜单项点击 */
-  void on_mouse_left_released(float x, float y) override;
+  /** 处理菜单项点击。 */
+  bool on_mouse_release(MouseButton button, float x, float y) override;
 
 private:
-  /** 根据坐标获取菜单项索引 */
+  /** 根据坐标获取菜单项索引。 */
   [[nodiscard]] int item_index_at(float x, float y) const noexcept;
 
-  /** 获取菜单当前高度 */
+  /** 获取菜单当前高度。 */
   [[nodiscard]] float menu_height() const noexcept;
 
   inline static ContextMenu *active_menu_ = nullptr; // 当前活动菜单
   std::vector<ContextMenuItem> items_;               // 菜单项
-  std::vector<RenderText> item_texts_{};             // 菜单项渲染节点
+  std::vector<RenderText> item_texts_ {};            // 菜单项渲染节点
   float menu_width_ = kDefaultMenuWidth;             // 菜单宽度
   int hovered_item_ = -1;                            // 当前悬浮菜单项
 };
@@ -108,7 +105,7 @@ const std::string &ContextMenuItem::name() const noexcept {
 }
 
 ContextMenu::ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor) :
-  Widget(anchor == nullptr ? nullptr : anchor->root_widget()) {
+  MouseWidget(anchor == nullptr ? nullptr : anchor->root_widget()) {
   set_items(std::move(items));
   set_visible(false);
 }
@@ -130,7 +127,7 @@ void ContextMenu::set_items(std::vector<ContextMenuItem> items) {
     text.set_color(kMenuTextColor);
     text.set_alignment(Alignment::CenterLeft);
     text.update(
-      SkRect::MakeXYWH(
+      Rect::make_xywh(
         kOuterPadding + 18.0f,
         kOuterPadding + kMenuPadding + static_cast<float>(index) * kMenuItemHeight,
         menu_width_ - 36.0f,
@@ -139,20 +136,15 @@ void ContextMenu::set_items(std::vector<ContextMenuItem> items) {
     );
   }
 
-  set_geometry(
-    x(),
-    y(),
-    menu_width_ + kOuterPadding * 2.0f,
-    menu_height() + kOuterPadding * 2.0f
-  );
+  set_geometry(x(), y(), menu_width_ + kOuterPadding * 2.0f, menu_height() + kOuterPadding * 2.0f);
   if (items_.empty()) {
     hide();
   }
 }
 
 void ContextMenu::popup_at_cursor() {
-  const auto cursor_position = window()->cursor_position();
-  popup(cursor_position.x(), cursor_position.y());
+  const auto cursor_position = window().cursor_position();
+  popup(cursor_position.x, cursor_position.y);
 }
 
 void ContextMenu::popup(const float x, const float y) {
@@ -179,7 +171,6 @@ void ContextMenu::popup(const float x, const float y) {
 void ContextMenu::hide() {
   set_visible(false);
   hovered_item_ = -1;
-  window()->set_cursor(CursorType::Arrow);
   if (active_menu_ == this) {
     active_menu_ = nullptr;
   }
@@ -191,35 +182,32 @@ void ContextMenu::hide_active() {
   }
 }
 
-void ContextMenu::paint(SkCanvas *canvas) {
-  const auto menu_rect = SkRect::MakeXYWH(kOuterPadding, kOuterPadding, menu_width_, menu_height());
+void ContextMenu::paint(Canvas *canvas) {
+  const auto menu_rect = Rect::make_xywh(kOuterPadding, kOuterPadding, menu_width_, menu_height());
 
-  // 柔和阴影用于将菜单从下层内容中分离
-  SkPaint shadow_layer;
-  shadow_layer.setImageFilter(SkImageFilters::Blur(8.0f, 8.0f, nullptr));
-  SkPaint shadow;
-  shadow.setAntiAlias(true);
-  shadow.setColor(ColorFromARGB(42, 15, 23, 42));
-  const auto shadow_bounds = menu_rect.makeOutset(24.0f, 24.0f);
-  canvas->saveLayer(&shadow_bounds, &shadow_layer);
-  canvas->drawRoundRect(menu_rect.makeOffset(0.0f, 4.0f), kMenuRadius, kMenuRadius, shadow);
+  Paint shadow_layer;
+  shadow_layer.set_blur_sigma(8.0f);
+  Paint shadow;
+  shadow.set_anti_alias(true);
+  shadow.set_color(from_argb(42, 15, 23, 42));
+  const auto shadow_bounds = menu_rect.make_outset(24.0f, 24.0f);
+  canvas->save_layer(&shadow_bounds, &shadow_layer);
+  canvas->draw_round_rect(menu_rect.make_offset(0.0f, 4.0f), kMenuRadius, kMenuRadius, shadow);
   canvas->restore();
 
-  SkPaint background;
-  background.setAntiAlias(true);
-  background.setColor(kMenuBgColor);
-  canvas->drawRoundRect(menu_rect, kMenuRadius, kMenuRadius, background);
+  Paint background;
+  background.set_anti_alias(true);
+  background.set_color(kMenuBgColor);
+  canvas->draw_round_rect(menu_rect, kMenuRadius, kMenuRadius, background);
 
-  // ReSharper disable once CppDFAConstantConditions
   if (hovered_item_ >= 0) {
-    // ReSharper disable once CppDFAUnreachableCode
-    SkPaint hover;
-    hover.setAntiAlias(true);
-    hover.setColor(kMenuHoverColor);
+    Paint hover;
+    hover.set_anti_alias(true);
+    hover.set_color(kMenuHoverColor);
     const float hover_y =
       kOuterPadding + kMenuPadding + static_cast<float>(hovered_item_) * kMenuItemHeight;
-    canvas->drawRoundRect(
-      SkRect::MakeXYWH(
+    canvas->draw_round_rect(
+      Rect::make_xywh(
         kOuterPadding + kMenuPadding, hover_y, menu_width_ - kMenuPadding * 2.0f, kMenuItemHeight
       ),
       8.0f,
@@ -228,33 +216,44 @@ void ContextMenu::paint(SkCanvas *canvas) {
     );
   }
 
-  SkPaint border;
-  border.setAntiAlias(true);
-  border.setStyle(SkPaint::kStroke_Style);
-  border.setStrokeWidth(1.0f);
-  border.setColor(kMenuBorderColor);
-  canvas->drawRoundRect(menu_rect.makeInset(0.5f, 0.5f), kMenuRadius, kMenuRadius, border);
+  Paint border;
+  border.set_anti_alias(true);
+  border.set_style(PaintStyle::Stroke);
+  border.set_stroke_width(1.0f);
+  border.set_color(kMenuBorderColor);
+  canvas->draw_round_rect(menu_rect.make_inset(0.5f, 0.5f), kMenuRadius, kMenuRadius, border);
 
   for (auto &text : item_texts_) {
     text.draw(canvas);
   }
 }
 
-void ContextMenu::on_mouse_move(const float x, const float y) {
-  hovered_item_ = item_index_at(x, y);
-  window()->set_cursor(hovered_item_ >= 0 ? CursorType::Hand : CursorType::Arrow);
+bool ContextMenu::on_mouse_move(const float x, const float y) {
+  // 指针形状随悬停的菜单项变化；离开菜单项后沿用窗口的默认指针
+  const int item = item_index_at(x, y);
+  set_cursor(item >= 0 ? std::optional(CursorShape::Hand) : std::nullopt);
+  if (item == hovered_item_) return true;
+  hovered_item_ = item;
+  request_repaint();
+  return true;
 }
 
-void ContextMenu::on_mouse_leave(float x, float y) {
+void ContextMenu::on_mouse_leave(const float x, const float y) {
+  static_cast<void>(x);
+  static_cast<void>(y);
+  set_cursor(std::nullopt);
   hide();
 }
 
-void ContextMenu::on_mouse_left_released(const float x, const float y) {
+bool ContextMenu::on_mouse_release(const MouseButton button, const float x, const float y) {
+  if (button != MouseButton::Left) return false;
   const int clicked_item = item_index_at(x, y);
+  set_cursor(std::nullopt);
   hide();
   if (clicked_item >= 0) {
     item_clicked.emit(static_cast<std::size_t>(clicked_item));
   }
+  return true;
 }
 
 int ContextMenu::item_index_at(const float x, const float y) const noexcept {
@@ -275,4 +274,4 @@ float ContextMenu::menu_height() const noexcept {
   return kMenuPadding * 2.0f + static_cast<float>(items_.size()) * kMenuItemHeight;
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components

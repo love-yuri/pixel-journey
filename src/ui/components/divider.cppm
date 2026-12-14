@@ -6,11 +6,11 @@ export module yuri.ui.components:divider;
 
 import std;
 import yuri.ui.core;
-import yuri.skia.api;
+import yuri.graphics;
 
-using namespace skia;
+using namespace yuri::graphics;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /** 水平分隔线，用于分隔相邻内容区域。 */
 class Divider final : public Widget {
@@ -25,7 +25,7 @@ public:
    * 设置线条颜色。
    * @param color 线条颜色
    */
-  void set_color(SkColor color);
+  void set_color(Color color);
 
   /**
    * 设置线条粗细，同时更新期望高度。
@@ -34,7 +34,7 @@ public:
   void set_thickness(float value);
 
   /** 获取线条颜色。 */
-  [[nodiscard]] SkColor color() const noexcept {
+  [[nodiscard]] Color color() const noexcept {
     return color_;
   }
 
@@ -47,18 +47,18 @@ public:
    * 在控件垂直居中位置绘制线条。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
-  SkColor color_ = 0x33ffffff; // 线条颜色
-  float thickness_ = 1.0f;     // 线条粗细
+  Color color_ = 0x33ffffff; // 线条颜色
+  float thickness_ = 1.0f;   // 线条粗细
 };
 
 Divider::Divider(Widget *parent) : Widget(parent) {
   set_preferred_height(thickness_);
 }
 
-void Divider::set_color(const SkColor color) {
+void Divider::set_color(const Color color) {
   if (color_ == color) {
     return;
   }
@@ -75,16 +75,16 @@ void Divider::set_thickness(const float value) {
   set_preferred_height(thickness_);
 }
 
-void Divider::paint(SkCanvas *const canvas) {
+void Divider::paint(Canvas *const canvas) {
   if (thickness_ <= 0.0f || width() <= 0.0f) {
     return;
   }
 
-  SkPaint paint;
-  paint.setAntiAlias(true);
-  paint.setColor(color_);
+  Paint paint;
+  paint.set_anti_alias(true);
+  paint.set_color(color_);
   const auto y = (height() - thickness_) * 0.5f;
-  canvas->drawRect(SkRect::MakeXYWH(0.0f, y, width(), thickness_), paint);
+  canvas->draw_rect(Rect::make_xywh(0.0f, y, width(), thickness_), paint);
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components

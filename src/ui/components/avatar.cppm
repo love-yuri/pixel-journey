@@ -1,7 +1,7 @@
 export module yuri.ui.components:avatar;
 
 import std;
-import yuri.skia.api;
+import yuri.graphics;
 import yuri.ui.layout.core;
 import yuri.ui.theme;
 import :border;
@@ -9,17 +9,16 @@ import :image;
 import :text;
 import yuri.ui.core;
 
-using namespace skia;
-using namespace ui::layout;
-using namespace ui::theme;
+using namespace yuri::ui::layout;
+using namespace yuri::ui::theme;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /** 头像颜色组。 */
 struct AvatarColors {
-  SkColor ring = 0;       // 外环颜色
-  SkColor background = 0; // 占位背景色
-  SkColor foreground = 0; // 占位文字颜色
+  Color ring = 0;       // 外环颜色
+  Color background = 0; // 占位背景色
+  Color foreground = 0; // 占位文字颜色
 };
 
 /** 带环形边缘和文字占位的圆形头像。 */
@@ -37,7 +36,7 @@ public:
    * 设置图片或切回文字占位。
    * @param image 已解码的头像图像
    */
-  void set_image(sk_sp<SkImage> image) const;
+  void set_image(ImagePtr image) const;
 
   /**
    * 设置没有图片时的占位文字。
@@ -51,7 +50,11 @@ public:
    * @param background 占位背景色
    * @param foreground 占位文字颜色
    */
-  void set_colors(SkColor ring, SkColor background, SkColor foreground);
+  void set_colors(
+    Color ring,
+    Color background,
+    Color foreground
+  );
 
   /**
    * 生成主题头像颜色组，供 Themed 混入使用。
@@ -88,7 +91,7 @@ Avatar::Avatar(const float diameter, const float ring_width, Widget *parent) :
   image_->set_visible(false);
 }
 
-void Avatar::set_image(sk_sp<SkImage> image) const {
+void Avatar::set_image(ImagePtr image) const {
   image_->set_visible(static_cast<bool>(image));
   image_->set_image(std::move(image));
 }
@@ -97,7 +100,11 @@ void Avatar::set_fallback(const std::string_view text) const {
   fallback_->set_text(text);
 }
 
-void Avatar::set_colors(const SkColor ring, const SkColor background, const SkColor foreground) {
+void Avatar::set_colors(
+  const Color ring,
+  const Color background,
+  const Color foreground
+) {
   set_style({ ring, background, foreground });
 }
 
@@ -121,4 +128,4 @@ void Avatar::layout_children() {
   Widget::layout_children();
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components

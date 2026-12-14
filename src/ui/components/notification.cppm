@@ -6,7 +6,7 @@ export module yuri.ui.components:notification;
 
 import std;
 import yuri.core;
-import yuri.skia.api;
+import yuri.graphics;
 import yuri.ui.animation;
 import yuri.ui.layout;
 import yuri.ui.render;
@@ -19,13 +19,13 @@ import :button;
 import :box;
 import :progress_bar;
 
-using namespace skia;
-using namespace ui::layout;
-using namespace ui::animation;
-using namespace ui::theme;
-using namespace ui::components;
+using namespace yuri::graphics;
+using namespace yuri::ui::layout;
+using namespace yuri::ui::animation;
+using namespace yuri::ui::theme;
+using namespace yuri::ui::components;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /**
  * 通知类型
@@ -165,10 +165,10 @@ private:
   std::vector<NotificationContainer *> containers_; // 已注册的通知容器，按注册顺序排列
 };
 
-} // namespace ui::components
+} // namespace yuri::ui::components
 
 /** 绘制通知类型图形标记，形状和颜色共同区分不同类型。 */
-class NotificationBadge final : public ui::Widget {
+class NotificationBadge final : public yuri::ui::Widget {
 public:
   /**
    * 创建类型标记。
@@ -177,18 +177,18 @@ public:
    * @param glyph 图形颜色
    * @param parent 父控件
    */
-  NotificationBadge(NotificationType type, SkColor accent, SkColor glyph, ui::Widget *parent);
+  NotificationBadge(NotificationType type, Color accent, Color glyph, yuri::ui::Widget *parent);
 
   /**
    * 绘制圆形或三角形底色及对应的类型图形。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
 private:
   NotificationType type_; // 通知类型
-  SkColor accent_;        // 标记底色
-  SkColor glyph_;         // 图形颜色
+  Color accent_;          // 标记底色
+  Color glyph_;           // 图形颜色
 };
 
 /**
@@ -214,7 +214,7 @@ constexpr int notification_duration_ms(const NotificationType type) {
  * @param colors 主题颜色
  * @return 强调色
  */
-SkColor notification_color(const NotificationType type, const ColorTokens &colors) {
+Color notification_color(const NotificationType type, const ColorTokens &colors) {
   switch (type) {
     case NotificationType::Success: return colors.success;
     case NotificationType::Info: return colors.accent;
@@ -231,8 +231,8 @@ SkColor notification_color(const NotificationType type, const ColorTokens &color
  * @param shift 通道位移，24 为透明度、16 为红、8 为绿、0 为蓝
  * @return 通道值
  */
-constexpr U8CPU color_channel(const SkColor color, const int shift) noexcept {
-  return (color >> shift) & 0xFF;
+constexpr Channel color_channel(const Color color, const int shift) noexcept {
+  return static_cast<Channel>((color >> shift) & 0xFFu);
 }
 
 /**
@@ -242,10 +242,10 @@ constexpr U8CPU color_channel(const SkColor color, const int shift) noexcept {
  * @param amount 目标值占比，范围 [0, 1]
  * @return 混合后的通道值
  */
-constexpr U8CPU mix_channel(const U8CPU from, const U8CPU to, const float amount) noexcept {
+constexpr Channel mix_channel(const Channel from, const Channel to, const float amount) noexcept {
   const auto value =
     static_cast<float>(from) + (static_cast<float>(to) - static_cast<float>(from)) * amount;
-  return static_cast<U8CPU>(std::clamp(value, 0.0f, 255.0f));
+  return static_cast<Channel>(std::clamp(value, 0.0f, 255.0f));
 }
 
 /**
@@ -255,8 +255,8 @@ constexpr U8CPU mix_channel(const U8CPU from, const U8CPU to, const float amount
  * @param amount 前景色占比，范围 [0, 1]
  * @return 混合后的颜色
  */
-SkColor blend_color(const SkColor base, const SkColor formard, const float amount) {
-  return ColorFromARGB(
+Color blend_color(const Color base, const Color formard, const float amount) {
+  return from_argb(
     color_channel(base, 24),
     mix_channel(color_channel(base, 16), color_channel(formard, 16), amount),
     mix_channel(color_channel(base, 8), color_channel(formard, 8), amount),
@@ -270,9 +270,9 @@ SkColor blend_color(const SkColor base, const SkColor formard, const float amoun
  * @param opacity 不透明度，范围 [0, 1]
  * @return 调整透明度后的颜色
  */
-SkColor with_opacity(const SkColor color, const float opacity) {
-  const auto alpha = static_cast<U8CPU>(std::lround(std::clamp(opacity, 0.0f, 1.0f) * 255.0f));
-  return ColorFromARGB(
+Color with_opacity(const Color color, const float opacity) {
+  const auto alpha = static_cast<Channel>(std::lround(std::clamp(opacity, 0.0f, 1.0f) * 255.0f));
+  return from_argb(
     alpha, color_channel(color, 16), color_channel(color, 8), color_channel(color, 0)
   );
 }
@@ -282,8 +282,8 @@ SkColor with_opacity(const SkColor color, const float opacity) {
  * @param color 待计算颜色
  * @return 相对亮度，范围 [0, 1]
  */
-float relative_luminance(const SkColor color) {
-  const auto linear = [](const U8CPU channel) {
+float relative_luminance(const Color color) {
+  const auto linear = [](const Channel channel) {
     const auto value = static_cast<float>(channel) / 255.0f;
     return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
   };
@@ -297,14 +297,14 @@ float relative_luminance(const SkColor color) {
  * @param second 第二个颜色
  * @return 对比度，范围 [1, 21]
  */
-float contrast_ratio(const SkColor first, const SkColor second) {
+float contrast_ratio(const Color first, const Color second) {
   const auto high = std::max(relative_luminance(first), relative_luminance(second));
   const auto low = std::min(relative_luminance(first), relative_luminance(second));
   return (high + 0.05f) / (low + 0.05f);
 }
 
-constexpr SkColor kDarkGlyph = ColorFromARGB(0xFF, 0x1D, 0x1D, 0x1F); // 浅色强调色上的深色图形
-constexpr float kMinGraphicContrast = 3.0f;                           // 非文本图形的最低对比度
+constexpr Color kDarkGlyph = from_argb(0xFF, 0x1D, 0x1D, 0x1F); // 浅色强调色上的深色图形
+constexpr float kMinGraphicContrast = 3.0f;                     // 非文本图形的最低对比度
 
 /**
  * 为强调色选择足够对比的图形颜色。
@@ -312,18 +312,18 @@ constexpr float kMinGraphicContrast = 3.0f;                           // 非文�
  * @param colors 主题颜色
  * @return 图形颜色
  */
-SkColor badge_glyph_color(const SkColor accent, const ColorTokens &colors) {
+Color badge_glyph_color(const Color accent, const ColorTokens &colors) {
   const auto surface_contrast = contrast_ratio(accent, colors.surface_solid);
   return surface_contrast >= kMinGraphicContrast ? colors.surface_solid : kDarkGlyph;
 }
 
 /** 通知卡片配色。 */
 struct NotificationPalette {
-  SkColor accent;  // 强调色
-  SkColor surface; // 卡片底色
-  SkColor border;  // 边框颜色
-  SkColor track;   // 倒计时轨道颜色
-  SkColor glyph;   // 类型图形颜色
+  Color accent;  // 强调色
+  Color surface; // 卡片底色
+  Color border;  // 边框颜色
+  Color track;   // 倒计时轨道颜色
+  Color glyph;   // 类型图形颜色
 };
 
 /**
@@ -334,7 +334,6 @@ struct NotificationPalette {
  */
 NotificationPalette notification_palette(const NotificationType type, const ColorTokens &colors) {
   const auto accent = notification_color(type, colors);
-  // 普通消息几乎保持中性，状态类型用很低的颜色占比表达语义
   const auto tint = type == NotificationType::Normal ? 0.04f : 0.07f;
   return {
     .accent = accent,
@@ -347,71 +346,70 @@ NotificationPalette notification_palette(const NotificationType type, const Colo
 
 NotificationBadge::NotificationBadge(
   const NotificationType type,
-  const SkColor accent,
-  const SkColor glyph,
+  const Color accent,
+  const Color glyph,
   Widget *const parent
 ) : Widget(parent), type_(type), accent_(accent), glyph_(glyph) {
 }
 
-void NotificationBadge::paint(SkCanvas *const canvas) {
+void NotificationBadge::paint(Canvas *const canvas) {
   const auto radius = std::min(width(), height()) * 0.5f;
   const auto center_x = width() * 0.5f;
   const auto center_y = height() * 0.5f;
 
-  SkPaint shape;
-  shape.setAntiAlias(true);
-  shape.setColor(accent_);
-  shape.setStyle(SkPaint::kFill_Style);
+  Paint shape;
+  shape.set_anti_alias(true);
+  shape.set_color(accent_);
+  shape.set_style(PaintStyle::Fill);
 
-  // 警告使用三角形，其余类型使用圆形，让类型不只依赖颜色区分
   if (type_ == NotificationType::Warning) {
-    SkPathBuilder triangle;
-    triangle.moveTo(center_x, center_y - radius);
-    triangle.lineTo(center_x + radius * 0.95f, center_y + radius * 0.78f);
-    triangle.lineTo(center_x - radius * 0.95f, center_y + radius * 0.78f);
+    PathBuilder triangle;
+    triangle.move_to(center_x, center_y - radius);
+    triangle.line_to(center_x + radius * 0.95f, center_y + radius * 0.78f);
+    triangle.line_to(center_x - radius * 0.95f, center_y + radius * 0.78f);
     triangle.close();
-    canvas->drawPath(triangle.detach(), shape);
+    canvas->draw_path(triangle.detach(), shape);
   } else {
-    canvas->drawCircle(center_x, center_y, radius, shape);
+    canvas->draw_circle(center_x, center_y, radius, shape);
   }
 
-  SkPaint stroke;
-  stroke.setAntiAlias(true);
-  stroke.setColor(glyph_);
-  stroke.setStyle(SkPaint::kStroke_Style);
-  stroke.setStrokeWidth(1.6f);
-  stroke.setStrokeCap(SkPaint::kRound_Cap);
-  stroke.setStrokeJoin(SkPaint::kRound_Join);
+  Paint stroke;
+  stroke.set_anti_alias(true);
+  stroke.set_color(glyph_);
+  stroke.set_style(PaintStyle::Stroke);
+  stroke.set_stroke_width(1.6f);
+  stroke.set_stroke_cap(StrokeCap::Round);
+  stroke.set_stroke_join(StrokeJoin::Round);
 
   auto dot = stroke;
-  dot.setStyle(SkPaint::kFill_Style);
+  dot.set_style(PaintStyle::Fill);
 
   switch (type_) {
     case NotificationType::Success: {
-      SkPathBuilder check;
-      check.moveTo(center_x - 3.4f, center_y + 0.2f);
-      check.lineTo(center_x - 1.1f, center_y + 2.4f);
-      check.lineTo(center_x + 3.6f, center_y - 2.6f);
-      canvas->drawPath(check.detach(), stroke);
+      PathBuilder check;
+      check.move_to(center_x - 3.4f, center_y + 0.2f);
+      check.line_to(center_x - 1.1f, center_y + 2.4f);
+      check.line_to(center_x + 3.6f, center_y - 2.6f);
+      canvas->draw_path(check.detach(), stroke);
       break;
     }
     case NotificationType::Info:
-      canvas->drawLine(center_x, center_y - 0.8f, center_x, center_y + 3.4f, stroke);
-      canvas->drawCircle(center_x, center_y - 3.4f, 1.1f, dot);
+      canvas->draw_line(center_x, center_y - 0.8f, center_x, center_y + 3.4f, stroke);
+      canvas->draw_circle(center_x, center_y - 3.4f, 1.1f, dot);
       break;
     case NotificationType::Warning:
-      canvas->drawLine(center_x, center_y - 3.6f, center_x, center_y + 0.4f, stroke);
-      canvas->drawCircle(center_x, center_y + 3.0f, 1.1f, dot);
+      canvas->draw_line(center_x, center_y - 3.6f, center_x, center_y + 0.4f, stroke);
+      canvas->draw_circle(center_x, center_y + 3.0f, 1.1f, dot);
       break;
     case NotificationType::Error:
-      canvas->drawLine(center_x - 3.0f, center_y - 3.0f, center_x + 3.0f, center_y + 3.0f, stroke);
-      canvas->drawLine(center_x + 3.0f, center_y - 3.0f, center_x - 3.0f, center_y + 3.0f, stroke);
+      canvas->draw_line(center_x - 3.0f, center_y - 3.0f, center_x + 3.0f, center_y + 3.0f, stroke);
+      canvas->draw_line(center_x + 3.0f, center_y - 3.0f, center_x - 3.0f, center_y + 3.0f, stroke);
       break;
-    case NotificationType::Normal: canvas->drawCircle(center_x, center_y, 1.6f, dot); break;
+    case NotificationType::Normal: canvas->draw_circle(center_x, center_y, 1.6f, dot); break;
   }
 }
 
-namespace ui::components {
+namespace yuri::ui::components {
 
 NotificationCard::NotificationCard(
   const NotificationMessage &notification,
@@ -462,7 +460,7 @@ NotificationCard::NotificationCard(
   );
 
   // 定时任务在后台线程触发，回到 UI 线程后才能移除卡片
-  timer::timeout(
+  yuri::timer::timeout(
     static_cast<std::uint64_t>(timeout_ms), [this, lifetime = std::weak_ptr(lifetime_)] {
       dispatcher.post([this, lifetime] {
         if (!lifetime.expired()) {
@@ -507,16 +505,16 @@ void NotificationContainer::show_notification(const NotificationMessage &notific
 void NotificationContainer::layout_children() {
   // 尺寸取通知堆叠的期望尺寸，位置贴到宿主窗口扣除外边距后的右上角
   const auto size = desired_size();
-  const auto host = parent_ != nullptr ? parent_->local_bounds() : SkRect::MakeEmpty();
-  const auto area = SkRect::MakeLTRB(
-    host.left() + margin_.left,
-    host.top() + margin_.top,
-    host.right() - margin_.right,
-    host.bottom() - margin_.bottom
+  const auto host = parent_ != nullptr ? parent_->local_bounds() : Rect::make_empty();
+  const auto area = Rect::make_ltrb(
+    host.left + margin_.left,
+    host.top + margin_.top,
+    host.right - margin_.right,
+    host.bottom - margin_.bottom
   );
 
-  const auto position = options_.alignment.calc_aligned_position(area, SkRect::MakeSize(size));
-  apply_layout_geometry(SkRect::MakeXYWH(position.x(), position.y(), size.width(), size.height()));
+  const auto position = options_.alignment.calc_aligned_position(area, Rect::make_size(size));
+  apply_layout_geometry(Rect::make_xywh(position.x, position.y, size.width, size.height));
 
   Widget::layout_children();
 }
@@ -567,7 +565,7 @@ void NotificationService::unregister_container(NotificationContainer *container)
   std::erase(containers_, container);
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components
 
 /** 按通知类型发送通知的便捷入口，停留时长统一使用毫秒。 */
 export namespace notification {

@@ -8,26 +8,25 @@ import std;
 import yuri.ui.layout.core;
 import yuri.ui.render;
 import yuri.ui.core;
-import yuri.skia.api;
+import yuri.graphics;
 import yuri.ui.animation;
 
-using namespace ui::render;
-using namespace ui::layout;
-using namespace skia;
-using namespace ui::animation;
+using namespace yuri::ui::render;
+using namespace yuri::ui::layout;
+using namespace yuri::graphics;
+using namespace yuri::ui::animation;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 class Box : public Widget {
-
 protected:
-  RenderBorder render_border{}; // border节点
-  RenderBackground render_bg{}; // background节点
+  RenderBorder render_border {}; // border节点
+  RenderBackground render_bg {}; // background节点
 
 public:
   float radius = 0; // 圆角
 
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
   /**
    * 默认构造函数
@@ -38,7 +37,7 @@ public:
    * 获取box的背景节点
    * @return 背景节点
    */
-  RenderBackground& background() {
+  RenderBackground &background() {
     return render_bg;
   }
 
@@ -46,19 +45,19 @@ public:
    * 返回border对象
    * @return border
    */
-  RenderBorder& border() noexcept {
+  RenderBorder &border() noexcept {
     return render_border;
   }
 };
 
-void Box::paint(SkCanvas *canvas) {
+void Box::paint(Canvas *canvas) {
   render_bg.draw(canvas);
   render_border.draw(canvas);
 }
 
-Box::Box(Widget *parent): Widget(parent) {
+Box::Box(Widget *parent) : Widget(parent) {
   render_border.radius = &radius;
   render_bg.radius = &radius;
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components

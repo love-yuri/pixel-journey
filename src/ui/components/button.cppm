@@ -10,18 +10,17 @@ import yuri.ui.layout.core;
 import yuri.ui.render;
 import yuri.ui.animation;
 import yuri.ui.theme;
-import yuri.skia.resource;
-import yuri.skia.api;
+import yuri.graphics;
 import yuri.ui.core;
 import yuri.core;
 
-using namespace ui::render;
-using namespace ui::layout;
-using namespace ui::animation;
-using namespace ui::theme;
-using namespace skia;
+using namespace yuri::ui::render;
+using namespace yuri::ui::layout;
+using namespace yuri::ui::animation;
+using namespace yuri::ui::theme;
+using namespace yuri::graphics;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /** 按钮的交互状态。 */
 enum class ButtonState : unsigned char {
@@ -43,13 +42,13 @@ struct ButtonStyle {
   constexpr static float kMinWidth = 80.0f;  // 默认最小宽度，属于布局约束
   constexpr static float kMinHeight = 32.0f; // 默认最小高度，属于布局约束
 
-  SkColor background = 0xfffbfbfb; // 背景色
-  SkColor border = 0xffd1d1d1;     // 边框色
-  SkColor foreground = 0xff1a1a1a; // 前景色
-  Insets padding { 12.0f, 6.0f };  // 内容内边距
-  float border_width = 1.0f;       // 边框宽度，零表示不绘制边框
-  float radius = 4.0f;             // 圆角半径
-  float font_size = 14.0f;         // 文字字号
+  Color background = 0xfffbfbfb;  // 背景色
+  Color border = 0xffd1d1d1;      // 边框色
+  Color foreground = 0xff1a1a1a;  // 前景色
+  Insets padding { 12.0f, 6.0f }; // 内容内边距
+  float border_width = 1.0f;      // 边框宽度，零表示不绘制边框
+  float radius = 4.0f;            // 圆角半径
+  float font_size = 14.0f;        // 文字字号
 
   /** 比较完整样式，避免重复请求同一动画目标。 */
   bool operator==(const ButtonStyle &) const = default;
@@ -103,8 +102,8 @@ struct ButtonStyles {
  */
 ButtonStyles make_button_styles(ButtonVariant variant, const Theme &theme);
 
-/** 使用独立样式对象描述外观、保留鼠标交互职责的按钮。 */
-class Button : public Widget {
+/** 使用独立样式对象描述外观的按钮；继承 MouseWidget 获得悬停和点击。 */
+class Button : public MouseWidget {
 public:
   Signal<> clicked; // 点击事件
 
@@ -116,7 +115,7 @@ public:
   explicit Button(std::string_view text, Widget *parent = nullptr);
 
   /** 获取当前样式的只读引用；复制后修改，再通过 set_style 应用。 */
-  [[nodiscard]] const ButtonStyles &style() const noexcept {
+  [[nodiscard]] inline const ButtonStyles &style() const noexcept {
     return style_;
   }
 
@@ -148,7 +147,7 @@ public:
    * 绘制按钮背景、边框和文字。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
   /** 更新背景、边框和带内边距的文字区域。 */
   void layout_children() override;
@@ -206,35 +205,25 @@ protected:
   void update_visual_state();
 
   /** 测量所有交互状态的最大内容尺寸，避免悬停和按下时引起布局跳动。 */
-  [[nodiscard]] SkSize measure_content() const override;
+  [[nodiscard]] Size measure_content() const override;
 
-  /**
-   * 鼠标进入时更新悬停样式。
-   * @param x 鼠标本地横坐标
-   * @param y 鼠标本地纵坐标
-   */
+  /** 鼠标进入时更新悬停样式。 */
   void on_mouse_enter(float x, float y) override;
 
-  /**
-   * 鼠标移出时恢复默认样式，保留本次按下记录以支持移回。
-   * @param x 鼠标本地横坐标
-   * @param y 鼠标本地纵坐标
-   */
+  /** 鼠标移出时恢复默认样式，按下记录保留以支持移回后完成点击。 */
   void on_mouse_leave(float x, float y) override;
 
   /**
-   * 记录按钮内的左键按下并显示按下样式。
-   * @param x 鼠标本地横坐标
-   * @param y 鼠标本地纵坐标
+   * 记录按钮内的左键按下并显示按下样式；禁用的按钮不拦截事件。
+   * @return 左键被记录时为真，外层控件不再收到这次按下
    */
-  void on_mouse_left_pressed(float x, float y) override;
+  bool on_mouse_press(MouseButton button, float x, float y) override;
 
   /**
    * 结束按下状态，仅在按钮内松开有效的按下操作时触发点击。
-   * @param x 鼠标本地横坐标
-   * @param y 鼠标本地纵坐标
+   * @return 左键的松开为真，外层控件不再收到这次松开
    */
-  void on_mouse_left_released(float x, float y) override;
+  bool on_mouse_release(MouseButton button, float x, float y) override;
 
 private:
   Insets applied_padding_;             // 已应用的内容内边距
@@ -243,7 +232,7 @@ private:
   Connection theme_conn_;              // 主题订阅连接，最后析构
 };
 
-ButtonStyle &ButtonStyles::for_state(const ButtonState state) noexcept {
+inline ButtonStyle &ButtonStyles::for_state(const ButtonState state) noexcept {
   switch (state) {
     case ButtonState::Hovered: return hovered;
     case ButtonState::Pressed: return pressed;
@@ -253,7 +242,7 @@ ButtonStyle &ButtonStyles::for_state(const ButtonState state) noexcept {
   return normal;
 }
 
-const ButtonStyle &ButtonStyles::for_state(const ButtonState state) const noexcept {
+inline const ButtonStyle &ButtonStyles::for_state(const ButtonState state) const noexcept {
   switch (state) {
     case ButtonState::Hovered: return hovered;
     case ButtonState::Pressed: return pressed;
@@ -264,13 +253,13 @@ const ButtonStyle &ButtonStyles::for_state(const ButtonState state) const noexce
 }
 
 ButtonStyles make_button_styles(const ButtonVariant variant, const Theme &theme) {
-  const auto &colors = theme.colors;
+  const auto &theme_colors = theme.colors;
   const auto &metrics = theme.metrics;
 
   ButtonStyle normal {
-    .background = colors.surface,
-    .border = colors.border,
-    .foreground = colors.text_title,
+    .background = theme_colors.surface,
+    .border = theme_colors.border,
+    .foreground = theme_colors.text_title,
     .padding = metrics.pad_control,
     .border_width = 1.0f,
     .radius = metrics.radius,
@@ -278,32 +267,32 @@ ButtonStyles make_button_styles(const ButtonVariant variant, const Theme &theme)
   switch (variant) {
     case ButtonVariant::Default: break;
     case ButtonVariant::Primary:
-      normal.background = colors.accent;
-      normal.border = skia_colors::transparent;
-      normal.foreground = colors.accent_fg;
+      normal.background = theme_colors.accent;
+      normal.border = colors::transparent;
+      normal.foreground = theme_colors.accent_fg;
       normal.border_width = 0.0f;
       break;
     case ButtonVariant::Ghost:
-      normal.background = skia_colors::transparent;
-      normal.border = skia_colors::transparent;
+      normal.background = colors::transparent;
+      normal.border = colors::transparent;
       normal.border_width = 0.0f;
       break;
   }
 
   ButtonStyles styles { normal, normal, normal, normal };
   if (variant == ButtonVariant::Primary) {
-    styles.hovered.background = colors.accent_hover;
-    styles.pressed.background = colors.accent_pressed;
+    styles.hovered.background = theme_colors.accent_hover;
+    styles.pressed.background = theme_colors.accent_pressed;
   } else {
-    styles.hovered.background = colors.surface_hover;
-    styles.pressed.background = colors.surface_pressed;
+    styles.hovered.background = theme_colors.surface_hover;
+    styles.pressed.background = theme_colors.surface_pressed;
   }
-  styles.disabled.background = colors.disabled_bg;
-  styles.disabled.foreground = colors.disabled_fg;
+  styles.disabled.background = theme_colors.disabled_bg;
+  styles.disabled.foreground = theme_colors.disabled_fg;
   return styles;
 }
 
-Button::Button(const std::string_view text, Widget *parent) : Widget(parent) {
+Button::Button(const std::string_view text, Widget *parent) : MouseWidget(parent) {
   render_text_.set_text_and_alignment(text, Alignment::Center);
 
   // 更新初始样式
@@ -312,10 +301,12 @@ Button::Button(const std::string_view text, Widget *parent) : Widget(parent) {
   // 初始尺寸包含文字、内边距和边框，布局中也保留默认最小尺寸。
   set_min_size(ButtonStyle::kMinWidth, ButtonStyle::kMinHeight);
   const auto desired = desired_size();
-  resize(desired.width(), desired.height());
+  resize(desired.width, desired.height);
 
   // 订阅主题变更，连接句柄最后析构，保证先于其他成员断开
-  theme_conn_ = theme_changed().connect([this](const Theme &) { on_theme_changed(); });
+  theme_conn_ = theme_changed().connect([this](const Theme &) {
+    on_theme_changed();
+  });
 }
 
 void Button::set_style(const ButtonStyles &style) {
@@ -362,8 +353,8 @@ void Button::set_text_alignment(const Alignment alignment) {
   render_text_.set_alignment(alignment);
 }
 
-SkSize Button::measure_content() const {
-  auto size = SkSize::MakeEmpty();
+Size Button::measure_content() const {
+  auto size = Size::make_empty();
   static constexpr auto state_list = {
     ButtonState::Normal,
     ButtonState::Hovered,
@@ -376,19 +367,18 @@ SkSize Button::measure_content() const {
     const auto text = render_text_.measure_text(style.font_size);
     size.set(
       std::max(
-        size.width(),
-        text.width() + style.padding.left + style.padding.right + 2.f * style.border_width
+        size.width, text.width + style.padding.left + style.padding.right + 2.f * style.border_width
       ),
       std::max(
-        size.height(),
-        text.height() + style.padding.top + style.padding.bottom + 2.f * style.border_width
+        size.height,
+        text.height + style.padding.top + style.padding.bottom + 2.f * style.border_width
       )
     );
   }
   return size;
 }
 
-void Button::paint(SkCanvas *canvas) {
+void Button::paint(Canvas *canvas) {
   render_bg_.draw(canvas);
   render_border_.draw(canvas);
   render_text_.draw(canvas);
@@ -397,7 +387,7 @@ void Button::paint(SkCanvas *canvas) {
 void Button::layout_children() {
   const auto &style = style_.for_state(state());
   render_text_.update(
-    SkRect::MakeXYWH(
+    Rect::make_xywh(
       style.padding.left + style.border_width,
       style.padding.top + style.border_width,
       std::max(0.0f, width_ - style.padding.left - style.padding.right - 2.0f * style.border_width),
@@ -417,24 +407,24 @@ void Button::set_enabled(const bool enabled) {
   update_visual_state();
 }
 
-ButtonState Button::state() const noexcept {
+inline ButtonState Button::state() const noexcept {
   if (!enabled_) {
     return ButtonState::Disabled;
   }
 
-  if (pressed_ && hovered_) {
+  if (is_pressed(MouseButton::Left) && is_hovered()) {
     return ButtonState::Pressed;
   }
-  return hovered_ ? ButtonState::Hovered : ButtonState::Normal;
+  return is_hovered() ? ButtonState::Hovered : ButtonState::Normal;
 }
 
 void Button::update_visual_state() {
   auto &next_style = style_.for_state(state());
 
   // 几何属性与颜色属性分离，仅几何变化时重新布局内容区域
-  const bool geometry_changed = next_style.padding != applied_padding_
-                                || next_style.border_width != applied_border_width_
-                                || next_style.font_size != applied_font_size_;
+  const bool geometry_changed =
+    next_style.padding != applied_padding_ || next_style.border_width != applied_border_width_
+    || next_style.font_size != applied_font_size_;
   applied_padding_ = next_style.padding;
   applied_border_width_ = next_style.border_width;
   applied_font_size_ = next_style.font_size;
@@ -466,20 +456,26 @@ void Button::on_mouse_leave(const float x, const float y) {
   update_visual_state();
 }
 
-void Button::on_mouse_left_pressed(const float x, const float y) {
-  if (!enabled_) {
-    return;
+bool Button::on_mouse_press(const MouseButton button, const float x, const float y) {
+  if (button != MouseButton::Left || !enabled_) {
+    return false;
   }
 
   update_visual_state();
+  return true;
 }
 
-void Button::on_mouse_left_released(const float x, const float y) {
+bool Button::on_mouse_release(const MouseButton button, const float x, const float y) {
+  if (button != MouseButton::Left) {
+    return false;
+  }
+
   update_visual_state();
 
-  if (enabled_ && hovered_) {
+  if (enabled_ && is_hovered()) {
     clicked.emit();
   }
+  return true;
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components

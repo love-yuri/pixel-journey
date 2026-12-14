@@ -6,23 +6,22 @@ export module yuri.ui.components:text;
 
 import std;
 import yuri.ui.core;
-import yuri.skia.api;
-import yuri.skia.resource;
+import yuri.graphics;
 import yuri.ui.layout.core;
 import yuri.ui.render;
 import yuri.ui.theme;
 
-using namespace skia;
-using namespace ui::layout;
-using namespace ui::render;
-using namespace ui::theme;
+using namespace yuri::graphics;
+using namespace yuri::ui::layout;
+using namespace yuri::ui::render;
+using namespace yuri::ui::theme;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 /** 标签文字样式。 */
 struct LabelStyle {
-  float font_size = 14.0f;           // 字号
-  SkColor color = skia_colors::black; // 文字颜色
+  float font_size = 14.0f;     // 字号
+  Color color = colors::black; // 文字颜色
 };
 
 /** 标签文字角色。 */
@@ -47,7 +46,7 @@ public:
    * 绘制文本。
    * @param canvas 目标画布
    */
-  void paint(SkCanvas *canvas) override;
+  void paint(Canvas *canvas) override;
 
   /** 更新文本绘制区域和子控件布局。 */
   void layout_children() override;
@@ -68,7 +67,7 @@ public:
    * 设置文字颜色；样式来源切换为 Custom。
    * @param color 文字颜色
    */
-  void set_color(SkColor color);
+  void set_color(Color color);
 
   /**
    * 设置文字角色并按当前主题重建样式，样式来源切换为 Themed。
@@ -106,17 +105,17 @@ public:
 
 protected:
   /** 测量原始文本的尺寸，不使用省略号截断后的文本。 */
-  [[nodiscard]] SkSize measure_content() const override;
+  [[nodiscard]] Size measure_content() const override;
 
 private:
-  RenderText render_text_;                 // 字体节点
-  LabelRole role_ = LabelRole::Body;       // 文字角色
+  RenderText render_text_;           // 字体节点
+  LabelRole role_ = LabelRole::Body; // 文字角色
 };
 
 Label::Label(const std::string_view text, Widget *parent) : Widget(parent), render_text_(text) {
 }
 
-void Label::paint(SkCanvas *canvas) {
+void Label::paint(Canvas *canvas) {
   render_text_.draw(canvas);
 }
 
@@ -134,7 +133,7 @@ void Label::set_font_size(const float size) {
   mark_layout_dirty();
 }
 
-void Label::set_color(const SkColor color) {
+void Label::set_color(const Color color) {
   mark_custom();
   render_text_.set_color(color);
   request_repaint();
@@ -147,13 +146,13 @@ void Label::set_role(const LabelRole role) {
 }
 
 LabelStyle Label::make_style(const Theme &theme) const {
-  const auto &colors = theme.colors;
+  const auto &theme_colors = theme.colors;
   const auto &metrics = theme.metrics;
   switch (role_) {
-    case LabelRole::Display: return { metrics.font_display, colors.text_title };
-    case LabelRole::Title: return { metrics.font_title, colors.text_title };
-    case LabelRole::Body: return { metrics.font_body, colors.text_body };
-    case LabelRole::Caption: return { metrics.font_caption, colors.text_muted };
+    case LabelRole::Display: return { metrics.font_display, theme_colors.text_title };
+    case LabelRole::Title: return { metrics.font_title, theme_colors.text_title };
+    case LabelRole::Body: return { metrics.font_body, theme_colors.text_body };
+    case LabelRole::Caption: return { metrics.font_caption, theme_colors.text_muted };
   }
   return {};
 }
@@ -175,8 +174,8 @@ void Label::set_text_and_alignment(const std::string_view text, const Alignment 
   mark_layout_dirty();
 }
 
-SkSize Label::measure_content() const {
+Size Label::measure_content() const {
   return render_text_.measure_text();
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components

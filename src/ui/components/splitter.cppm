@@ -4,16 +4,14 @@
 export module yuri.ui.components:splitter;
 
 import std;
-import yuri.skia;
+import yuri.graphics;
 import yuri.ui.layout.core;
-import yuri.glfw.api;
 import yuri.ui.core;
 
-using namespace ui::layout;
-using namespace skia;
-using namespace glfw;
+using namespace yuri::ui::layout;
+using namespace yuri::graphics;
 
-export namespace ui::components {
+export namespace yuri::ui::components {
 
 enum class SplitterOrientation {
   Horizontal,
@@ -35,15 +33,20 @@ public:
    * @param parent 分割容器
    * @return 面板内容所需的自然尺寸
    */
-  [[nodiscard]] SkSize measure(const Widget &parent) const override;
+  [[nodiscard]] Size measure(const Widget &parent) const override;
 };
 
-class Splitter : public Widget {
+/**
+ * 把客户区分成两栏的分隔控件。指针靠近分隔条时分隔条成为悬停目标，
+ * 按住后拖动改变分隔位置；其余位置的事件照常交给两侧的面板。
+ */
+class Splitter : public MouseWidget {
 public:
-  explicit Splitter(Widget *parent) :
-    Widget(parent), paint_(SkPaintBuilder().setColor(skia_colors::gray).build()) {
-    set_layout(new SplitterLayout());
-  }
+  /**
+   * 创建分隔控件并安装左右布局。
+   * @param parent 父控件
+   */
+  explicit Splitter(Widget *parent);
 
   // 设置分割位置
   void set_split_position(const float pos) {
@@ -100,82 +103,58 @@ public:
 
 protected:
   /**
-   * 拖动时更新分隔位置，其余移动事件照常分发并刷新光标。
-   * @param x 鼠标本地横坐标
-   * @param y 鼠标本地纵坐标
+   * 指针靠近分隔条时由分隔条接管，不再下发给两侧的面板。
+   * @param x 本控件坐标系下的横坐标
+   * @param y 本控件坐标系下的纵坐标
+   * @return 指针在分隔条的命中范围内时为真
    */
-  void mouse_move(const float x, const float y) override {
-    if (dragging_) {
-      const auto max_left = std::min(configured_max_left(), width());
-      set_split_position(std::min(x, max_left));
-      Widget::mouse_move(x, y);
-      window()->set_cursor(CursorType::HResize);
-      return;
-    }
-
-    const bool near = hovered_ && near_handle(x);
-    handle_width_ = near ? kActiveHandleWidth : kDefaultHandleWidth;
-    if (has_near_set_ && !near) {
-      window()->set_cursor(CursorType::Arrow);
-    }
-    has_near_set_ = near;
-    Widget::mouse_move(x, y);
-    if (near) {
-      window()->set_cursor(CursorType::HResize);
-    }
-  }
+  bool intercept_children(float x, float y) override;
 
   /**
-   * 分隔条捕获左键，避免同时按下其下方的面板控件。
-   * @param x 鼠标本地横坐标
-   * @param y 鼠标本地纵坐标
+   * 指针进入时按进入位置同步分隔条的粗细和指针形状。
+   * @param x 本控件坐标系下的横坐标
+   * @param y 本控件坐标系下的纵坐标
    */
-  void mouse_left_pressed(const float x, const float y) override {
-    if (!hovered_ || pressed_ || !near_handle(x)) {
-      Widget::mouse_left_pressed(x, y);
-      return;
-    }
-    // 分隔条单独捕获按下，普通面板点击仍由基类向子控件分发。
-    pressed_ = true;
-    dragging_ = true;
-    handle_width_ = kActiveHandleWidth;
-    window()->set_cursor(CursorType::HResize);
-  }
+  void on_mouse_enter(float x, float y) override;
 
   /**
-   * 鼠标移出时恢复光标，已有的拖拽捕获继续生效。
-   * @param x 鼠标本地横坐标
-   * @param y 鼠标本地纵坐标
+   * 指针离开时分隔条恢复原粗细、指针恢复默认；拖动中的分隔条保持不变。
+   * @param x 本控件坐标系下的横坐标
+   * @param y 本控件坐标系下的纵坐标
    */
-  void on_mouse_leave(float x, float y) override {
-    if (has_near_set_ && !dragging_) {
-      window()->set_cursor(CursorType::Arrow);
-    }
-
-    if (!dragging_) {
-      handle_width_ = kDefaultHandleWidth;
-    }
-    has_near_set_ = false;
-  }
+  void on_mouse_leave(float x, float y) override;
 
   /**
-   * 结束拖动，按松开的位置更新分隔条和鼠标光标。
-   * @param x 鼠标本地横坐标
-   * @param y 鼠标本地纵坐标
+   * 拖动时让分隔位置跟随指针；否则按指针是否靠近分隔条同步粗细和指针形状。
+   * @param x 本控件坐标系下的横坐标
+   * @param y 本控件坐标系下的纵坐标
+   * @return 正在拖动时为真
    */
-  void on_mouse_left_released(const float x, float y) override {
-    if (!dragging_) return;
-    dragging_ = false;
-    has_near_set_ = hovered_ && near_handle(x);
-    handle_width_ = has_near_set_ ? kActiveHandleWidth : kDefaultHandleWidth;
-    window()->set_cursor(has_near_set_ ? CursorType::HResize : CursorType::Arrow);
-  }
+  bool on_mouse_move(float x, float y) override;
+
+  /**
+   * 在分隔条上按下左键开始拖动。
+   * @param button 按下的按键
+   * @param x 本控件坐标系下的横坐标
+   * @param y 本控件坐标系下的纵坐标
+   * @return 开始拖动时为真，面板不会收到这次按下
+   */
+  bool on_mouse_press(MouseButton button, float x, float y) override;
+
+  /**
+   * 松开左键结束拖动。
+   * @param button 松开的按键
+   * @param x 本控件坐标系下的横坐标
+   * @param y 本控件坐标系下的纵坐标
+   * @return 结束拖动时为真
+   */
+  bool on_mouse_release(MouseButton button, float x, float y) override;
 
 public:
-  void paint(SkCanvas *canvas) override {
+  void paint(Canvas *canvas) override {
     if (!handle_visible_ || children_.size() < 2) return;
-    canvas->drawRect(
-      SkRect::MakeXYWH(
+    canvas->draw_rect(
+      Rect::make_xywh(
         std::min(split_position_, width()) - handle_width_ / 2.f, 0, handle_width_, height()
       ),
       paint_
@@ -197,6 +176,13 @@ private:
     return max_left_width_ > 0.0f ? max_left_width_ : std::numeric_limits<float>::infinity();
   }
 
+  /**
+   * 指针在分隔条的命中范围内时分隔条加粗、指针换成水平调整，否则两者都恢复。
+   * 本控件在两侧面板上也是悬停路径的外层，所以指针形状不能一次设好，必须随位置切换。
+   * @param near 指针是否在分隔条上
+   */
+  void set_near_handle(bool near);
+
   float split_position_ = 220.f;                    // 分割位置
   float min_left_width_ = 0.f;                      // 左侧面板最小宽度，0 表示无限制
   float max_left_width_ = 0.f;                      // 左侧面板最大宽度，0 表示无限制
@@ -204,11 +190,70 @@ private:
   static constexpr float kActiveHandleWidth = 5.f;  // 激活后的分割条宽度
   static constexpr float kHitZone = 3.f;            // 分割条额外命中范围
   float handle_width_ = kDefaultHandleWidth;        // 当前分割条宽度
-  bool dragging_ = false;                           // 是否从分隔条开始拖动
-  bool has_near_set_ = false;                       // 是否因靠近分割条而设置鼠标样式
-  bool handle_visible_ = true;                      // 是否绘制分隔条
-  SkPaint paint_;                                   // 分割条画笔
+  bool dragging_ = false;                           // 是否从分割条开始拖动
+  bool handle_visible_ = true;                      // 是否绘制分割条
+  Paint paint_;                                     // 分割条画笔
 };
+
+Splitter::Splitter(Widget *parent) :
+  MouseWidget(parent), paint_(PaintBuilder().set_color(colors::gray).build()) {
+  set_layout(new SplitterLayout());
+}
+
+bool Splitter::intercept_children(const float x, const float y) {
+  static_cast<void>(y);
+  return near_handle(x);
+}
+
+void Splitter::on_mouse_enter(const float x, const float y) {
+  static_cast<void>(y);
+  // 指针直接落在分隔条上时可能没有移动事件，按进入的位置同步一次
+  set_near_handle(near_handle(x));
+}
+
+void Splitter::on_mouse_leave(const float x, const float y) {
+  static_cast<void>(x);
+  static_cast<void>(y);
+  // 按住分隔条拖出命中范围后分隔条仍然加粗、指针保持调整形状，直到松开
+  if (dragging_) return;
+  set_near_handle(false);
+}
+
+bool Splitter::on_mouse_move(const float x, const float y) {
+  static_cast<void>(y);
+  if (dragging_) {
+    set_split_position(std::min(x, std::min(configured_max_left(), width())));
+    return true;
+  }
+  set_near_handle(near_handle(x));
+  return false;
+}
+
+bool Splitter::on_mouse_press(const MouseButton button, const float x, const float y) {
+  static_cast<void>(y);
+  // 只有指针停在分隔条上时本控件才会收到按下，面板上的按下直接由面板处理
+  if (button != MouseButton::Left || dragging_ || !near_handle(x)) return false;
+  dragging_ = true;
+  set_near_handle(true);
+  return true;
+}
+
+bool Splitter::on_mouse_release(const MouseButton button, const float x, const float y) {
+  static_cast<void>(y);
+  if (button != MouseButton::Left || !dragging_) return false;
+  dragging_ = false;
+  set_near_handle(near_handle(x));
+  return true;
+}
+
+void Splitter::set_near_handle(const bool near) {
+  const float next_width = near ? kActiveHandleWidth : kDefaultHandleWidth;
+  if (handle_width_ != next_width) {
+    handle_width_ = next_width;
+    request_repaint();
+  }
+  set_cursor(near ? std::optional(CursorShape::HResize) : std::nullopt);
+}
 
 void SplitterLayout::apply(Widget &parent) const {
   const auto &children = parent.children();
@@ -235,19 +280,19 @@ void SplitterLayout::apply(Widget &parent) const {
     const auto vertical = child.vertical_alignment();
     const auto width = constraints.clamp_width(
       horizontal == HorizontalAlignment::Stretch ? available_width :
-                                                   std::min(available_width, desired.width())
+                                                   std::min(available_width, desired.width)
     );
     const auto height = constraints.clamp_height(
       vertical == VerticalAlignment::Stretch ? available_height :
-                                               std::min(available_height, desired.height())
+                                               std::min(available_height, desired.height)
     );
     const auto x = panel_x + margin.left + calc_aligned_offset(horizontal, available_width, width);
     const auto y = margin.top + calc_aligned_offset(vertical, available_height, height);
-    child.apply_layout_geometry(SkRect::MakeXYWH(x, y, width, height));
+    child.apply_layout_geometry(Rect::make_xywh(x, y, width, height));
   }
 }
 
-SkSize SplitterLayout::measure(const Widget &parent) const {
+Size SplitterLayout::measure(const Widget &parent) const {
   float width = 0.f;
   float height = 0.f;
   const auto &children = parent.children();
@@ -258,11 +303,11 @@ SkSize SplitterLayout::measure(const Widget &parent) const {
     const auto desired = child.desired_size();
     const auto margin = child.margin();
     const auto &constraints = child.size_constraints();
-    width += std::max(0.f, constraints.clamp_width(desired.width()) + margin.left + margin.right);
+    width += std::max(0.f, constraints.clamp_width(desired.width) + margin.left + margin.right);
     height =
-      std::max(height, constraints.clamp_height(desired.height()) + margin.top + margin.bottom);
+      std::max(height, constraints.clamp_height(desired.height) + margin.top + margin.bottom);
   }
-  return SkSize::Make(width, height);
+  return Size::make(width, height);
 }
 
-} // namespace ui::components
+} // namespace yuri::ui::components
