@@ -6,10 +6,10 @@ export module yuri.ui.dsl:progress_bar;
 
 import std;
 import :base;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 进度条节点。 */
 class ProgressBarNode final : public NodeBase {
@@ -34,13 +34,13 @@ public:
    * @param track 轨道颜色
    * @param fill 填充颜色
    */
-  ProgressBarNode &&colors(skia::SkColor track, skia::SkColor fill) && noexcept;
+  ProgressBarNode &&colors(graphics::Color track, graphics::Color fill) && noexcept;
 
   /**
    * 把填充颜色绑定到属性，轨道颜色沿用 colors 或默认值。
    * @param property 填充颜色属性，生命周期须长于控件
    */
-  ProgressBarNode &&fill(Property<skia::SkColor> &property) && noexcept;
+  ProgressBarNode &&fill(Property<graphics::Color> &property) && noexcept;
 
   /**
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
@@ -56,19 +56,19 @@ public:
   Create take() &&;
 
 private:
-  std::optional<float> progress_;                                 // 固定进度
-  Property<float> *progress_binding_ = nullptr;          // 进度属性
-  std::optional<std::pair<skia::SkColor, skia::SkColor>> colors_; // 轨道和填充颜色
-  Property<skia::SkColor> *fill_binding_ = nullptr;      // 填充颜色属性
-  detail::RefSlot<components::ProgressBar> ref_;                     // 控件指针回写槽位
+  std::optional<float> progress_;                                                 // 固定进度
+  Property<float> *progress_binding_ = nullptr;                                   // 进度属性
+  std::optional<std::pair<graphics::Color, graphics::Color>> colors_; // 轨道和填充颜色
+  Property<graphics::Color> *fill_binding_ = nullptr;                       // 填充颜色属性
+  detail::RefSlot<components::ProgressBar> ref_; // 控件指针回写槽位
 };
 
 /** 创建进度条节点。 */
 ProgressBarNode ProgressBar();
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 ProgressBarNode &&ProgressBarNode::progress(const float value) && noexcept {
   progress_ = value;
@@ -82,13 +82,15 @@ ProgressBarNode &&ProgressBarNode::progress(Property<float> &property) && noexce
   return std::move(*this);
 }
 
-ProgressBarNode &&
-ProgressBarNode::colors(const skia::SkColor track, const skia::SkColor fill) && noexcept {
+ProgressBarNode &&ProgressBarNode::colors(
+  const graphics::Color track,
+  const graphics::Color fill
+) && noexcept {
   colors_ = std::pair { track, fill };
   return std::move(*this);
 }
 
-ProgressBarNode &&ProgressBarNode::fill(Property<skia::SkColor> &property) && noexcept {
+ProgressBarNode &&ProgressBarNode::fill(Property<graphics::Color> &property) && noexcept {
   fill_binding_ = &property;
   return std::move(*this);
 }
@@ -110,7 +112,7 @@ Create ProgressBarNode::take() && {
       });
     }
     if (fill_binding) {
-      self->bind(*fill_binding, [self, track](const skia::SkColor color) {
+      self->bind(*fill_binding, [self, track](const graphics::Color color) {
         self->set_colors(track, color);
       });
     }
@@ -124,4 +126,4 @@ ProgressBarNode ProgressBar() {
   return ProgressBarNode();
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

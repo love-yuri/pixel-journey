@@ -6,11 +6,10 @@ export module yuri.ui.dsl:scroll_area;
 
 import std;
 import :base;
-import yuri.skia.api;
 import yuri.ui.layout.core;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 滚动区域节点。 */
 class ScrollAreaNode final : public NodeBase {
@@ -67,18 +66,18 @@ public:
   Create take() &&;
 
 private:
-  float spacing_ = 0.0f;                     // 子控件间距
-  std::optional<layout::Insets> padding_;    // 内容内边距
-  std::vector<Create> children_;             // 子控件创建函数
+  float spacing_ = 0.0f;                        // 子控件间距
+  std::optional<layout::Insets> padding_;       // 内容内边距
+  std::vector<Create> children_;                // 子控件创建函数
   detail::RefSlot<components::ScrollArea> ref_; // 控件指针回写槽位
 };
 
 /** 创建滚动区域节点。 */
 ScrollAreaNode ScrollArea();
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 ScrollAreaNode &&ScrollAreaNode::spacing(const float value) && noexcept {
   spacing_ = std::max(0.0f, value);
@@ -123,4 +122,4 @@ ScrollAreaNode ScrollArea() {
   return ScrollAreaNode();
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

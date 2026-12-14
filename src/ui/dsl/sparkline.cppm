@@ -6,10 +6,10 @@ export module yuri.ui.dsl:sparkline;
 
 import std;
 import :base;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 折线趋势节点。 */
 class SparklineNode final : public NodeBase {
@@ -42,9 +42,12 @@ public:
    * @param grid 网格颜色
    * @param reference 参考线颜色
    */
-  SparklineNode &&
-  colors(skia::SkColor line, skia::SkColor fill, skia::SkColor grid, skia::SkColor reference)
-    && noexcept;
+  SparklineNode &&colors(
+    graphics::Color line,
+    graphics::Color fill,
+    graphics::Color grid,
+    graphics::Color reference
+  ) && noexcept;
 
   /**
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
@@ -61,28 +64,27 @@ public:
 
 private:
   struct Colors {
-    skia::SkColor line;      // 曲线颜色
-    skia::SkColor fill;      // 填充颜色
-    skia::SkColor grid;      // 网格颜色
-    skia::SkColor reference; // 参考线颜色
+    graphics::Color line;      // 曲线颜色
+    graphics::Color fill;      // 填充颜色
+    graphics::Color grid;      // 网格颜色
+    graphics::Color reference; // 参考线颜色
   };
 
   Property<std::vector<float>> *samples_ = nullptr; // 采样数据属性
-  std::optional<float> reference_;                           // 参考线数值
-  std::optional<float> min_scale_;                           // 纵轴最小上限
-  std::optional<Colors> colors_;                             // 颜色
-  detail::RefSlot<components::Sparkline> ref_;                  // 控件指针回写槽位
+  std::optional<float> reference_;                  // 参考线数值
+  std::optional<float> min_scale_;                  // 纵轴最小上限
+  std::optional<Colors> colors_;                    // 颜色
+  detail::RefSlot<components::Sparkline> ref_;      // 控件指针回写槽位
 };
 
 /** 创建折线趋势节点。 */
 SparklineNode Sparkline();
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
-SparklineNode &&
-SparklineNode::samples(Property<std::vector<float>> &property) && noexcept {
+SparklineNode &&SparklineNode::samples(Property<std::vector<float>> &property) && noexcept {
   samples_ = &property;
   return std::move(*this);
 }
@@ -98,10 +100,10 @@ SparklineNode &&SparklineNode::min_scale(const float value) && noexcept {
 }
 
 SparklineNode &&SparklineNode::colors(
-  const skia::SkColor line,
-  const skia::SkColor fill,
-  const skia::SkColor grid,
-  const skia::SkColor reference
+  const graphics::Color line,
+  const graphics::Color fill,
+  const graphics::Color grid,
+  const graphics::Color reference
 ) && noexcept {
   colors_ = Colors { line, fill, grid, reference };
   return std::move(*this);
@@ -135,4 +137,4 @@ SparklineNode Sparkline() {
   return SparklineNode();
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

@@ -2,10 +2,10 @@ export module yuri.ui.dsl:avatar;
 
 import std;
 import :base;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 头像节点。 */
 class AvatarNode final : public NodeBase {
@@ -29,14 +29,17 @@ public:
    * @param background 占位背景色
    * @param foreground 占位文字颜色
    */
-  AvatarNode &&
-  colors(skia::SkColor ring, skia::SkColor background, skia::SkColor foreground) && noexcept;
+  AvatarNode &&colors(
+    graphics::Color ring,
+    graphics::Color background,
+    graphics::Color foreground
+  ) && noexcept;
 
   /**
    * 把头像图片绑定到图片属性，空图片时显示占位文字。
    * @param property 属性来源，生命周期须长于控件
    */
-  AvatarNode &&image(Property<skia::sk_sp<skia::SkImage>> &property) &&;
+  AvatarNode &&image(Property<graphics::ImagePtr> &property) &&;
 
   /**
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
@@ -53,9 +56,9 @@ public:
 
 private:
   struct Colors {
-    skia::SkColor ring;       // 外环颜色
-    skia::SkColor background; // 占位背景色
-    skia::SkColor foreground; // 占位文字颜色
+    graphics::Color ring;       // 外环颜色
+    graphics::Color background; // 占位背景色
+    graphics::Color foreground; // 占位文字颜色
   };
 
   float diameter_;                          // 头像直径
@@ -72,9 +75,9 @@ private:
  */
 AvatarNode Avatar(float diameter, float ring_width);
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 AvatarNode::AvatarNode(const float diameter, const float ring_width) noexcept :
   diameter_(diameter), ring_width_(ring_width) {
@@ -86,19 +89,19 @@ AvatarNode &&AvatarNode::fallback(const std::string_view text) && {
 }
 
 AvatarNode &&AvatarNode::colors(
-  const skia::SkColor ring,
-  const skia::SkColor background,
-  const skia::SkColor foreground
+  const graphics::Color ring,
+  const graphics::Color background,
+  const graphics::Color foreground
 ) && noexcept {
   colors_ = Colors { ring, background, foreground };
   return std::move(*this);
 }
 
-AvatarNode &&AvatarNode::image(Property<skia::sk_sp<skia::SkImage>> &property) && {
+AvatarNode &&AvatarNode::image(Property<graphics::ImagePtr> &property) && {
   return std::move(*this).bind([&property](Widget &widget) {
     const auto ptr = static_cast<components::Avatar *>(&widget);
     auto ref =
-      function_ref<void(skia::sk_sp<skia::SkImage>)>::from<&components::Avatar::set_image>(ptr);
+      function_ref<void(graphics::ImagePtr)>::from<&components::Avatar::set_image>(ptr);
     return property.bind(ref);
   });
 }
@@ -123,4 +126,4 @@ AvatarNode Avatar(const float diameter, const float ring_width) {
   return AvatarNode(diameter, ring_width);
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

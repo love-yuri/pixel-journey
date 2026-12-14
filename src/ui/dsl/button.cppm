@@ -5,7 +5,7 @@ import :base;
 import yuri.core;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 按钮节点。 */
 class ButtonNode final : public NodeBase {
@@ -86,9 +86,9 @@ ButtonNode PrimaryButton(std::string_view text);
  */
 ButtonNode SecondaryButton(std::string_view text);
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 ButtonNode::ButtonNode(const std::string_view text, const components::ButtonVariant variant) :
   text_(text), variant_(variant) {
@@ -135,4 +135,4 @@ ButtonNode SecondaryButton(const std::string_view text) {
   return ButtonNode(text, components::ButtonVariant::Default);
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

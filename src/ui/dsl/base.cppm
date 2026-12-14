@@ -5,12 +5,12 @@ module;
 export module yuri.ui.dsl:base;
 
 import std;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.layout.core;
 import yuri.ui.core;
 import yuri.core;
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 /**
  * 以 parent 为父控件创建并挂载控件，返回非空指针，所有权归 parent。
@@ -60,8 +60,7 @@ public:
    * @throws std::logic_error 槽位已经设置
    */
   template <typename T>
-    requires std::derived_from<T, Widget>
-             && (std::same_as<W, Widget> || RefTarget<T, W>)
+    requires std::derived_from<T, Widget> && (std::same_as<W, Widget> || RefTarget<T, W>)
   void set(T *&out) {
     if (assign_) {
       throw std::logic_error("每个界面节点只能设置一个 ref");
@@ -123,7 +122,7 @@ export struct CommonProps {
   std::optional<bool> visible;                                     // 可见性
   std::optional<layout::HorizontalAlignment> horizontal_alignment; // 水平对齐
   std::optional<layout::VerticalAlignment> vertical_alignment;     // 垂直对齐
-  std::optional<skia::SkSize> fixed_size;                          // 固定尺寸
+  std::optional<graphics::Size> fixed_size;                  // 固定尺寸
   std::vector<BindingFn> bindings_;                                // 绑定函数列表
 
   /**
@@ -193,7 +192,7 @@ public:
    */
   template <detail::MutableRvalue Self>
   Self &&fixed_size(this Self &&self, const float width, const float height) {
-    self.props_.fixed_size = skia::SkSize::Make(width, height);
+    self.props_.fixed_size = graphics::Size::make(width, height);
     return std::move(self);
   }
 
@@ -354,7 +353,7 @@ public:
   Create take() &&;
 
 private:
-  Create create_;                        // 自定义控件创建函数
+  Create create_;               // 自定义控件创建函数
   detail::RefSlot<Widget> ref_; // 控件指针回写槽位
 };
 
@@ -372,9 +371,9 @@ export Custom custom(Create create);
  */
 export std::string dump(const Widget &root);
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 /**
  * 读取控件的动态类型名，去除编译器附加的类型和模块标记。
@@ -441,7 +440,7 @@ void CommonProps::apply(Widget &widget) noexcept {
   if (min_height) widget.set_min_height(*min_height);
   if (max_height) widget.set_max_height(*max_height);
   if (flex) widget.set_flex(*flex);
-  if (fixed_size) widget.set_fixed_size(fixed_size->width(), fixed_size->height());
+  if (fixed_size) widget.set_fixed_size(fixed_size->width, fixed_size->height);
   if (visible) widget.set_visible(*visible);
   if (horizontal_alignment) widget.set_horizontal_alignment(*horizontal_alignment);
   if (vertical_alignment) widget.set_vertical_alignment(*vertical_alignment);
@@ -481,4 +480,4 @@ std::string dump(const Widget &root) {
   return out;
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

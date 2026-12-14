@@ -5,7 +5,7 @@ import :base;
 import yuri.ui.layout;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 为通用控件配置水平或垂直盒布局的节点。 */
 class BoxNode final : public NodeBase {
@@ -98,9 +98,9 @@ HBox(const layout::Alignment alignment = { .horizontal = layout::HorizontalAlign
   return BoxNode(true, alignment);
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 BoxNode::BoxNode(const bool horizontal, const layout::Alignment alignment) noexcept :
   horizontal_(horizontal), alignment_(alignment) {
@@ -150,4 +150,4 @@ void BoxNode::mount(Widget *target) && {
   ref.assign(target);
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

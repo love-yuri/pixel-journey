@@ -2,11 +2,11 @@ export module yuri.ui.dsl:border;
 
 import std;
 import :base;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.layout.core;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 卡片容器节点，最多容纳一个子节点。 */
 class BorderNode final : public NodeBase {
@@ -15,14 +15,14 @@ public:
    * 设置背景颜色。
    * @param value 背景颜色
    */
-  BorderNode &&background(skia::SkColor value) && noexcept;
+  BorderNode &&background(graphics::Color value) && noexcept;
 
   /**
    * 设置边框颜色和宽度。
    * @param color 边框颜色
    * @param width 非负的边框宽度，0 表示不绘制边框
    */
-  BorderNode &&border(skia::SkColor color, float width = 1.0f) && noexcept;
+  BorderNode &&border(graphics::Color color, float width = 1.0f) && noexcept;
 
   /**
    * 设置圆角半径。
@@ -79,28 +79,28 @@ public:
   Create take() &&;
 
 private:
-  std::optional<skia::SkColor> color_;        // 背景颜色
-  std::optional<skia::SkColor> border_color_; // 边框颜色
-  std::optional<float> border_width_;         // 边框宽度
-  std::optional<float> radius_;               // 圆角半径
-  std::optional<layout::Insets> padding_;     // 内边距
-  Create child_;                              // 可选子控件的创建函数
-  detail::RefSlot<components::Border> ref_;      // 控件指针回写槽位
+  std::optional<graphics::Color> color_;        // 背景颜色
+  std::optional<graphics::Color> border_color_; // 边框颜色
+  std::optional<float> border_width_;                 // 边框宽度
+  std::optional<float> radius_;                       // 圆角半径
+  std::optional<layout::Insets> padding_;             // 内边距
+  Create child_;                                      // 可选子控件的创建函数
+  detail::RefSlot<components::Border> ref_;           // 控件指针回写槽位
 };
 
 /** 创建卡片容器节点。 */
 BorderNode Border();
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
-BorderNode &&BorderNode::background(const skia::SkColor value) && noexcept {
+BorderNode &&BorderNode::background(const graphics::Color value) && noexcept {
   color_ = value;
   return std::move(*this);
 }
 
-BorderNode &&BorderNode::border(const skia::SkColor color, const float width) && noexcept {
+BorderNode &&BorderNode::border(const graphics::Color color, const float width) && noexcept {
   border_color_ = color;
   border_width_ = width;
   return std::move(*this);
@@ -154,4 +154,4 @@ BorderNode Border() {
   return BorderNode();
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

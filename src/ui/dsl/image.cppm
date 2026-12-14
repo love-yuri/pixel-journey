@@ -2,10 +2,10 @@ export module yuri.ui.dsl:image;
 
 import std;
 import :base;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 图片节点，图片来源可选，留空时创建暂无内容的图片控件。 */
 class ImageNode final : public NodeBase {
@@ -14,7 +14,7 @@ public:
    * 设置已解码的图片，供多个控件复用；空指针表示不显示内容。
    * @param image 已解码的图片
    */
-  ImageNode &&image(skia::sk_sp<skia::SkImage> image) && noexcept;
+  ImageNode &&image(graphics::ImagePtr image) && noexcept;
 
   /**
    * 从编码后的图片数据解码，替换已设置的图片。
@@ -42,21 +42,21 @@ public:
   Create take() &&;
 
 private:
-  std::optional<skia::sk_sp<skia::SkImage>> image_; // 已解码的图片
-  std::optional<std::string> data_;                 // 编码的图片数据
-  std::optional<float> radius_;                     // 圆角半径
-  detail::RefSlot<components::Image> ref_;          // 控件指针回写槽位
+  std::optional<graphics::ImagePtr> image_; // 已解码的图片
+  std::optional<std::string> data_;               // 编码的图片数据
+  std::optional<float> radius_;                   // 圆角半径
+  detail::RefSlot<components::Image> ref_;        // 控件指针回写槽位
 };
 
 /** 创建图片节点。 */
 ImageNode Image();
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
-ImageNode &&ImageNode::image(const skia::sk_sp<skia::SkImage> image) && noexcept {
-  image_ = image;
+ImageNode &&ImageNode::image(graphics::ImagePtr image) && noexcept {
+  image_ = std::move(image);
   data_.reset();
   return std::move(*this);
 }
@@ -93,4 +93,4 @@ ImageNode Image() {
   return ImageNode();
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

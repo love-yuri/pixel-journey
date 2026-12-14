@@ -9,7 +9,7 @@ import :base;
 import yuri.ui.layout;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 为通用控件配置等分网格布局的节点。 */
 class GridNode final : public NodeBase {
@@ -75,9 +75,9 @@ private:
  */
 GridNode Grid(int columns);
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 GridNode::GridNode(const int columns) noexcept : columns_(std::max(1, columns)) {
 }
@@ -118,4 +118,4 @@ GridNode Grid(const int columns) {
   return GridNode(columns);
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

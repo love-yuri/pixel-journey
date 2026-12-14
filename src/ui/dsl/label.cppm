@@ -2,13 +2,13 @@ export module yuri.ui.dsl:label;
 
 import std;
 import :base;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.layout.core;
 import yuri.ui.components;
 
-using namespace ui::components;
+using namespace yuri::ui::components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 文字节点。 */
 class TextNode final : public NodeBase {
@@ -29,7 +29,7 @@ public:
    * 设置文字颜色。
    * @param value 文字颜色
    */
-  TextNode &&color(skia::SkColor value) && noexcept;
+  TextNode &&color(graphics::Color value) && noexcept;
 
   /**
    * 设置文字在标签内的对齐方式。
@@ -60,16 +60,13 @@ public:
     requires std::invocable<Formatter &, const T &>
              && std::convertible_to<std::invoke_result_t<Formatter &, const T &>, std::string_view>
   TextNode &&text(Property<T> &property, Formatter formatter) && {
-    return std::move(*this).bind(
-      [&property, formatter = std::move(formatter)](Widget &widget) mutable {
-        auto *const label = static_cast<Label *>(&widget);
-        return property.bind(
-          [label, formatter = std::move(formatter)](const T &value) mutable {
-            label->set_text(std::invoke(formatter, value));
-          }
-        );
-      }
-    );
+    return std::move(*this).bind([&property,
+                                  formatter = std::move(formatter)](Widget &widget) mutable {
+      auto *const label = static_cast<Label *>(&widget);
+      return property.bind([label, formatter = std::move(formatter)](const T &value) mutable {
+        label->set_text(std::invoke(formatter, value));
+      });
+    });
   }
 
   /**
@@ -86,12 +83,12 @@ public:
   Create take() &&;
 
 private:
-  std::string text_;                              // 初始文字
-  std::optional<LabelRole> role_;         // label 角色
+  std::string text_;                               // 初始文字
+  std::optional<LabelRole> role_;                  // label 角色
   std::optional<float> font_size_;                 // 字号
-  std::optional<skia::SkColor> color_;             // 文字颜色
+  std::optional<graphics::Color> color_;     // 文字颜色
   std::optional<layout::Alignment> content_align_; // 内容对齐
-  detail::RefSlot<Label> ref_;            // 控件指针回写槽位
+  detail::RefSlot<Label> ref_;                     // 控件指针回写槽位
 };
 
 /**
@@ -100,9 +97,9 @@ private:
  */
 TextNode Label(std::string_view text);
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 TextNode::TextNode(const std::string_view text) : text_(text) {
 }
@@ -112,7 +109,7 @@ TextNode &&TextNode::size(const float font_size) && noexcept {
   return std::move(*this);
 }
 
-TextNode &&TextNode::color(const skia::SkColor value) && noexcept {
+TextNode &&TextNode::color(const graphics::Color value) && noexcept {
   color_ = value;
   return std::move(*this);
 }
@@ -129,7 +126,7 @@ TextNode &&TextNode::role(const LabelRole role) && noexcept {
 
 TextNode &&TextNode::text(Property<std::string> &property) && {
   return std::move(*this).bind([&property](Widget &widget) {
-    const auto ptr = static_cast<components::Label*>(&widget);
+    const auto ptr = static_cast<components::Label *>(&widget);
     auto ref = function_ref<void(std::string_view)>::from<&Label::set_text>(ptr);
     return property.bind(ref);
   });
@@ -158,4 +155,4 @@ TextNode Label(const std::string_view text) {
   return TextNode(text);
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

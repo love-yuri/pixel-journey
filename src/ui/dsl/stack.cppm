@@ -5,8 +5,7 @@ import :base;
 import yuri.ui.layout;
 import yuri.ui.components;
 
-
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 为通用控件配置堆叠布局的节点，同一时间只显示一个子节点。 */
 class StackNode final : public NodeBase {
@@ -63,9 +62,9 @@ private:
 /** 创建堆叠布局节点。 */
 StackNode Stack();
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
 StackNode &&StackNode::index(const std::size_t value) && noexcept {
   index_ = value;
@@ -109,4 +108,4 @@ StackNode Stack() {
   return StackNode();
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl

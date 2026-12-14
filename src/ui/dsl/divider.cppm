@@ -6,10 +6,10 @@ export module yuri.ui.dsl:divider;
 
 import std;
 import :base;
-import yuri.skia.api;
+import yuri.graphics.types;
 import yuri.ui.components;
 
-export namespace ui::dsl {
+export namespace yuri::ui::dsl {
 
 /** 分隔线节点。 */
 class DividerNode final : public NodeBase {
@@ -21,7 +21,7 @@ public:
    * 设置线条颜色。
    * @param value 线条颜色
    */
-  DividerNode &&color(skia::SkColor value) && noexcept;
+  DividerNode &&color(graphics::Color value) && noexcept;
 
   /**
    * 设置线条粗细。
@@ -43,19 +43,19 @@ public:
   Create take() &&;
 
 private:
-  std::optional<skia::SkColor> color_;       // 线条颜色
-  std::optional<float> thickness_;           // 线条粗细
-  detail::RefSlot<components::Divider> ref_; // 控件指针回写槽位
+  std::optional<graphics::Color> color_; // 线条颜色
+  std::optional<float> thickness_;             // 线条粗细
+  detail::RefSlot<components::Divider> ref_;   // 控件指针回写槽位
 };
 
 /** 创建水平分隔线节点。 */
 DividerNode Divider();
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
 
-namespace ui::dsl {
+namespace yuri::ui::dsl {
 
-DividerNode &&DividerNode::color(const skia::SkColor value) && noexcept {
+DividerNode &&DividerNode::color(const graphics::Color value) && noexcept {
   color_ = value;
   return std::move(*this);
 }
@@ -82,4 +82,4 @@ DividerNode Divider() {
   return DividerNode();
 }
 
-} // namespace ui::dsl
+} // namespace yuri::ui::dsl
