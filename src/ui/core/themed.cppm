@@ -4,7 +4,7 @@ import std;
 import yuri.core;
 import yuri.ui.theme;
 
-export namespace ui {
+export namespace yuri::ui {
 
 /** 样式来源标记。 */
 enum class StyleSource : unsigned char {
@@ -45,10 +45,9 @@ public:
 protected:
   /** 创建混入并订阅主题变更。 */
   Themed() {
-    theme_conn_ =
-      theme::theme_changed().connect([this](const theme::Theme &) {
-        on_theme_changed();
-      });
+    theme_conn_ = theme::theme_changed().connect([this](const theme::Theme &) {
+      on_theme_changed();
+    });
   }
 
   Style style_ {};                                              // 样式快照
@@ -86,4 +85,4 @@ private:
   Connection theme_conn_; // 主题订阅连接，最后析构
 };
 
-} // namespace ui
+} // namespace yuri::ui

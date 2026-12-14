@@ -3,25 +3,55 @@
 //
 export module yuri.ui.core:widget_base;
 
-import :window_base;
-import yuri.skia.api;
+import yuri.graphics;
 import yuri.ui.layout.core;
 import yuri.ui.animation;
+import yuri.ui.runtime;
 import yuri.core;
 import std;
 
-using namespace skia;
-using namespace ui::layout;
-using namespace ui::animation;
+using namespace yuri::graphics;
+using namespace yuri::ui::layout;
+using namespace yuri::ui::animation;
 
-export namespace ui {
+namespace yuri::ui {
+
+export class Widget;     // 控件基类，定义见下
+export class WindowBase; // 控件树宿主，定义在 :window_base
 
 /**
- * 控件基类
+ * 把控件树挂到宿主上，宿主为空指针时摘除。
+ * 摘除时原宿主丢弃这棵树里全部控件的鼠标状态，之后不再向它们分发事件。
+ * @param root 子树的根控件
+ * @param host 目标宿主，空指针表示脱离宿主
+ */
+void attach_tree(Widget &root, WindowBase *host) noexcept;
+
+/**
+ * 控件即将销毁：让所属宿主丢弃它的悬停和按键捕获状态，不产生回调。
+ * @param widget 即将销毁的控件
+ */
+void forget_widget(const Widget &widget) noexcept;
+
+/**
+ * 取得控件所属宿主的帧请求入口，未挂载时返回空指针。
+ * 内容变化和动画推进都通过它请求宿主重绘。
+ * @param widget 需要重绘的控件
+ * @return 宿主的帧请求入口
+ */
+AnimationSink *frame_sink(const Widget &widget) noexcept;
+
+} // namespace yuri::ui
+
+export namespace yuri::ui {
+
+/**
+ * 控件基类：只负责几何、布局、绘制和父子关系。
+ * 控件本身不参与鼠标分发；需要鼠标的控件继承 MouseWidget。
  */
 class Widget {
 public:
-  /** 销毁控件及其子控件，并解除父控件持有的事件状态指针。 */
+  /** 销毁控件及其子控件，并让所属宿主丢弃它们的鼠标状态。 */
   virtual ~Widget();
 
   /**
@@ -37,53 +67,53 @@ public:
   /**
    * 获取父控件坐标系中的命中检测边界，不包含外边距。
    */
-  [[nodiscard]] SkRect hit_test_bounds() const noexcept {
-    return SkRect::MakeXYWH(x_, y_, width_, height_);
+  [[nodiscard]] inline Rect hit_test_bounds() const noexcept {
+    return Rect::make_xywh(x_, y_, width_, height_);
   }
 
   /**
    * 控件宽度
    */
-  [[nodiscard]] float width() const noexcept {
+  [[nodiscard]] inline float width() const noexcept {
     return width_;
   }
 
   /**
    * 控件x坐标
    */
-  [[nodiscard]] float x() const noexcept {
+  [[nodiscard]] inline float x() const noexcept {
     return x_;
   }
 
   /**
    * 控件y坐标
    */
-  [[nodiscard]] float y() const noexcept {
+  [[nodiscard]] inline float y() const noexcept {
     return y_;
   }
 
   /**
    * 控件高度
    */
-  [[nodiscard]] float height() const noexcept {
+  [[nodiscard]] inline float height() const noexcept {
     return height_;
   }
 
   /** 获取控件本地边界，以 (0, 0) 为原点，不包含外边距。 */
-  [[nodiscard]] SkRect local_bounds() const noexcept {
-    return SkRect::MakeWH(width_, height_);
+  [[nodiscard]] inline Rect local_bounds() const noexcept {
+    return Rect::make_wh(width_, height_);
   }
 
   /**
    * 获取该控件所有子控件
    * @return child 合集
    */
-  [[nodiscard]] std::vector<Widget *> &children() noexcept {
+  [[nodiscard]] inline std::vector<Widget *> &children() noexcept {
     return children_;
   }
 
   /** 获取子控件列表的只读视图。 */
-  [[nodiscard]] const std::vector<Widget *> &children() const noexcept {
+  [[nodiscard]] inline const std::vector<Widget *> &children() const noexcept {
     return children_;
   }
 
@@ -97,7 +127,7 @@ public:
    * 获取外边距，默认四边均为零。
    * @return 父布局在控件周围预留的间距
    */
-  [[nodiscard]] Insets margin() const noexcept {
+  [[nodiscard]] inline Insets margin() const noexcept {
     return margin_;
   }
 
@@ -105,20 +135,20 @@ public:
    * 获取控件尺寸约束
    * @return 约束合集
    */
-  [[nodiscard]] const SizeConstraints &size_constraints() const noexcept {
+  [[nodiscard]] inline const SizeConstraints &size_constraints() const noexcept {
     return size_constraints_;
   }
 
   /** 获取经过尺寸约束的期望尺寸，不包含外边距，不依赖上一次排列结果。 */
-  [[nodiscard]] SkSize desired_size() const;
+  [[nodiscard]] Size desired_size() const;
 
   /** 获取显式期望宽度，空值表示根据内容自动测量。 */
-  [[nodiscard]] std::optional<float> preferred_width() const noexcept {
+  [[nodiscard]] inline std::optional<float> preferred_width() const noexcept {
     return preferred_width_;
   }
 
   /** 获取显式期望高度，空值表示根据内容自动测量。 */
-  [[nodiscard]] std::optional<float> preferred_height() const noexcept {
+  [[nodiscard]] inline std::optional<float> preferred_height() const noexcept {
     return preferred_height_;
   }
 
@@ -149,7 +179,7 @@ public:
    * 在交叉轴为水平的布局（如 VBox）中决定控件在槽位内的水平摆放；
    * 主轴为水平的布局（如 HBox）中该属性通常不起作用。
    */
-  [[nodiscard]] HorizontalAlignment horizontal_alignment() const noexcept {
+  [[nodiscard]] inline HorizontalAlignment horizontal_alignment() const noexcept {
     return horizontal_;
   }
 
@@ -158,7 +188,7 @@ public:
    * 在交叉轴为垂直的布局（如 HBox）中决定控件在槽位内的垂直摆放；
    * 主轴为垂直的布局（如 VBox）中该属性通常不起作用。
    */
-  [[nodiscard]] VerticalAlignment vertical_alignment() const noexcept {
+  [[nodiscard]] inline VerticalAlignment vertical_alignment() const noexcept {
     return vertical_;
   }
 
@@ -177,7 +207,7 @@ public:
   void set_vertical_alignment(VerticalAlignment alignment) noexcept;
 
   /** 获取控件在弹性布局中的伸缩权重，默认 1。 */
-  [[nodiscard]] float flex() const noexcept {
+  [[nodiscard]] inline float flex() const noexcept {
     return flex_;
   }
 
@@ -190,7 +220,7 @@ public:
   /**
    * 是否显示控件
    */
-  [[nodiscard]] bool visible() const noexcept {
+  [[nodiscard]] inline bool visible() const noexcept {
     return visible_;
   }
 
@@ -217,29 +247,36 @@ public:
   }
 
   /**
-   * 获取当前控件所属指针
-   * @return 窗口指针
+   * 获取当前控件所属的窗口，未挂载到窗口时抛出异常。
+   * @return 窗口
+   * @throws std::runtime_error 控件没有挂载到任何窗口
    */
-  [[nodiscard]] WindowBase *window();
+  [[nodiscard]] WindowBase &window() const;
 
   /**
-   * 获取当前控件所属窗口，未挂载到窗口时返回空指针。
+   * 获取当前控件所属的窗口，未挂载到窗口时返回空指针。
    * @return 窗口指针，未挂载时为空
    */
-  [[nodiscard]] WindowBase *attached_window() noexcept;
+  [[nodiscard]] inline WindowBase *attached_window() const noexcept {
+    return host_;
+  }
 
   /**
    * 获取控件的事件连接作用域，控件销毁时断开其中全部连接。
    * @return 连接作用域
    */
-  [[nodiscard]] Scope &events() noexcept {
+  [[nodiscard]] inline Scope &events() noexcept {
     return scope_;
   }
 
   /**
-   * 坐标是否被控件包含
+   * 控件是否包含父控件坐标系中的点。
+   * 鼠标命中检测对每个候选控件调用它，inline 不能省：命名模块里类内定义的成员函数不再隐式 inline，
+   * 别的模块单元（包括同模块的 mouse_router 分区）只拿到声明，每扫描一个兄弟控件就多一次函数调用。
    */
-  [[nodiscard]] bool contains(float x, float y) const;
+  [[nodiscard]] inline bool contains(const float x, const float y) const noexcept {
+    return x >= x_ && x < x_ + width_ && y >= y_ && y < y_ + height_;
+  }
 
   /**
    * 移除布局
@@ -250,7 +287,7 @@ public:
    * 设置手动几何状态，不改变期望尺寸；父控件有布局时由布局管理几何状态。
    * @param rect 控件所占rect，基于父控件
    */
-  void set_geometry(const SkRect &rect) noexcept;
+  void set_geometry(const Rect &rect) noexcept;
 
   /**
    * 设置控件几何状态
@@ -265,7 +302,7 @@ public:
    * 提交布局策略已计算完成的几何，并在几何变化时标记布局失效。
    * @param rect 相对于父控件内容区域的几何信息
    */
-  void apply_layout_geometry(const SkRect &rect) noexcept;
+  void apply_layout_geometry(const Rect &rect) noexcept;
 
   /**
    * 设置四边相同的外边距，并触发父控件重新布局；手动几何不应用外边距。
@@ -360,7 +397,7 @@ public:
    * 移动控件位置
    * @param point 目标点
    */
-  void move(const SkPoint &point) noexcept;
+  void move(const Point &point) noexcept;
 
   /**
    * 设置控件x坐标
@@ -375,13 +412,13 @@ public:
   /**
    * 控件长什么样？
    */
-  virtual void paint(SkCanvas *canvas) {
+  virtual void paint(Canvas *canvas) {
   }
 
   /**
    * 绘制所有控件
    */
-  virtual void render(SkCanvas *canvas);
+  virtual void render(Canvas *canvas);
 
   /**
    * 添加控件
@@ -411,13 +448,18 @@ public:
    */
   void update_layout();
 
+  /** 控件或其子控件是否需要重新布局。 */
+  [[nodiscard]] inline bool is_layout_dirty() const noexcept {
+    return layout_dirty_ != LayoutDirty::None;
+  }
+
   /**
    * 更新孩子布局
    */
   virtual void layout_children();
 
   /**
-   * 开启一段动画
+   * 开启一段动画。动画每推进一帧都会请求所属窗口重绘，动画结束时请求最后一帧。
    * @tparam ptr 成员函数指针
    * @tparam T 参数类型
    * @param from 起始值
@@ -429,12 +471,17 @@ public:
   void start_animation(const T &from, const T &to, float duration, Bezier &&...bezier) noexcept {
     using ClassType = meta::member_class_t<decltype(ptr)>;
     animation_manager->start<ptr>(
-      from, to, duration, std::forward<Bezier>(bezier)..., static_cast<ClassType *>(this)
+      from,
+      to,
+      duration,
+      std::forward<Bezier>(bezier)...,
+      static_cast<ClassType *>(this),
+      frame_sink(*this)
     );
   }
 
   /**
-   * 开启一段动画
+   * 开启一段动画。动画每推进一帧都会请求所属窗口重绘，动画结束时请求最后一帧。
    * @tparam T 参数类型
    * @param from 起始值
    * @param to 目标值
@@ -450,7 +497,9 @@ public:
     T *value,
     Bezier &&...bezier
   ) noexcept {
-    animation_manager->start(from, to, duration, value, std::forward<Bezier>(bezier)...);
+    animation_manager->start(
+      from, to, duration, value, std::forward<Bezier>(bezier)..., frame_sink(*this)
+    );
   }
 
   /**
@@ -540,141 +589,15 @@ protected:
   VerticalAlignment vertical_ = VerticalAlignment::Stretch;       // 垂直对齐
   float flex_ = 1.0f;                                             // 弹性伸缩权重
 
-  /**
-   * 是否位于当前 hover 路径上
-   */
-  bool visible_ = true;
-
-  /**
-   * 是否正在被hover - 自动修改
-   * 判断鼠标是否在控件内，该属性自动修改，无需手动赋值
-   */
-  bool hovered_ = false;
-
-  /**
-   * 是否正在被鼠标左键按下，由分发逻辑自动维护
-   */
-  bool pressed_ = false;
-
-  /**
-   * 当前控件是否收到尚未松开的右键按下事件
-   */
-  bool right_pressed_ = false;
+  bool visible_ = true;        // 是否显示控件
+  bool mouse_handler_ = false; // 是否参与鼠标分发，由 MouseWidget 的构造函数设置
 
   /**
    * 测量内容的自然尺寸；默认委托布局测量，没有布局时取可见子控件占用尺寸的最大值。
    * 自定义控件可重写此函数，内容变化后应调用 mark_layout_dirty 使测量缓存失效。
    * @return 不包含自身外边距、未应用自身尺寸约束的内容尺寸
    */
-  [[nodiscard]] virtual SkSize measure_content() const;
-
-  /**
-   * 鼠标移动事件分发
-   * @param x x: 相对于控件左上角
-   * @param y y: 相对于控件左上角
-   */
-  virtual void mouse_move(float x, float y);
-
-  /**
-   * 鼠标左侧点击事件分发
-   * @param x 鼠标位置x: 相对于控件左上角
-   * @param y 鼠标位置y: 相对于控件左上角
-   */
-  virtual void mouse_left_pressed(float x, float y);
-
-  /**
-   * 鼠标左侧松开事件分发
-   * @param x 鼠标位置x: 相对于控件左上角
-   * @param y 鼠标位置y: 相对于控件左上角
-   */
-  virtual void mouse_left_released(float x, float y);
-
-  /**
-   * 鼠标右侧点击事件分发
-   * @param x 鼠标位置x: 相对于控件左上角
-   * @param y 鼠标位置y: 相对于控件左上角
-   */
-  virtual void mouse_right_pressed(float x, float y);
-
-  /**
-   * 鼠标右侧松开事件分发
-   * @param x 鼠标位置x: 相对于控件左上角
-   * @param y 鼠标位置y: 相对于控件左上角
-   */
-  virtual void mouse_right_released(float x, float y);
-
-  /**
-   * 鼠标滚轮事件分发
-   * @param x 鼠标位置x（相对于控件左上角）
-   * @param y 鼠标位置y（相对于控件左上角）
-   * @param delta_x 水平滚动量
-   * @param delta_y 垂直滚动量
-   */
-  virtual void mouse_wheel(float x, float y, float delta_x, float delta_y);
-
-  /**
-   * 鼠标移动事件
-   * @param x 鼠标当前位置 x
-   * @param y 相对于左上角
-   */
-  virtual void on_mouse_move(float x, float y) {
-  }
-
-  /**
-   * 鼠标进入
-   * @param x 鼠标当前位置 x
-   * @param y 鼠标当前位置 y
-   */
-  virtual void on_mouse_enter(float x, float y) {
-  }
-
-  /**
-   * 鼠标移出
-   * @param x 鼠标当前位置 x
-   * @param y 鼠标当前位置 y
-   */
-  virtual void on_mouse_leave(float x, float y) {
-  }
-
-  /**
-   * 鼠标左侧点击事件
-   * @param x 鼠标当前位置 x
-   * @param y 鼠标当前位置 y
-   */
-  virtual void on_mouse_left_pressed(float x, float y) {
-  }
-
-  /**
-   * 鼠标左侧松开事件
-   * @param x 鼠标当前位置 x
-   * @param y 鼠标当前位置 y
-   */
-  virtual void on_mouse_left_released(float x, float y) {
-  }
-
-  /**
-   * 鼠标右侧点击事件
-   * @param x 鼠标当前位置 x
-   * @param y 鼠标当前位置 y
-   */
-  virtual void on_mouse_right_pressed(float x, float y) {
-  }
-
-  /**
-   * 鼠标右侧松开事件
-   * @param x 鼠标当前位置 x
-   * @param y 鼠标当前位置 y
-   */
-  virtual void on_mouse_right_released(float x, float y) {
-  }
-
-  /**
-   * 鼠标滚轮事件
-   * @param delta_x 水平滚动量
-   * @param delta_y 垂直滚动量（正值向上，负值向下）
-   */
-  virtual void on_mouse_wheel(float delta_x, float delta_y) {
-  }
+  [[nodiscard]] virtual Size measure_content() const;
 
   /**
    * 标记脏区域
@@ -685,41 +608,31 @@ protected:
   /**
    * 仅请求所属窗口重绘，不触发布局失效；适用于随时间变化的纯绘制内容。
    */
-  void request_repaint();
+  void request_repaint() const;
 
-  /**
-   * 按实际命中结果更新整条 hover 路径，仅产生 enter / leave，不产生 move。
-   * 调用方应先确认当前控件已命中；平台入口负责在事件分发前调用。
-   * @param x 相对于控件左上角的横坐标
-   * @param y 相对于控件左上角的纵坐标
-   */
-  void update_hover_state(float x, float y);
-
-  /**
-   * 沿唯一 hover 路径递归清除悬浮状态，路径上已隐藏的控件也需要清理。
-   * @param x 相对于控件左上角的横坐标
-   * @param y 相对于控件左上角的纵坐标
-   */
-  void clear_hover_state(float x = 0.f, float y = 0.f);
+  /** 控件是否参与鼠标分发，只有 MouseWidget 及其派生类为真。 */
+  [[nodiscard]] inline bool has_mouse_handler() const noexcept {
+    return mouse_handler_;
+  }
 
 private:
-  friend class Layout<Widget>;                 // 允许布局基类访问控件内部状态
-  WindowBase *window_ = nullptr;               // 窗口指针
-  Widget *hovered_child_ = nullptr;            // hover 路径上的唯一直接子控件
-  Widget *mouse_capture_ = nullptr;            // 左键按下时捕获的直接子控件
-  Widget *right_mouse_capture_ = nullptr;      // 右键按下时捕获的直接子控件
-  std::optional<float> preferred_width_;       // 显式期望宽度，空值时自动测量
-  std::optional<float> preferred_height_;      // 显式期望高度，空值时自动测量
-  mutable std::optional<SkSize> desired_size_; // 经约束的测量缓存，几何变化不影响此值
-  Scope scope_;                                // 事件连接作用域，最后析构
+  friend class Layout<Widget>; // 允许布局基类访问控件内部状态
+  friend class MouseRouter;    // 路由器沿控件树做命中检测
+  friend void attach_tree(Widget &root, WindowBase *host) noexcept;
+  friend void forget_widget(const Widget &widget) noexcept;
+  friend AnimationSink *frame_sink(const Widget &widget) noexcept;
+
+  WindowBase *host_ = nullptr;               // 所属宿主，未挂载时为空
+  std::optional<float> preferred_width_;     // 显式期望宽度，空值时自动测量
+  std::optional<float> preferred_height_;    // 显式期望高度，空值时自动测量
+  mutable std::optional<Size> desired_size_; // 经约束的测量缓存，几何变化不影响此值
+  Scope scope_;                              // 事件连接作用域，最后析构
 
   /**
-   * 按绘制顺序从上到下查找唯一命中的直接子控件。
-   * @param x 内容区域中的横坐标
-   * @param y 内容区域中的纵坐标
-   * @return 命中的子控件，无命中时返回空指针
+   * 递归设置子树里全部控件的宿主，不通知原宿主。
+   * @param host 新的宿主
    */
-  [[nodiscard]] Widget *hit_test_child(float x, float y) const;
+  void set_host(WindowBase *host) noexcept;
 
   /** 解除并销毁当前覆盖层，析构期间覆盖层不再回调本控件。 */
   void release_overlay() noexcept;
@@ -728,6 +641,8 @@ private:
 void Widget::add_widget(Widget *widget) {
   widget->parent_ = this;
   children_.push_back(widget);
+  // 新挂上的子树可能已经带着后代，整棵子树都归到本控件的宿主
+  attach_tree(*widget, host_);
   mark_layout_dirty(LayoutDirty::Children);
 }
 
@@ -739,12 +654,12 @@ void Widget::remove_widget(Widget *widget) {
   // 覆盖层不进入 children_，单独摘除
   if (widget == overlay_) {
     overlay_ = nullptr;
-    if (hovered_child_ == widget) hovered_child_ = nullptr;
-    if (mouse_capture_ == widget) mouse_capture_ = nullptr;
-    if (right_mouse_capture_ == widget) right_mouse_capture_ = nullptr;
+    attach_tree(*widget, nullptr);
     widget->parent_ = nullptr;
     mark_layout_dirty(LayoutDirty::Children);
-    dispatcher.post([widget] { delete widget; });
+    dispatcher.post([widget] {
+      delete widget;
+    });
     return;
   }
 
@@ -756,12 +671,13 @@ void Widget::remove_widget(Widget *widget) {
   // 立即脱离控件树，本帧后续的布局、绘制、命中检测不再访问它；
   // 对象本身延迟到任务队列销毁，避免在事件/定时器回调里 delete this。
   children_.erase(it);
-  if (hovered_child_ == widget) hovered_child_ = nullptr;
-  if (mouse_capture_ == widget) mouse_capture_ = nullptr;
-  if (right_mouse_capture_ == widget) right_mouse_capture_ = nullptr;
+  // 脱离宿主的同时丢弃鼠标状态，延迟销毁期间不再收到任何事件
+  attach_tree(*widget, nullptr);
   widget->parent_ = nullptr;
   mark_layout_dirty(LayoutDirty::Children);
-  dispatcher.post([widget] { delete widget; });
+  dispatcher.post([widget] {
+    delete widget;
+  });
 }
 
 void Widget::remove_this() {
@@ -780,11 +696,12 @@ void Widget::set_overlay(Widget *overlay) noexcept {
   if (overlay_ != nullptr) {
     // 覆盖层挂到控件树上以找到所属窗口，但不进入子控件列表
     overlay_->parent_ = this;
+    attach_tree(*overlay_, host_);
   }
   mark_layout_dirty(LayoutDirty::Children);
 }
 
-void Widget::render(SkCanvas *canvas) {
+void Widget::render(Canvas *canvas) {
   canvas->save();
 
   // 变换到self_box
@@ -813,20 +730,21 @@ void Widget::mark_layout_dirty(const LayoutDirty reason) {
   desired_size_.reset();
   layout_dirty_ |= reason;
 
-  // 控件内容变化时立刻请求所属窗口重绘，事件循环可以按窗口调度刷新。
-  if (auto *const owner = attached_window()) {
-    owner->request_redraw();
+  // 传播标记：祖先的测量缓存可能在带病状态后被重新计算，所以每次都要清
+  for (auto *ancestor = parent_; ancestor != nullptr; ancestor = ancestor->parent_) {
+    ancestor->desired_size_.reset();
+    ancestor->layout_dirty_ |= LayoutDirty::Children;
   }
 
-  // 传播标记
-  if (parent_ != nullptr) {
-    parent_->mark_layout_dirty(LayoutDirty::Children);
+  // 控件内容变化时请求所属窗口重绘，整条链只请求一次
+  if (auto *const sink = frame_sink(*this)) {
+    sink->request_redraw();
   }
 }
 
-void Widget::request_repaint() {
-  if (auto *const owner = attached_window()) {
-    owner->request_redraw();
+void Widget::request_repaint() const {
+  if (auto *const sink = frame_sink(*this)) {
+    sink->request_redraw();
   }
 }
 
@@ -865,39 +783,23 @@ void Widget::release_overlay() noexcept {
   if (overlay == nullptr) {
     return;
   }
-
-  // 覆盖层可能正处于 hover 或鼠标捕获状态，先解除本控件持有的状态指针
-  if (hovered_child_ == overlay) {
-    hovered_child_ = nullptr;
-  }
-  if (mouse_capture_ == overlay) {
-    mouse_capture_ = nullptr;
-  }
-  if (right_mouse_capture_ == overlay) {
-    right_mouse_capture_ = nullptr;
-  }
+  // 覆盖层可能正处于悬停或按键捕获状态，先让宿主丢弃它们
+  attach_tree(*overlay, nullptr);
   overlay->parent_ = nullptr;
   delete overlay;
 }
 
 Widget::~Widget() {
+  // 让宿主丢弃整棵子树的鼠标状态；随后子控件析构时不再逐个通知宿主
+  if (host_ != nullptr) forget_widget(*this);
   for (auto *const child : children_) {
     // 本控件析构不需要再次处理自身
     child->parent_ = nullptr;
+    child->set_host(nullptr);
     delete child;
   }
   release_overlay();
   if (parent_) {
-    // 子控件可被单独销毁，父控件不能继续持有其事件状态指针。
-    if (parent_->hovered_child_ == this) {
-      parent_->hovered_child_ = nullptr;
-    }
-    if (parent_->mouse_capture_ == this) {
-      parent_->mouse_capture_ = nullptr;
-    }
-    if (parent_->right_mouse_capture_ == this) {
-      parent_->right_mouse_capture_ = nullptr;
-    }
     auto &v = parent_->children_;
     if (const auto it = std::ranges::find(v, this); it != v.end()) {
       v.erase(it);
@@ -929,35 +831,15 @@ Widget *Widget::root_widget() noexcept {
   return root;
 }
 
-WindowBase *Widget::window() {
+WindowBase &Widget::window() const {
   if (auto *const attached = attached_window()) {
-    return attached;
+    return *attached;
   }
 
-  throw std::runtime_error("Can not find a window!");
+  throw std::runtime_error("控件没有挂载到窗口！");
 }
 
-WindowBase *Widget::attached_window() noexcept {
-  if (window_) {
-    return window_;
-  }
-
-  auto *parent = parent_;
-  while (parent) {
-    if (auto *const attached = dynamic_cast<WindowBase *>(parent)) {
-      window_ = attached;
-      return attached;
-    }
-    parent = parent->parent_;
-  }
-  return nullptr;
-}
-
-bool Widget::contains(const float x, const float y) const {
-  return x >= x_ && x < x_ + width_ && y >= y_ && y < y_ + height_;
-}
-
-void Widget::set_geometry(const SkRect &rect) noexcept {
+void Widget::set_geometry(const Rect &rect) noexcept {
   if (parent_ && parent_->layout_ != nullptr) {
     return;
   }
@@ -967,12 +849,12 @@ void Widget::set_geometry(const SkRect &rect) noexcept {
 
 // clang-format off
 void Widget::set_geometry(const float x, const float y, const float width, const float height) noexcept {
-  set_geometry(SkRect::MakeXYWH(x, y, width, height));
+  set_geometry(Rect::make_xywh(x, y, width, height));
 }
 
 // clang-format on
 
-void Widget::apply_layout_geometry(const SkRect &rect) noexcept {
+void Widget::apply_layout_geometry(const Rect &rect) noexcept {
   if (x_ == rect.x() && y_ == rect.y() && width_ == rect.width() && height_ == rect.height()) {
     return;
   }
@@ -986,13 +868,13 @@ void Widget::apply_layout_geometry(const SkRect &rect) noexcept {
   mark_layout_dirty(LayoutDirty::Self);
 }
 
-SkSize Widget::desired_size() const {
+Size Widget::desired_size() const {
   if (!desired_size_) {
     const auto content =
-      preferred_width_ && preferred_height_ ? SkSize::MakeEmpty() : measure_content();
-    desired_size_ = SkSize::Make(
-      size_constraints_.clamp_width(preferred_width_.value_or(content.width())),
-      size_constraints_.clamp_height(preferred_height_.value_or(content.height()))
+      preferred_width_ && preferred_height_ ? Size::make_empty() : measure_content();
+    desired_size_ = Size::make(
+      size_constraints_.clamp_width(preferred_width_.value_or(content.width)),
+      size_constraints_.clamp_height(preferred_height_.value_or(content.height))
     );
   }
   return *desired_size_;
@@ -1002,7 +884,7 @@ SkSize Widget::desired_size() const {
  * 如果自身存在布局则通过布局计算期望值 比如 vbox等
  * 如果自身不存在则找到所有child里期望最高的
  */
-SkSize Widget::measure_content() const {
+Size Widget::measure_content() const {
   if (layout_) {
     return layout_->measure(*this);
   }
@@ -1012,10 +894,10 @@ SkSize Widget::measure_content() const {
     if (!child->visible()) continue;
     const auto desired = child->desired_size();
     const auto margin = child->margin();
-    width = std::max(width, desired.width() + margin.left + margin.right);
-    height = std::max(height, desired.height() + margin.top + margin.bottom);
+    width = std::max(width, desired.width + margin.left + margin.right);
+    height = std::max(height, desired.height + margin.top + margin.bottom);
   }
-  return { width, height };
+  return Size::make(width, height);
 }
 
 void Widget::clear_preferred_size() {
@@ -1152,8 +1034,8 @@ void Widget::move(const float x, const float y) noexcept {
   y_ = y;
 }
 
-void Widget::move(const SkPoint &point) noexcept {
-  move(point.x(), point.y());
+void Widget::move(const Point &point) noexcept {
+  move(point.x, point.y);
 }
 
 void Widget::set_x(const float x) noexcept {
@@ -1172,123 +1054,14 @@ void Widget::set_y(const float y) noexcept {
   y_ = y;
 }
 
-Widget *Widget::hit_test_child(const float x, const float y) const {
-  // 优先判定覆盖层
-  if (overlay_ && overlay_->visible_ && overlay_->contains(x, y)) {
-    return overlay_;
+void Widget::set_host(WindowBase *host) noexcept {
+  host_ = host;
+  for (auto *const child : children_) {
+    child->set_host(host);
   }
-
-  for (auto *const child : std::views::reverse(children_)) {
-    if (child->visible_ && child->contains(x, y)) {
-      return child;
-    }
-  }
-  return nullptr;
-}
-
-void Widget::update_hover_state(const float x, const float y) {
-  if (!hovered_) {
-    hovered_ = true;
-    on_mouse_enter(x, y);
-  }
-
-  if (auto *const target = hit_test_child(x, y); hovered_child_ != target) {
-    // 只清理旧 hover 分支，不受其当前可见性影响。
-    if (auto *const previous = std::exchange(hovered_child_, nullptr)) {
-      previous->clear_hover_state(x - previous->x_, y - previous->y_);
-    }
-    hovered_child_ = target;
-  }
-
-  if (hovered_child_ != nullptr) {
-    hovered_child_->update_hover_state(x - hovered_child_->x_, y - hovered_child_->y_);
+  if (overlay_ != nullptr) {
+    overlay_->set_host(host);
   }
 }
 
-void Widget::mouse_move(const float x, const float y) {
-  on_mouse_move(x, y);
-
-  // hover 和捕获独立：拖出边界后仍能移动，但不会占用其他控件的 hover。
-  const std::array targets { hovered_child_, mouse_capture_, right_mouse_capture_ };
-  for (std::size_t index = 0; index < targets.size(); ++index) {
-    auto *const child = targets[index];
-    if (child == nullptr || !child->visible_) continue;
-    if (std::find(targets.begin(), targets.begin() + index, child) != targets.begin() + index) {
-      continue;
-    }
-    child->mouse_move(x - child->x_, y - child->y_);
-  }
-}
-
-void Widget::mouse_left_pressed(const float x, const float y) {
-  if (!hovered_ || pressed_) return;
-
-  // 必须先建立捕获和按下状态，再调用用户回调。
-  pressed_ = true;
-  mouse_capture_ = hovered_child_;
-  if (mouse_capture_ != nullptr) {
-    mouse_capture_->mouse_left_pressed(x - mouse_capture_->x_, y - mouse_capture_->y_);
-  }
-  on_mouse_left_pressed(x, y);
-}
-
-void Widget::mouse_left_released(const float x, const float y) {
-  // 松开只回到原来的按下分支，不交给当前位置的新目标。
-  auto *const captured = std::exchange(mouse_capture_, nullptr);
-  const bool was_pressed = pressed_;
-  pressed_ = false;
-  if (captured != nullptr) {
-    captured->mouse_left_released(x - captured->x_, y - captured->y_);
-  }
-  if (was_pressed) {
-    on_mouse_left_released(x, y);
-  }
-}
-
-void Widget::mouse_right_pressed(const float x, const float y) {
-  if (!hovered_ || right_pressed_) {
-    return;
-  }
-
-  right_pressed_ = true;
-  right_mouse_capture_ = hovered_child_;
-  if (right_mouse_capture_ != nullptr) {
-    right_mouse_capture_->mouse_right_pressed(
-      x - right_mouse_capture_->x_, y - right_mouse_capture_->y_
-    );
-  }
-  on_mouse_right_pressed(x, y);
-}
-
-void Widget::mouse_right_released(const float x, const float y) {
-  auto *const captured = std::exchange(right_mouse_capture_, nullptr);
-  const bool was_pressed = right_pressed_;
-  right_pressed_ = false;
-  if (captured != nullptr) {
-    captured->mouse_right_released(x - captured->x_, y - captured->y_);
-  }
-  if (was_pressed) {
-    on_mouse_right_released(x, y);
-  }
-}
-
-void Widget::mouse_wheel(const float x, const float y, const float delta_x, const float delta_y) {
-  if (!hovered_) return;
-
-  on_mouse_wheel(delta_x, delta_y);
-  if (hovered_child_ != nullptr) {
-    hovered_child_->mouse_wheel(x - hovered_child_->x_, y - hovered_child_->y_, delta_x, delta_y);
-  }
-}
-
-void Widget::clear_hover_state(const float x, const float y) {
-  if (auto *const child = std::exchange(hovered_child_, nullptr)) {
-    child->clear_hover_state(x - child->x_, y - child->y_);
-  }
-  if (hovered_) {
-    hovered_ = false;
-    on_mouse_leave(x, y);
-  }
-}
-
-} // namespace ui
+} // namespace yuri::ui
