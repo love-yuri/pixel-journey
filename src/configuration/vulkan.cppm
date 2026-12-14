@@ -23,4 +23,4 @@ constexpr auto command_buffer_size = 1;
 // 等待fence最长时间
 constexpr auto wait_fence_timeout = std::numeric_limits<std::uint64_t>::max();
 
-}
+} // namespace vk

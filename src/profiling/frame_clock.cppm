@@ -2,14 +2,14 @@
 // Created by love-yuri on 2026/3/25.
 //
 
-export module yuri.core.profiling:frame_clock;
+export module yuri.profiling:frame_clock;
 
 import std;
 
 using namespace std::chrono;
 using namespace std::chrono_literals;
 
-namespace profiling {
+namespace yuri::profiling {
 
 struct FrameClock {
   /**
@@ -20,13 +20,11 @@ struct FrameClock {
   std::uint64_t now = 0;
 
   void update() {
-    now = duration_cast<microseconds>(
-      steady_clock::now().time_since_epoch()
-    ).count();
+    now = duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count();
   }
 };
 
 // 导出frame_clock
 export FrameClock frame_clock;
 
-}
+} // namespace yuri::profiling

@@ -6,6 +6,8 @@ export module yuri.core:signal;
 
 import std;
 
+namespace yuri {
+
 export template <typename>
 class function_ref;
 
@@ -291,3 +293,5 @@ Connection Signal<Args...>::connect(SlotType slot) {
   );
   return Connection(std::move(alive));
 }
+
+} // namespace yuri

@@ -5,13 +5,13 @@
  * @Description: 高性能的日志库基于c++11，支持更多类型和更美观的输出，单文件 13万条/s 单控制台 5万/s
  */
 module;
-#ifdef _WIN32
-#include <windows.h>
-#endif
 #include <ctime>
 export module yuri.log;
 
 import std;
+#ifdef _WIN32
+import win32;
+#endif
 
 export namespace yuri {
 
@@ -21,12 +21,7 @@ constexpr std::uint8_t WriteInConsoleAndFile = WriteInConsole | WriteInFile; // 
 
 class Log final {
 public:
-  enum class LogLevel {
-    Info,
-    Debug,
-    Warning,
-    Error
-  };
+  enum class LogLevel { Info, Debug, Warning, Error };
 
   constexpr static std::array<const char *, 4> levelStrings = {
     "INFO",
@@ -71,7 +66,7 @@ public:
   }
 
 private:
-  std::ostringstream ost{};
+  std::ostringstream ost {};
   using stringRef = const std::string &;
   LogLevel level = LogLevel::Info;
   static constexpr int INDENT_SIZE = 2;
@@ -89,10 +84,11 @@ private:
     // 获取当前时间（含毫秒）
     const auto now = std::chrono::system_clock::now();
     auto now_time_t = std::chrono::system_clock::to_time_t(now);
-    const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
+    const auto now_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
 
     // 转换为本地时间
-    std::tm localTimeData{};
+    std::tm localTimeData {};
 #ifdef _WIN32
     localtime_s(&localTimeData, &now_time_t);
 #else
@@ -116,29 +112,34 @@ private:
       localTimeData.tm_min,
       localTimeData.tm_sec,
       now_ms.count(),
-      levelStrings[static_cast<unsigned>(level)]);
+      levelStrings[static_cast<unsigned>(level)]
+    );
 
     // 启用Windows控制台的ANSI转义序列支持
     static std::once_flag once_flag;
     std::call_once(once_flag, [] {
 #ifdef _WIN32
       // 设置编码
-      SetConsoleOutputCP(CP_UTF8);
-      SetConsoleCP(CP_UTF8);
-      const auto hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
-      DWORD mode;
-      if (GetConsoleMode(hConsole, &mode)) {
-        SetConsoleMode(hConsole, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+      win32::SetConsoleOutputCP(win32::kCpUtf8);
+      win32::SetConsoleCP(win32::kCpUtf8);
+      const auto hConsole = win32::GetStdHandle(win32::kStdOutputHandle);
+      win32::DWORD mode = 0;
+      if (win32::GetConsoleMode(hConsole, &mode)) {
+        win32::SetConsoleMode(hConsole, mode | win32::kEnableVirtualTerminalProcessing);
       }
 #endif
     });
 
-    return std::string{buf};
+    return std::string { buf };
   }
 
   // 格式化容器的辅助函数
   template <typename Container>
-  void formatContainer(const Container &container, const std::string &open = "[", const std::string &close = "]") {
+  void formatContainer(
+    const Container &container,
+    const std::string &open = "[",
+    const std::string &close = "]"
+  ) {
     ost << open;
     bool first = true;
     for (const auto &item : container) {
@@ -171,13 +172,11 @@ private:
   }
 
 public:
-  Log(const std::string &func, const int line, LogLevel level = LogLevel::Info) :
-    level(level) {
+  Log(const std::string &func, const int line, LogLevel level = LogLevel::Info) : level(level) {
     ost << func << ":" << line << " -> ";
   }
 
-  explicit Log(const LogLevel level = LogLevel::Info) :
-    level(level) {
+  explicit Log(const LogLevel level = LogLevel::Info) : level(level) {
   }
 
   ~Log() {
@@ -192,20 +191,15 @@ public:
     if (writeMode() & WriteInConsole) {
       std::ostream &ostream = useStdError() && level == LogLevel::Error ? std::cerr : std::cout;
       switch (level) {
-        case LogLevel::Info:
-          ostream << "\x1b[38;5;41m";
-          break;
-        case LogLevel::Warning:
-          ostream << "\x1b[33m";
-          break;
-        case LogLevel::Debug:
-          break;
-        case LogLevel::Error:
-          ostream << "\x1b[31m";
-          break;
+        case LogLevel::Info: ostream << "\x1b[38;5;41m"; break;
+        case LogLevel::Warning: ostream << "\x1b[33m"; break;
+        case LogLevel::Debug: break;
+        case LogLevel::Error: ostream << "\x1b[31m"; break;
       }
       ostream << prefix;
-      (level != LogLevel::Error ? ostream << "\x1b[0m" << ost.str() : ostream << ost.str() << "\x1b[0m") << std::endl;
+      (level != LogLevel::Error ? ostream << "\x1b[0m" << ost.str() :
+                                  ostream << ost.str() << "\x1b[0m")
+        << std::endl;
     }
 
     if (writeMode() & WriteInFile) {
@@ -302,22 +296,22 @@ public:
  * 扩展函数
  */
 template <typename... Args>
-void info(const std::format_string<Args...> fmt, Args&&... args) {
+void info(const std::format_string<Args...> fmt, Args &&...args) {
   Log(Log::LogLevel::Info) << std::format(fmt, std::forward<Args>(args)...);
 }
 
 template <typename T>
-void info(const T && t) {
+void info(const T &&t) {
   Log(Log::LogLevel::Info) << t;
 }
 
 template <typename... Args>
-void error(const std::format_string<Args...> fmt, Args&&... args) {
+void error(const std::format_string<Args...> fmt, Args &&...args) {
   Log(Log::LogLevel::Error) << std::format(fmt, std::forward<Args>(args)...);
 }
 
 template <typename T>
-void error(const T && t) {
+void error(const T &&t) {
   Log(Log::LogLevel::Error) << t;
 }
 
@@ -327,22 +321,22 @@ void error(const std::string_view msg) {
 }
 
 template <typename... Args>
-void warn(const std::format_string<Args...> fmt, Args&&... args) {
+void warn(const std::format_string<Args...> fmt, Args &&...args) {
   Log(Log::LogLevel::Warning) << std::format(fmt, std::forward<Args>(args)...);
 }
 
 template <typename T>
-void warn(const T && t) {
+void warn(const T &&t) {
   Log(Log::LogLevel::Warning) << t;
 }
 
 template <typename... Args>
-void debug(const std::format_string<Args...> fmt, Args&&... args) {
+void debug(const std::format_string<Args...> fmt, Args &&...args) {
   Log(Log::LogLevel::Debug) << std::format(fmt, std::forward<Args>(args)...);
 }
 
 template <typename T>
-void debug(const T && t) {
+void debug(const T &&t) {
   Log(Log::LogLevel::Debug) << t;
 }
 

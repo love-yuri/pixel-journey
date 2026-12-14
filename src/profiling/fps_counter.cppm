@@ -2,11 +2,11 @@
 // Created by yuri on 2026/1/31.
 //
 
-export module yuri.core.profiling:fps_counter;
+export module yuri.profiling:fps_counter;
 
 import std;
 
-export namespace profiling {
+export namespace yuri::profiling {
 
 /**
  * fps 统计工具
@@ -38,4 +38,4 @@ public:
   }
 };
 
-} // namespace profiling
+} // namespace yuri::profiling

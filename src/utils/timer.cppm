@@ -2,7 +2,7 @@
 // Created by love-yuri on 2026/7/24.
 //
 
-export module yuri.core.utils:timer;
+export module yuri.utils:timer;
 
 import std;
 import :thread_pool;
@@ -10,7 +10,7 @@ import yuri.log;
 
 using namespace std::chrono;
 
-namespace timer {
+namespace yuri::timer {
 
 // 周期任务会被多次触发，函数对象由任务队列和线程池共享
 using TimerFunction = std::shared_ptr<std::move_only_function<void()>>;
@@ -247,9 +247,9 @@ Timer *instance() {
 
 Timer *default_timer = instance();
 
-} // namespace timer
+} // namespace yuri::timer
 
-export namespace timer {
+export namespace yuri::timer {
 
 /**
  * 添加延迟执行任务。
@@ -303,4 +303,4 @@ inline bool cancel(const std::uint32_t id) {
   return default_timer->cancel(id);
 }
 
-} // namespace timer
+} // namespace yuri::timer

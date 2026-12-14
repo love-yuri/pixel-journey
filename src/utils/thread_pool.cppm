@@ -2,13 +2,15 @@
 // Created by love-yuri on 2026/4/28.
 //
 
-export module yuri.core.utils:thread_pool;
+export module yuri.utils:thread_pool;
 
 import std;
 import yuri.log;
 
+namespace yuri {
+
 class ThreadPool {
-  std::atomic_bool stopped{ false };
+  std::atomic_bool stopped { false };
   std::once_flag init_flag;
   std::once_flag shutdown_flag;
   std::mutex mutex;
@@ -60,7 +62,8 @@ public:
     init();
 
     using return_type = std::invoke_result_t<Fun, Args...>;
-    std::packaged_task<return_type()> task([f = std::forward<Fun>(fun), ... a = std::forward<Args>(args)]() mutable {
+    std::packaged_task<return_type()> task([f = std::forward<Fun>(fun),
+                                            ... a = std::forward<Args>(args)]() mutable {
       return std::invoke(f, a...);
     });
     auto future = task.get_future();
@@ -99,3 +102,5 @@ ThreadPool *instance() {
 }
 
 export auto thread_manager = instance();
+
+} // namespace yuri

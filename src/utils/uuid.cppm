@@ -2,11 +2,11 @@
 // Created by love-yuri on 2026/3/30.
 //
 
-export module yuri.core.utils:uuid;
+export module yuri.utils:uuid;
 
 import std;
 
-namespace utils::uuid {
+namespace yuri::uuid {
 
 /**
  * 生成一个uuid
@@ -42,4 +42,4 @@ export [[nodiscard]] std::string generate() {
   return result;
 }
 
-} // namespace utils::uuid
+} // namespace yuri::uuid

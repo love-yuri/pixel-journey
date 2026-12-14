@@ -2,11 +2,11 @@
 // 渲染性能统计：按窗口记录帧率、帧耗时分解与空闲帧
 //
 
-export module yuri.core.profiling:render_stats;
+export module yuri.profiling:render_stats;
 
 import std;
 
-export namespace profiling {
+export namespace yuri::profiling {
 
 /**
  * 获取单调时钟的当前时间。
@@ -193,9 +193,9 @@ private:
   bool animating_ = false;              // 当前帧是否有动画在运行
 };
 
-} // namespace profiling
+} // namespace yuri::profiling
 
-namespace profiling {
+namespace yuri::profiling {
 
 constexpr std::size_t kSampleCapacity = 180;        // 每个窗口保留的帧采样数
 constexpr std::size_t kHistoryPoints = 80;          // 曲线图使用的采样点数
@@ -238,9 +238,9 @@ void RenderStats::record_frame(const void *window, const FrameTiming &timing) {
   }
 
   const auto interval_us =
-    record->last_frame_start_us > 0 && timing.start_us > record->last_frame_start_us
-      ? timing.start_us - record->last_frame_start_us
-      : 0;
+    record->last_frame_start_us > 0 && timing.start_us > record->last_frame_start_us ?
+      timing.start_us - record->last_frame_start_us :
+      0;
 
   FrameSample sample {
     .start_us = timing.start_us,
@@ -449,17 +449,17 @@ const RenderStats::WindowRecord *RenderStats::find(const void *window) const {
   return it == windows_.end() ? nullptr : &*it;
 }
 
-} // namespace profiling
+} // namespace yuri::profiling
 
 // 全局统计器实例，模块保证唯一
 auto instacne() {
-  static profiling::RenderStats stats;
+  static yuri::profiling::RenderStats stats;
   return &stats;
 }
 
-export namespace profiling {
+export namespace yuri::profiling {
 
 /** 全局渲染性能统计器。 */
 RenderStats *render_stats = instacne();
 
-} // namespace profiling
+} // namespace yuri::profiling
