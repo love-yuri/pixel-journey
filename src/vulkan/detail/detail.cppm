@@ -6,4 +6,3 @@ export module yuri.vulkan.detail;
 
 export import :instance_create_info;
 export import :swapchain_create_info;
-
