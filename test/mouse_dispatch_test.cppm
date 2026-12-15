@@ -3259,6 +3259,49 @@ void test_dsl_expressions() {
   require(calls == 1, "重入发射时忽略已断开的当前槽");
 }
 
+/** 验证重复挂载时成员槽按信号签名转发参数，双击快捷接口忽略参数。 */
+void test_dsl_member_slots() {
+  struct Item : Widget {
+    using Widget::Widget;
+    Signal<int> doubleClicked; // 双击时携带行号
+    Signal<> finished;         // 无参事件
+  };
+
+  struct Receiver {
+    int row = 0;   // 最近一次双击的行号
+    int calls = 0; // 无参槽调用次数
+
+    /**
+     * 记录双击的行号。
+     * @param index 行号
+     */
+    void select(const int index) {
+      row = index;
+    }
+
+    /** 记录一次无参调用。 */
+    void count() {
+      ++calls;
+    }
+  };
+
+  Receiver receiver;
+  Widget root;
+  auto create =
+    dsl::Component<Item>()
+      .on<&Item::doubleClicked, &Receiver::select>(&receiver)
+      .on_double_click<&Receiver::count>(&receiver)
+      .on<&Item::finished, &Receiver::count>(&receiver)
+      .take();
+  for (int i = 1; i <= 2; ++i) {
+    auto *item = static_cast<Item *>(create(root));
+    item->doubleClicked.emit(i);
+    require(receiver.row == i && receiver.calls == 2 * i - 1, "双击分别转发行号和调用无参槽");
+    item->finished.emit();
+    require(receiver.calls == 2 * i, "每次挂载只连接一次无参槽");
+  }
+}
+
 /** 验证嵌套分支工厂可重用，以及回调触发自身销毁。 */
 void test_dsl_branches() {
   Property<bool> active;
@@ -3466,6 +3509,7 @@ public:
 
 constexpr std::array kTestCases {
   TestCase { "dsl_expressions", "属性表达式", test_dsl_expressions },
+  TestCase { "dsl_member_slots", "组件成员槽", test_dsl_member_slots },
   TestCase { "dsl_branches", "条件分支", test_dsl_branches },
   TestCase { "dsl_lists", "列表同步", test_dsl_lists },
   TestCase { "dsl_lazy_column", "虚拟列表", test_dsl_lazy_column },

@@ -33,9 +33,24 @@ public:
   template <auto Member, typename F>
   ComponentNode &&on(F slot) && {
     return std::move(*this).configure([fn = std::make_shared<F>(std::move(slot))](W &widget) {
-      widget.connect(widget.*Member, [fn](auto &&...args) {
-        std::invoke(*fn, std::forward<decltype(args)>(args)...);
+      widget.connect(widget.*Member, [fn]<typename... T0>(T0 &&...args) {
+        std::invoke(*fn, std::forward<T0>(args)...);
       });
+    });
+  }
+
+  /**
+   * 将信号参数直接转发给指定对象的成员函数，连接由挂载的控件管理。
+   * @tparam Member 控件的信号成员
+   * @tparam Slot 接收信号的成员函数
+   * @param object 接收对象，须在连接期间保持有效
+   * @return 当前组件节点
+   */
+  template <auto Member, auto Slot, typename T>
+    requires std::is_member_function_pointer_v<decltype(Slot)>
+  ComponentNode &&on(T *object) && {
+    return std::move(*this).configure([object](W &widget) {
+      widget.template connect<Slot>(widget.*Member, object);
     });
   }
 
@@ -52,6 +67,24 @@ public:
         std::invoke(fn);
       }
     );
+  }
+
+  /**
+   * 双击时调用指定对象的无参成员函数，忽略信号参数。
+   * @tparam Slot 双击操作
+   * @param object 接收对象，须在连接期间保持有效
+   * @return 当前组件节点
+   */
+  template <auto Slot, typename T>
+    requires std::is_member_function_pointer_v<decltype(Slot)>
+  ComponentNode &&on_double_click(T *object) &&
+    requires std::invocable<decltype(Slot), T *> && requires { &W::doubleClicked; }
+  {
+    return std::move(*this).configure([object](W &widget) {
+      widget.connect(widget.doubleClicked, [object](auto &&...) {
+        std::invoke(Slot, object);
+      });
+    });
   }
 
   /**

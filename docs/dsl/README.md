@@ -98,7 +98,7 @@ dsl::Component<SongItem>(index, song, false)
   .height(68).margin(12, 0)
   .property<&SongItem::set_cover>(cover)
   .configure([](SongItem &row) { row.setSelected(true); })
-  .on<&SongItem::doubleClicked>([this](const SongItem *row) { play(row->info().mid); });
+  .on<&SongItem::doubleClicked, &FavoritesPage::on_song_double_clicked>(this);
 ```
 
 - `visible` 保留控件。隐藏时不参与布局和命中测试。
@@ -107,6 +107,9 @@ dsl::Component<SongItem>(index, song, false)
 - 可重复挂载的分支应使用可重复调用的工厂。回调捕获值或长寿命状态，避免保存已销毁分支的 `ref`。
 - `Component<W>` 按值保存参数，在末尾传入父控件指针。需要引用语义时用 `std::ref`。
   `property` 指定设置函数，`configure` 接收 `W &`，`on` 指定信号成员，连接由组件管理。
+- `on<&W::signal, &Receiver::method>(object)` 把信号参数原样传给成员函数。
+  `on_double_click<&Receiver::method>(object)` 忽略双击参数，调用无参成员函数。
+  接收对象须在连接期间保持有效。需要捕获额外状态时仍可用 `on<&W::signal>(lambda)`。
 
 ## 列表
 

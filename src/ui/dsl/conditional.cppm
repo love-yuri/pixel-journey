@@ -28,7 +28,7 @@ CaseNode<T> Case(T value, N &&node) {
 template <typename Source>
 class SwitchNode final : public NodeBase {
 public:
-  using Value = typename Source::ValueType;
+  using Value = Source::ValueType;
 
   /**
    * 创建条件容器。
