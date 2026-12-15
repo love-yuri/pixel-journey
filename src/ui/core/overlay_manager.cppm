@@ -24,6 +24,7 @@ struct OverlayOptions {
   bool dismiss_on_focus_lost = false;       // 失焦关闭
   bool consume_outside_press = false;       // 关闭时拦截本次按下
   bool modal = false;                       // 阻止鼠标事件到达下层
+  bool remove_with_anchor = false;          // 锚点离开窗口时释放浮层
   std::function<void()> on_dismiss;         // 隐藏时同步业务状态
 };
 
@@ -45,7 +46,7 @@ private:
   void raise(Widget *overlay);
 
   /** 移除对象，清理随子树失效的锚点。 */
-  void forget(const Widget &subtree) noexcept;
+  std::vector<Widget *> forget(const Widget &subtree) noexcept;
 
   /** 初始化或更新锚点位置。 */
   void position(Widget &overlay, const Widget &root);
@@ -83,19 +84,22 @@ void OverlayManager::raise(Widget *overlay) {
   order_.insert(it, overlay);
 }
 
-void OverlayManager::forget(const Widget &subtree) noexcept {
+std::vector<Widget *> OverlayManager::forget(const Widget &subtree) noexcept {
+  std::vector<Widget *> removed;
   if (options_.erase(&subtree)) std::erase(order_, &subtree);
   for (auto *overlay : order_) {
     auto &options = options_.at(overlay);
     for (const auto *node = options.anchor; node; node = node->parent_) {
       if (node != &subtree) continue;
       // 锚点可能正在析构，此时不回调业务对象。
+      if (options.remove_with_anchor) removed.push_back(overlay);
       options.anchor = nullptr;
       options.on_dismiss = {};
       overlay->set_visible(false);
       break;
     }
   }
+  return removed;
 }
 
 std::optional<graphics::Rect>

@@ -8,6 +8,7 @@ import std;
 import yuri.graphics.types;
 import yuri.ui.layout.core;
 import yuri.ui.core;
+import yuri.ui.components;
 import yuri.core;
 
 namespace yuri::ui::dsl {
@@ -92,6 +93,43 @@ public:
 private:
   std::move_only_function<void(W *)> assign_; // 指针回写操作
 };
+
+/**
+ * 提示在首次悬停时创建，鼠标穿透提示层。
+ * @param anchor 锚点
+ * @param text 提示文字
+ */
+void install_tooltip(Widget &anchor, std::string text) {
+  anchor.triggers().hover = [&anchor, text = std::move(text)](const bool hovered) {
+    auto *host = anchor.attached_window();
+    if (!host) return;
+    auto *tip = host->overlay_for(anchor, OverlayLayer::Tooltip);
+    if (!hovered) {
+      if (tip) host->hide_overlay(tip);
+      return;
+    }
+    if (!tip) {
+      auto *card = new components::Border();
+      card->set_padding(layout::Insets(8.f, 5.f));
+      card->set_radius(6.f);
+      card->set_background(0xee222222);
+      card->set_hit_test_mode(HitTestMode::Ignore);
+      auto *label = new components::Label(text, card);
+      label->set_color(0xffffffff);
+      host->add_overlay(
+        card,
+        { .layer = OverlayLayer::Tooltip,
+          .anchor = &anchor,
+          .placement = Placement::Top,
+          .gap = 6.f,
+          .dismiss_on_focus_lost = true,
+          .remove_with_anchor = true }
+      );
+      tip = card;
+    }
+    host->show_overlay(tip);
+  };
+}
 
 } // namespace detail
 
@@ -421,6 +459,42 @@ public:
   template <detail::MutableRvalue Self, Observable Source>
   Self &&enabled(this Self &&self, const Source &source) {
     self.template bind_property<Widget, &Widget::set_enabled>(source);
+    return std::move(self);
+  }
+
+  /**
+   * 给节点添加悬停文字。
+   * @param text 提示内容
+   */
+  template <detail::MutableRvalue Self>
+  Self &&tooltip(this Self &&self, const std::string_view text) {
+    self.props_.bindings_.push_back({ nullptr, [text = std::string(text)](Widget &anchor) {
+                                       detail::install_tooltip(anchor, text);
+                                     } });
+    return std::move(self);
+  }
+
+  /**
+   * 附加受属性控制的浮层。
+   * @param popup 浮层声明
+   */
+  template <detail::MutableRvalue Self, typename Popup>
+  Self &&popup(this Self &&self, Popup popup) {
+    self.props_.bindings_.push_back({ nullptr, [popup = std::move(popup)](Widget &anchor) mutable {
+                                       popup.install(anchor);
+                                     } });
+    return std::move(self);
+  }
+
+  /**
+   * 附加右键菜单。
+   * @param menu 菜单声明
+   */
+  template <detail::MutableRvalue Self, typename Menu>
+  Self &&context_menu(this Self &&self, Menu menu) {
+    self.props_.bindings_.push_back({ nullptr, [menu = std::move(menu)](Widget &anchor) {
+                                       menu.install(anchor);
+                                     } });
     return std::move(self);
   }
 

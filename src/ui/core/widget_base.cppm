@@ -78,6 +78,19 @@ public:
    */
   explicit Widget(Widget *parent = nullptr);
 
+  /** 按需分配，普通控件无需维护鼠标状态。 */
+  struct Triggers {
+    Signal<> attached;                  // 接入宿主
+    std::function<void(bool)> hover;    // 进入或离开
+    std::function<void()> context_menu; // 请求上下文菜单
+  };
+
+  /** 获取浮层触发入口。 */
+  Triggers &triggers() {
+    if (!triggers_) triggers_ = std::make_unique<Triggers>();
+    return *triggers_;
+  }
+
   /** 设置本控件及其子树的命中策略。 */
   void set_hit_test_mode(HitTestMode mode) noexcept;
 
@@ -273,7 +286,17 @@ public:
    * 是否显示控件
    */
   [[nodiscard]] inline bool visible() const noexcept {
-    return visible_;
+    return visible_ && !collapsed_;
+  }
+
+  /**
+   * 条件容器隐藏分支，保留控件自身的可见性绑定。
+   * @param value 是否从布局和命中测试中排除
+   */
+  void set_collapsed(const bool value) {
+    if (collapsed_ == value) return;
+    collapsed_ = value;
+    mark_layout_dirty();
   }
 
   /**
@@ -620,6 +643,22 @@ public:
   }
 
 protected:
+  /**
+   * 批量摘除并销毁子控件，避免每次析构都在父列表中查找和移动元素。
+   * @param removed 待删除的直接子控件
+   */
+  void destroy_children(const std::unordered_set<Widget *> &removed) {
+    if (removed.empty()) return;
+    std::erase_if(children_, [&](Widget *child) {
+      return removed.contains(child);
+    });
+    for (auto *child : removed) {
+      child->parent_ = nullptr;
+      delete child;
+    }
+    mark_layout_dirty(LayoutDirty::Children);
+  }
+
   Widget *parent_ = nullptr;                                      // 父控件
   std::vector<Widget *> children_;                                // 子控件列表
   LayoutDirty layout_dirty_ {};                                   // 脏布局类型
@@ -636,6 +675,7 @@ protected:
 
   HitTestMode hit_mode_ = HitTestMode::Normal; // 鼠标命中策略
   bool enabled_ = true;                        // 是否接受交互
+  bool collapsed_ = false;                     // 条件容器暂时排除此分支
   bool visible_ = true;                        // 是否显示控件
   bool mouse_handler_ = false;                 // 是否参与鼠标分发，由 MouseWidget 的构造函数设置
 
@@ -675,6 +715,7 @@ private:
   std::optional<float> preferred_width_;     // 显式期望宽度，空值时自动测量
   std::optional<float> preferred_height_;    // 显式期望高度，空值时自动测量
   mutable std::optional<Size> desired_size_; // 经约束的测量缓存，几何变化不影响此值
+  std::unique_ptr<Triggers> triggers_;       // 可选浮层触发入口
   Scope scope_;                              // 事件连接作用域，最后析构
 
   /**
@@ -737,7 +778,7 @@ void Widget::render(Canvas *canvas) {
 
   // 子控件位置已由父布局扣除其外边距，无需再次平移。
   for (auto *const child : children_) {
-    if (child->visible_) {
+    if (child->visible()) {
       child->render(canvas);
     }
   }
@@ -1058,6 +1099,7 @@ void Widget::set_y(const float y) noexcept {
 
 void Widget::set_host(WindowBase *host) noexcept {
   host_ = host;
+  if (host && triggers_) triggers_->attached.emit();
   animation_manager->set_source_sink(this, frame_sink(*this));
   for (auto *const child : children_) {
     child->set_host(host);

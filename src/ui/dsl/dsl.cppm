@@ -1,6 +1,10 @@
 export module yuri.ui.dsl;
 
 export import :base;
+export import :component;
+export import :conditional;
+export import :list;
+export import :overlay;
 export import :avatar;
 export import :border;
 export import :box;

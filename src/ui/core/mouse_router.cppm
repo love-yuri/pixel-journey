@@ -267,7 +267,7 @@ std::size_t MouseRouter::trace(const float x, const float y, bool &changed) {
   inside_ = false;
   auto *widget = root_;
   // 指针不在入口范围内：新的命中路径为空，旧路径全部离开
-  const bool outside = widget == nullptr || !widget->visible_ || x < 0.f || y < 0.f
+  const bool outside = widget == nullptr || !widget->visible() || x < 0.f || y < 0.f
                        || x >= widget->width_ || y >= widget->height_;
   if (outside) {
     changed = !hover_.empty();
@@ -376,6 +376,9 @@ void MouseRouter::update_hover(const float x, const float y) {
   }
   next_.clear();
   for (std::size_t index = std::min(common, hover_.size()); index < hover_.size(); ++index) {
+    auto *widget = hover_[index].widget;
+    if (widget->triggers_ && widget->triggers_->hover) widget->triggers_->hover(true);
+    if (index >= hover_.size()) break;
     auto *const handler = hover_[index].handler;
     if (handler == nullptr) continue;
     // 回调可能销毁内层控件而截短路径，循环条件保证不再访问它们
@@ -394,6 +397,8 @@ void MouseRouter::clear_hover() noexcept {
 
 void MouseRouter::send_leave() noexcept {
   while (!leaving_.empty()) {
+    auto *widget = leaving_.back().widget;
+    if (widget && widget->triggers_ && widget->triggers_->hover) widget->triggers_->hover(false);
     auto *const handler = leaving_.back().handler;
     leaving_.pop_back();
     if (!handler) continue;
@@ -465,6 +470,18 @@ void MouseRouter::press(const float x, const float y, const MouseButton button) 
   if (grab_.empty()) update_hover(x, y);
   const Path &source = grab_.empty() ? hover_ : grab_;
   if (source.empty()) return;
+
+  // 从命中目标向外寻找最近的菜单，避免同时触发控件原有的右键操作。
+  if (button == MouseButton::Right && grab_.empty()) {
+    for (const auto &hit : std::views::reverse(source)) {
+      auto &triggers = hit.widget->triggers_;
+      if (triggers && triggers->context_menu) {
+        auto show = triggers->context_menu;
+        show();
+        return;
+      }
+    }
+  }
 
   // 处理器可能改动悬停路径，先拷贝再分发
   dispatch_ = source;
@@ -665,9 +682,9 @@ Point MouseRouter::local_position(
 
 bool MouseRouter::effectively_visible(const Widget &widget) const noexcept {
   for (const auto *node = &widget; node != nullptr && node != root_; node = node->parent_) {
-    if (!node->visible_) return false;
+    if (!node->visible()) return false;
   }
-  return root_ != nullptr && root_->visible_;
+  return root_ != nullptr && root_->visible();
 }
 
 bool MouseRouter::in_subtree(const Widget &widget, const Widget &subtree) noexcept {

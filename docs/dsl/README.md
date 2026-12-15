@@ -82,6 +82,80 @@ dsl::mount_into(parent, dsl::VBox(12).padding(20)(
 | Border | `background`、`radius` |
 | ProgressBar / Sparkline | `progress`、`fill` / `samples`、`reference`、`min_scale` |
 
+## 条件与自定义组件
+
+```cpp
+dsl::When(profile.logged_in)
+  .then(dsl::Component<ProfileValidity>())
+  .otherwise(dsl::PrimaryButton("扫码登录").on_click([this] { show_qr_panel(); }));
+
+dsl::Switch(login_state).keep_alive()(
+  dsl::Case(LoginState::Account, account_panel()),
+  dsl::Case(LoginState::QrCode, qr_panel())
+);
+
+dsl::Component<SongItem>(index, song, false)
+  .height(68).margin(12, 0)
+  .property<&SongItem::set_cover>(cover)
+  .configure([](SongItem &row) { row.setSelected(true); })
+  .on<&SongItem::doubleClicked>([this](const SongItem *row) { play(row->info().mid); });
+```
+
+- `visible` 保留控件。隐藏时不参与布局和命中测试。
+- `When` 和 `If` 等价。只创建命中的分支，离开时销毁，未提供 `otherwise` 时折叠空容器。
+- `Switch` 按声明顺序选择第一个匹配的 `Case`，默认销毁旧分支。`keep_alive()` 按需创建并保留访问过的页面。
+- 可重复挂载的分支应使用可重复调用的工厂。回调捕获值或长寿命状态，避免保存已销毁分支的 `ref`。
+- `Component<W>` 按值保存参数，在末尾传入父控件指针。需要引用语义时用 `std::ref`。
+  `property` 指定设置函数，`configure` 接收 `W &`，`on` 指定信号成员，连接由组件管理。
+
+## 列表
+
+```cpp
+dsl::ForEach(songs).key(&SongInfo::mid).item([](const SongInfo &song) {
+  return dsl::Label(song.title);
+});
+
+dsl::LazyColumn(songs)
+  .item_height(68).overscan(4)
+  .key(&SongInfo::mid)
+  .item([this](const SongInfo &song, std::size_t index) {
+    return dsl::Component<SongItem>(static_cast<int>(index), song, false)
+      .on_double_click([this, mid = song.mid] { play(mid); });
+  })
+  .on_reach_end([this] { load_more(); });
+```
+
+输入可以是 `std::vector<T>` 快照、对应的属性或表达式。键应唯一、稳定且可哈希。
+`ForEach` 创建全部行，按新键顺序复用和重排。`LazyColumn` 自带滚动区域，需设置高度或放在能分配高度的拉伸布局中。
+固定行高包含外边距，`overscan` 为视口两侧各自的预加载行数。进入末行时通过调度器请求一次分页。
+离开预加载范围的控件会被销毁，需持久化的选中状态等应保存在数据模型里。
+
+行工厂可选接收第二个参数，即从零开始的下标。数据更新时，同键且相等的行继续复用。
+若工厂使用下标，位置变化的行会重建。元素没有相等比较时，每次数据更新重建当前挂载行。
+不要在延迟回调里按引用捕获行数据。
+
+## 浮层
+
+```cpp
+dsl::IconButton("volume.svg")
+  .on_click([this] { volume_open = !volume_open.get(); })
+  .popup(dsl::Popup(volume_open)
+    .placement(yuri::ui::Placement::Top).gap(8)
+    .dismiss_on_outside_press().dismiss_on_escape()
+    .content(dsl::Component<VolumeSlider>()))
+  .tooltip("音量");
+
+dsl::Component<SongItem>(index, song, false)
+  .context_menu(dsl::Menu(
+    dsl::MenuItem("播放").on_click([this, mid = song.mid] { play(mid); }),
+    dsl::MenuSeparator(),
+    dsl::MenuItem("下一首播放").on_click([this, song] { enqueue(song); })
+  ));
+```
+
+`Popup` 接收可写的 `Property<bool>`，窗口关闭弹窗时会写回 `false`。
+弹窗、菜单和提示由锚点所属的窗口按需创建。锚点离开窗口时，关联浮层随之移除。
+
 ## ref
 
 ```cpp

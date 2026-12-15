@@ -87,6 +87,20 @@ public:
   /** 排列全部覆盖层。内容区每次排列之后调用，让覆盖层跟上控件树的最新几何。 */
   void arrange_overlays();
 
+  /**
+   * 查找锚点在指定层的浮层。
+   * @param anchor 锚点
+   * @param layer 浮层类型
+   */
+  [[nodiscard]] Widget *overlay_for(const Widget &anchor, const OverlayLayer layer) const {
+    for (auto *overlay : overlays_.order_) {
+      const auto &options = overlays_.options_.at(overlay);
+      if (options.anchor == &anchor && options.layer == layer && options.remove_with_anchor)
+        return overlay;
+    }
+    return nullptr;
+  }
+
   /** 获取控件树的鼠标路由器。 */
   [[nodiscard]] inline MouseRouter &mouse_router() noexcept {
     return router_;
@@ -458,7 +472,7 @@ void WindowBase::update_cursor() noexcept {
 void WindowBase::forget(const Widget &subtree) noexcept {
   router_.forget(subtree);
   if (root_ == &subtree) root_ = nullptr;
-  overlays_.forget(subtree);
+  for (auto *overlay : overlays_.forget(subtree)) remove_overlay(overlay);
   invalidate_hit_test(this);
 }
 

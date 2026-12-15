@@ -36,11 +36,20 @@ public:
   /** 创建上下文菜单项。 */
   explicit ContextMenuItem(std::string name);
 
+  /** 创建分隔线。 */
+  ContextMenuItem() = default;
+
+  /** 当前条目是否为分隔线。 */
+  [[nodiscard]] bool separator() const noexcept {
+    return separator_;
+  }
+
   /** 获取菜单项名称。 */
   [[nodiscard]] const std::string &name() const noexcept;
 
 private:
-  std::string name_; // 菜单项名称
+  bool separator_ = true; // 分隔条不接收点击
+  std::string name_;      // 菜单项名称
 };
 
 /** 通用弹出式上下文菜单。 */
@@ -52,7 +61,11 @@ public:
    * @param items 菜单项
    * @param anchor 决定菜单所在窗口的锚点控件
    */
-  explicit ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor);
+  explicit ContextMenu(
+    std::vector<ContextMenuItem> items,
+    Widget *anchor,
+    bool remove_with_anchor = false
+  );
 
   /** 更新菜单项。 */
   void set_items(std::vector<ContextMenuItem> items);
@@ -95,19 +108,23 @@ private:
 
   std::vector<ContextMenuItem> items_;    // 菜单项
   std::vector<RenderText> item_texts_ {}; // 菜单项渲染节点
+  std::vector<float> offsets_;            // 每项起点与末尾边界
   float menu_width_ = kDefaultMenuWidth;  // 菜单宽度
   int hovered_item_ = -1;                 // 当前悬浮菜单项
 };
 
-ContextMenuItem::ContextMenuItem(std::string name) : name_(std::move(name)) {
+ContextMenuItem::ContextMenuItem(std::string name) : separator_(false), name_(std::move(name)) {
 }
 
 const std::string &ContextMenuItem::name() const noexcept {
   return name_;
 }
 
-ContextMenu::ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor) :
-  MouseWidget(nullptr) {
+ContextMenu::ContextMenu(
+  std::vector<ContextMenuItem> items,
+  Widget *anchor,
+  const bool remove_with_anchor
+) : MouseWidget(nullptr) {
   set_items(std::move(items));
   set_visible(false);
   // 菜单是窗口的覆盖层：绘制在整棵控件树之上，挂在按键所在的窗口上
@@ -122,6 +139,7 @@ ContextMenu::ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor) :
           .dismiss_on_escape = true,
           .dismiss_on_focus_lost = true,
           .consume_outside_press = true,
+          .remove_with_anchor = remove_with_anchor,
           .on_dismiss =
             [this] {
               hovered_item_ = -1;
@@ -135,22 +153,17 @@ ContextMenu::ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor) :
 
 void ContextMenu::set_items(std::vector<ContextMenuItem> items) {
   items_ = std::move(items);
+  offsets_ = { kMenuPadding };
   item_texts_.clear();
   item_texts_.reserve(items_.size());
 
   for (std::size_t index = 0; index < items_.size(); ++index) {
+    offsets_.push_back(offsets_.back() + (items_[index].separator() ? 9.f : kMenuItemHeight));
     auto &text = item_texts_.emplace_back(items_[index].name());
     text.set_font_size(13.5f);
     text.set_color(kMenuTextColor);
     text.set_alignment(Alignment::CenterLeft);
-    text.update(
-      Rect::make_xywh(
-        18.0f,
-        kMenuPadding + static_cast<float>(index) * kMenuItemHeight,
-        menu_width_ - 36.0f,
-        kMenuItemHeight
-      )
-    );
+    text.update(Rect::make_xywh(18.0f, offsets_[index], menu_width_ - 36.0f, kMenuItemHeight));
   }
 
   set_geometry(x(), y(), menu_width_, menu_height());
@@ -214,7 +227,7 @@ void ContextMenu::paint(Canvas *canvas) {
     Paint hover;
     hover.set_anti_alias(true);
     hover.set_color(kMenuHoverColor);
-    const float hover_y = kMenuPadding + static_cast<float>(hovered_item_) * kMenuItemHeight;
+    const float hover_y = offsets_[hovered_item_];
     canvas->draw_round_rect(
       Rect::make_xywh(kMenuPadding, hover_y, menu_width_ - kMenuPadding * 2.0f, kMenuItemHeight),
       8.0f,
@@ -230,8 +243,12 @@ void ContextMenu::paint(Canvas *canvas) {
   border.set_color(kMenuBorderColor);
   canvas->draw_round_rect(menu_rect.make_inset(0.5f, 0.5f), kMenuRadius, kMenuRadius, border);
 
-  for (auto &text : item_texts_) {
-    text.draw(canvas);
+  for (std::size_t i = 0; i < items_.size(); ++i) {
+    if (items_[i].separator()) {
+      const float y = (offsets_[i] + offsets_[i + 1]) * 0.5f;
+      canvas->draw_line(12.f, y, menu_width_ - 12.f, y, border);
+    } else
+      item_texts_[i].draw(canvas);
   }
 }
 
@@ -271,12 +288,13 @@ int ContextMenu::item_index_at(const float x, const float y) const noexcept {
     return -1;
   }
 
-  const auto index = static_cast<std::size_t>((y - kMenuPadding) / kMenuItemHeight);
-  return index < items_.size() ? static_cast<int>(index) : -1;
+  const auto index =
+    static_cast<std::size_t>(std::ranges::upper_bound(offsets_, y) - offsets_.begin() - 1);
+  return index < items_.size() && !items_[index].separator() ? static_cast<int>(index) : -1;
 }
 
 float ContextMenu::menu_height() const noexcept {
-  return kMenuPadding * 2.0f + static_cast<float>(items_.size()) * kMenuItemHeight;
+  return offsets_.back() + kMenuPadding;
 }
 
 } // namespace yuri::ui::components

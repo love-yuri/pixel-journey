@@ -3259,6 +3259,204 @@ void test_dsl_expressions() {
   require(calls == 1, "重入发射时忽略已断开的当前槽");
 }
 
+/** 验证嵌套分支工厂可重用，以及回调触发自身销毁。 */
+void test_dsl_branches() {
+  Property<bool> active;
+  int created = 0;
+  Widget root;
+  Button *button = nullptr;
+  auto *branch = dsl::mount_into(
+    root,
+    dsl::When(active)
+      .then(
+        dsl::VBox()(dsl::Component<Button>("关闭")
+                      .ref(button)
+                      .configure([&](Button &) {
+                        ++created;
+                      })
+                      .on<&Button::clicked>([&] {
+                        active = false;
+                      }))
+      )
+      .otherwise(dsl::Label("等待"))
+  );
+  require(!created && branch->children().size() == 1, "只创建当前分支");
+  for (int round = 1; round <= 3; ++round) {
+    active = true;
+    require(created == round && button->text() == "关闭", "重建嵌套组件与连接");
+    button->clicked.emit();
+    require(!active.get() && dynamic_cast<Label *>(branch->children().front()), "回调关闭自身分支");
+  }
+  Property<int> page;
+  auto *pages = dsl::mount_into(
+    root,
+    dsl::Switch(page).keep_alive()(
+      dsl::Case(0, dsl::Button("首页")), dsl::Case(1, dsl::Label("详情"))
+    )
+  );
+  auto *home = pages->children().front();
+  page = 1;
+  require(!home->visible() && pages->children().size() == 2, "保留隐藏页面");
+  page = 0;
+  require(home == pages->children().front() && home->visible(), "返回时复用页面");
+  page = 2;
+  require(
+    !pages->visible() && !home->visible() && !pages->children().back()->visible(), "无匹配页面"
+  );
+}
+
+/** 重排时按键复用已有控件，更新同键内容。 */
+void test_dsl_lists() {
+  KeyedRepeater list([](Widget &parent) {
+    return new Widget(&parent);
+  });
+  list.set_keys({ 1, 2, 3 });
+  auto *three = list.item(3);
+  auto *one = list.item(1);
+  list.set_keys({ 3, 1, 2 });
+  require(list.children()[0] == three && list.children()[1] == one, "重排保留控件身份");
+  list.set_keys({ 3, 3, 4 });
+  require(list.size() == 2 && !list.item(1) && list.children()[0] == three, "主键去重与删除");
+
+  struct Record {
+    std::string id; // 主键
+    int value;      // 行数据
+    bool operator==(const Record &) const = default;
+  };
+
+  Property<std::vector<Record>> rows({ { "A", 1 }, { "B", 2 } });
+  Widget root;
+  auto *items =
+    dsl::mount_into(root, dsl::ForEach(rows).key(&Record::id).item([](const Record &row) {
+      return dsl::Button(std::to_string(row.value));
+    }));
+  auto *b = items->children()[1];
+  rows = { { "B", 2 }, { "A", 3 } };
+  require(
+    items->children()[0] == b && static_cast<Button *>(items->children()[1])->text() == "3",
+    "字符串键重排并刷新变更行"
+  );
+  rows.update([](auto &data) {
+    data.push_back({ "C", 4 });
+  });
+  require(items->children().size() == 3 && items->children().front() == b, "追加时复用已有行");
+  rows = std::vector<Record> {};
+  require(items->children().empty(), "清空列表");
+}
+
+/** 一万条记录只挂载视口和预加载范围内的行。 */
+void test_dsl_lazy_column() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 300, 300);
+  std::vector<int> data(10000);
+  std::iota(data.begin(), data.end(), 0);
+  Property<std::vector<int>> rows(std::move(data));
+  int created = 0;
+  int requests = 0;
+  ScrollArea *area = nullptr;
+  dsl::mount_into(
+    root,
+    dsl::LazyColumn(rows)
+      .ref(area)
+      .item_height(20)
+      .overscan(4)
+      .key(std::identity {})
+      .item([&](const int value) {
+        ++created;
+        return dsl::Button(std::to_string(value));
+      })
+      .on_reach_end([&] {
+        ++requests;
+      })
+  );
+  area->set_geometry(0, 0, 200, 200);
+  area->update_layout();
+  auto &visible = area->children().front()->children().front()->children().front()->children();
+  require(created == 14 && visible.size() == 14, "首屏十行和四行预加载");
+  require(area->max_scroll() == 199800 && visible[1]->y() == 20, "总滚动范围和固定行高");
+  root.send_mouse_event(MouseEventType::LeftPressed, 194, 10);
+  root.send_mouse_event(MouseEventType::Move, 194, 98);
+  require(visible.size() == 18 && created == 32, "中间视口上下各四行");
+  root.send_mouse_event(MouseEventType::Move, 194, 500);
+  root.send_mouse_event(MouseEventType::LeftReleased, 194, 500);
+  require(
+    visible.size() == 14 && static_cast<Button *>(visible.back())->text() == "9999", "拖至末尾"
+  );
+  area->layout_children();
+  dispatcher.process_pending();
+  require(requests == 1, "同次触底只请求一页");
+  rows = { 0, 1, 2 };
+  area->update_layout();
+  require(area->scroll_offset() == 0 && visible.size() == 3, "缩短数据后夹紧偏移并重新布局");
+  delete area;
+  dispatcher.process_pending();
+  require(requests == 1, "销毁列表后取消待处理请求");
+}
+
+/** 通过窗口实际路由验证浮层的打开、关闭与销毁。 */
+void test_dsl_overlays() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  auto &host = root.host();
+  host.on_resize(400, 250);
+  root.set_geometry(0, 0, 400, 250);
+  Property<bool> open;
+  int chosen = 0;
+  auto *anchor = dsl::mount_into(
+    root,
+    dsl::IconButton("")
+      .tooltip("下一首")
+      .popup(
+        dsl::Popup(open)
+          .placement(Placement::Top)
+          .gap(8)
+          .dismiss_on_escape()
+          .dismiss_on_outside_press()
+          .content(dsl::Label("音量").fixed_size(60, 30))
+      )
+      .context_menu(
+        dsl::Menu(
+          dsl::MenuItem("播放").on_click([&] {
+            ++chosen;
+          }),
+          dsl::MenuSeparator(),
+          dsl::MenuItem("评论")
+        )
+      )
+  );
+  anchor->set_geometry(80, 90, 60, 32);
+  host.on_pointer_motion(90, 100);
+  auto *tip = host.overlay_for(*anchor, OverlayLayer::Tooltip);
+  require(tip && tip->visible(), "悬停显示提示");
+  host.on_pointer_motion(300, 180);
+  require(!tip->visible(), "离开隐藏提示");
+  open = true;
+  auto *popup = host.overlay_for(*anchor, OverlayLayer::Popup);
+  require(popup && popup->visible() && popup->y() == 52, "弹窗按锚点定位");
+  host.on_key_press(platform::Key::Escape, {});
+  require(!open.get() && !popup->visible(), "Esc 回写开关");
+  open = true;
+  host.on_pointer_button(MouseButton::Left, true, 300, 180);
+  host.on_pointer_button(MouseButton::Left, false, 300, 180);
+  require(!open.get() && !popup->visible(), "外部按下回写开关");
+  host.on_pointer_button(MouseButton::Right, true, 90, 100);
+  host.on_pointer_button(MouseButton::Right, false, 90, 100);
+  auto *menu = host.overlay_for(*anchor, OverlayLayer::Menu);
+  require(menu && menu->visible(), "右键创建菜单");
+  host.on_pointer_button(MouseButton::Left, true, 110, 120);
+  host.on_pointer_button(MouseButton::Left, false, 110, 120);
+  require(chosen == 1 && !menu->visible(), "选择菜单项");
+  host.on_pointer_button(MouseButton::Right, true, 90, 100);
+  host.on_pointer_button(MouseButton::Right, false, 90, 100);
+  host.on_pointer_button(MouseButton::Left, true, 110, 146);
+  host.on_pointer_button(MouseButton::Left, false, 110, 146);
+  require(chosen == 1, "分隔线不执行菜单动作");
+  delete anchor;
+  require(host.overlays().empty(), "锚点回收后同步摘除全部浮层");
+  dispatcher.process_pending();
+}
+
 struct TestCase {
 public:
   std::string_view id;   // 命令行选择用例时使用的稳定标识
@@ -3268,6 +3466,10 @@ public:
 
 constexpr std::array kTestCases {
   TestCase { "dsl_expressions", "属性表达式", test_dsl_expressions },
+  TestCase { "dsl_branches", "条件分支", test_dsl_branches },
+  TestCase { "dsl_lists", "列表同步", test_dsl_lists },
+  TestCase { "dsl_lazy_column", "虚拟列表", test_dsl_lazy_column },
+  TestCase { "dsl_overlays", "声明式浮层", test_dsl_overlays },
   TestCase { "live_path_invalidation", "分发中摘除和显式捕获取消", test_live_path_invalidation },
   TestCase { "stationary_overlay_hit", "静止指针与穿透", test_stationary_overlay_hit },
   TestCase { "context_menu_windows", "多窗口菜单互斥和外部关闭", test_context_menu_windows },
