@@ -3190,6 +3190,75 @@ static_assert(std::invocable<dsl::BorderNode, dsl::TextNode>);
 static_assert(!std::invocable<dsl::BorderNode, dsl::TextNode, dsl::TextNode>);
 static_assert(!std::invocable<dsl::BorderNode, std::vector<dsl::Create>>);
 
+/** 多源表达式、静态覆盖、临时表达式的生命周期。 */
+void test_dsl_expressions() {
+  Property<bool> logged_in, loading;
+  Property<int> count;
+  Property<std::string> nickname("甲");
+  Property<graphics::Color> color(0xff102030);
+  Property<graphics::ImagePtr> picture;
+  Widget root;
+  Button *play = nullptr;
+  Image *image = nullptr;
+  Label *name = nullptr;
+  int evaluations = 0;
+  auto *box = dsl::mount_into(
+    root,
+    dsl::VBox(8)(
+      dsl::Button("播放").enabled(logged_in && !loading && count > 0).ref(play),
+      dsl::Label(nickname).visible(logged_in).color(color).ref(name),
+      dsl::Label(count.map([&](const int value) {
+        ++evaluations;
+        return std::format("共 {} 首歌曲", value);
+      })),
+      dsl::Image().source(picture).ref(image),
+      dsl::Label().visible(!logged_in).enabled(loading).enabled(true)
+    )
+  );
+  require(!play->enabled() && !name->visible() && evaluations == 1, "初值回放一次");
+  logged_in = true;
+  require(name->visible() && !play->enabled() && !box->children().back()->visible(), "登录联动");
+  count = 7;
+  require(play->enabled() && evaluations == 2, "更新最右侧依赖");
+  loading = true;
+  require(!play->enabled(), "更新中间依赖");
+  loading = false;
+  require(play->enabled() && box->children().back()->enabled(), "固定值覆盖订阅");
+  const auto width = name->desired_size().width;
+  nickname = "更长的昵称";
+  color = 0xff334455;
+  require(name->desired_size().width > width, "标签订阅文本");
+  picture = graphics::Image::from_rgba(3, 2, std::vector<std::uint8_t>(24, 255), true);
+  require(image->desired_size().width == 3, "图片绑定更新");
+  picture = nullptr;
+  require(image->desired_size().width == 0, "清空图片");
+  delete box;
+  count = 8;
+  require(evaluations == 2, "销毁后断开表达式");
+  int notifications = 0;
+  auto connection = ((count > 0) && (count < 10)).bind([&](bool) {
+    ++notifications;
+  });
+  count = 11;
+  require(notifications == 2, "同一输入只通知一次");
+
+  Widget page;
+  page.resize(120, 100);
+  ScrollArea *area = nullptr;
+  dsl::ScrollArea().ref(area)(dsl::VBox(6).padding(10)(dsl::Label("内容").ref(name))).mount(&page);
+  page.update_layout();
+  require(area->height() == 100 && name->x() == 10 && name->y() == 10, "滚动页面与内边距");
+  Connection self;
+  Signal<> nested;
+  int calls = 0;
+  self = nested.connect([&] {
+    self.disconnect();
+    if (++calls == 1) nested.emit();
+  });
+  nested.emit();
+  require(calls == 1, "重入发射时忽略已断开的当前槽");
+}
+
 struct TestCase {
 public:
   std::string_view id;   // 命令行选择用例时使用的稳定标识
@@ -3198,6 +3267,7 @@ public:
 };
 
 constexpr std::array kTestCases {
+  TestCase { "dsl_expressions", "属性表达式", test_dsl_expressions },
   TestCase { "live_path_invalidation", "分发中摘除和显式捕获取消", test_live_path_invalidation },
   TestCase { "stationary_overlay_hit", "静止指针与穿透", test_stationary_overlay_hit },
   TestCase { "context_menu_windows", "多窗口菜单互斥和外部关闭", test_context_menu_windows },

@@ -152,16 +152,11 @@ public:
   /** 更新背景、边框和带内边距的文字区域。 */
   void layout_children() override;
 
-  /** 获取按钮是否允许交互。 */
-  [[nodiscard]] bool enabled() const noexcept {
-    return enabled_;
-  }
-
   /**
    * 设置按钮是否允许交互，并更新对应状态的样式。
    * @param enabled 是否允许交互
    */
-  void set_enabled(bool enabled);
+  void set_enabled(bool enabled) override;
 
   /** 根据启用、悬停和按下标记取得当前状态。 */
   [[nodiscard]] ButtonState state() const noexcept;
@@ -193,7 +188,6 @@ protected:
   ButtonVariant variant_ = ButtonVariant::Default;              // 外观变体
   StyleSource source_ = StyleSource::Themed;                    // 样式来源
   std::function<void(ButtonStyles &, const Theme &)> override_; // 样式覆盖回调
-  bool enabled_ = true;                                         // 是否允许交互
 
   /** 按当前变体与主题重建样式快照。 */
   void restyle();
@@ -403,7 +397,7 @@ void Button::set_enabled(const bool enabled) {
     return;
   }
 
-  enabled_ = enabled;
+  Widget::set_enabled(enabled);
   update_visual_state();
 }
 

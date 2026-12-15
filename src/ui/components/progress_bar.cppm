@@ -32,6 +32,15 @@ public:
    */
   void set_colors(Color track, Color fill);
 
+  /**
+   * 单独设置填充颜色。
+   * @param color 填充颜色
+   */
+  void set_fill(const Color color) {
+    fill_.set_color(color);
+    request_repaint();
+  }
+
   /** 更新进度条轨道和填充的尺寸。 */
   void layout_children() override;
 

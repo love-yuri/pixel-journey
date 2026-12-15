@@ -11,6 +11,26 @@ export namespace yuri::ui::dsl {
 class ImageNode final : public NodeBase {
 public:
   /**
+   * 绑定 source 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  ImageNode &&source(const Source &source) && {
+    bind_property<components::Image, &components::Image::set_source>(source);
+    return std::move(*this);
+  }
+
+  /**
+   * 绑定 radius 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  ImageNode &&radius(const Source &source) && {
+    bind_property<components::Image, &components::Image::set_radius>(source);
+    return std::move(*this);
+  }
+
+  /**
    * 设置已解码的图片，供多个控件复用；空指针表示不显示内容。
    * @param image 已解码的图片
    */
@@ -38,14 +58,34 @@ public:
     return std::move(*this);
   }
 
+  /**
+   * 设置图片来源。
+   * @param image 已解码图片
+   */
+  ImageNode &&source(graphics::ImagePtr image) && {
+    unbind_property<&components::Image::set_source>();
+    image_ = std::move(image);
+    data_.reset();
+    return std::move(*this);
+  }
+
+  /**
+   * 绑定图片来源。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  ImageNode &&image(const Source &source) && {
+    return std::move(*this).source(source);
+  }
+
   /** 消费节点并返回创建函数。 */
   Create take() &&;
 
 private:
   std::optional<graphics::ImagePtr> image_; // 已解码的图片
-  std::optional<std::string> data_;               // 编码的图片数据
-  std::optional<float> radius_;                   // 圆角半径
-  detail::RefSlot<components::Image> ref_;        // 控件指针回写槽位
+  std::optional<std::string> data_;         // 编码的图片数据
+  std::optional<float> radius_;             // 圆角半径
+  detail::RefSlot<components::Image> ref_;  // 控件指针回写槽位
 };
 
 /** 创建图片节点。 */
@@ -56,18 +96,18 @@ ImageNode Image();
 namespace yuri::ui::dsl {
 
 ImageNode &&ImageNode::image(graphics::ImagePtr image) && noexcept {
-  image_ = std::move(image);
-  data_.reset();
-  return std::move(*this);
+  return std::move(*this).source(std::move(image));
 }
 
 ImageNode &&ImageNode::data(const std::string_view data) && {
+  unbind_property<&components::Image::set_source>();
   data_.emplace(data);
   image_.reset();
   return std::move(*this);
 }
 
 ImageNode &&ImageNode::radius(const float value) && noexcept {
+  unbind_property<&components::Image::set_radius>();
   radius_ = value;
   return std::move(*this);
 }
@@ -81,7 +121,7 @@ Create ImageNode::take() && {
     auto *const self = new components::Image(&parent);
     // 设置图片会清空图片控件的期望尺寸，通用属性需在其后应用
     if (data) self->load_from_data(data->data(), data->size());
-    if (image) self->set_image(std::move(*image));
+    if (image) self->set_image(*image);
     if (radius) self->set_radius(*radius);
     props.apply(*self);
     ref.assign(self);

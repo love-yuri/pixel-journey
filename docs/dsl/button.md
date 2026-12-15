@@ -22,7 +22,8 @@ connect(refresh->clicked, [this] { reload(); });
 | `PrimaryButton(text)` / `SecondaryButton(text)` | 主操作 / 次操作 |
 | `on_click(std::move_only_function<void()>)` | 追加点击回调，可多次调用，按注册顺序执行 |
 | `on_click<&Class::method>(T *obj)` | 无参成员函数，`obj` 须在连接存续期有效 |
-| `enabled(bool)` | 初始禁用状态 |
+| `enabled(bool)` / `enabled(source)` | 是否启用 |
+| `IconButton(path)` | 带 SVG 图标的按钮 |
 | `ref(Button *&)` | 回写指针 |
 
 - 触发条件：启用状态 + 按钮内按下 + 按钮内松开。

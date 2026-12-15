@@ -14,6 +14,46 @@ export namespace yuri::ui::dsl {
 class TextNode final : public NodeBase {
 public:
   /**
+   * 绑定 text 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  TextNode &&text(const Source &source) && {
+    bind_property<Label, &Label::set_text>(source);
+    return std::move(*this);
+  }
+
+  /**
+   * 绑定 color 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  TextNode &&color(const Source &source) && {
+    bind_property<Label, &Label::set_color>(source);
+    return std::move(*this);
+  }
+
+  /**
+   * 绑定 size 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  TextNode &&size(const Source &source) && {
+    bind_property<Label, &Label::set_font_size>(source);
+    return std::move(*this);
+  }
+
+  /**
+   * 绑定 role 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  TextNode &&role(const Source &source) && {
+    bind_property<Label, &Label::set_role>(source);
+    return std::move(*this);
+  }
+
+  /**
    * 保存初始文字。
    * @param text 标签文字
    */
@@ -44,10 +84,14 @@ public:
   TextNode &&role(LabelRole role) && noexcept;
 
   /**
-   * 把文字绑定到字符串属性。
-   * @param property 属性来源，生命周期须长于控件
+   * 设置固定文字。
+   * @param text 标签文字
    */
-  TextNode &&text(Property<std::string> &property) &&;
+  TextNode &&text(const std::string_view text) && {
+    unbind_property<&Label::set_text>();
+    text_ = text;
+    return std::move(*this);
+  }
 
   /**
    * 把文字绑定到任意属性，并用格式化函数转换属性值。
@@ -60,13 +104,7 @@ public:
     requires std::invocable<Formatter &, const T &>
              && std::convertible_to<std::invoke_result_t<Formatter &, const T &>, std::string_view>
   TextNode &&text(Property<T> &property, Formatter formatter) && {
-    return std::move(*this).bind([&property,
-                                  formatter = std::move(formatter)](Widget &widget) mutable {
-      auto *const label = static_cast<Label *>(&widget);
-      return property.bind([label, formatter = std::move(formatter)](const T &value) mutable {
-        label->set_text(std::invoke(formatter, value));
-      });
-    });
+    return std::move(*this).text(property.map(std::move(formatter)));
   }
 
   /**
@@ -86,7 +124,7 @@ private:
   std::string text_;                               // 初始文字
   std::optional<LabelRole> role_;                  // label 角色
   std::optional<float> font_size_;                 // 字号
-  std::optional<graphics::Color> color_;     // 文字颜色
+  std::optional<graphics::Color> color_;           // 文字颜色
   std::optional<layout::Alignment> content_align_; // 内容对齐
   detail::RefSlot<Label> ref_;                     // 控件指针回写槽位
 };
@@ -95,7 +133,16 @@ private:
  * 创建文字节点。
  * @param text 标签文字
  */
-TextNode Label(std::string_view text);
+TextNode Label(std::string_view text = {});
+
+/**
+ * 创建文字绑定到属性或表达式的标签。
+ * @param source 文字来源
+ */
+template <Observable Source>
+TextNode Label(const Source &source) {
+  return TextNode("").text(source);
+}
 
 } // namespace yuri::ui::dsl
 
@@ -105,11 +152,13 @@ TextNode::TextNode(const std::string_view text) : text_(text) {
 }
 
 TextNode &&TextNode::size(const float font_size) && noexcept {
+  unbind_property<&Label::set_font_size>();
   font_size_ = font_size;
   return std::move(*this);
 }
 
 TextNode &&TextNode::color(const graphics::Color value) && noexcept {
+  unbind_property<&Label::set_color>();
   color_ = value;
   return std::move(*this);
 }
@@ -120,16 +169,9 @@ TextNode &&TextNode::content_align(const layout::Alignment alignment) && noexcep
 }
 
 TextNode &&TextNode::role(const LabelRole role) && noexcept {
+  unbind_property<&Label::set_role>();
   role_ = role;
   return std::move(*this);
-}
-
-TextNode &&TextNode::text(Property<std::string> &property) && {
-  return std::move(*this).bind([&property](Widget &widget) {
-    const auto ptr = static_cast<components::Label *>(&widget);
-    auto ref = function_ref<void(std::string_view)>::from<&Label::set_text>(ptr);
-    return property.bind(ref);
-  });
 }
 
 Create TextNode::take() && {
@@ -141,10 +183,10 @@ Create TextNode::take() && {
           role = role_,
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new components::Label(text, &parent);
+    if (role) self->set_role(*role);
     if (font_size) self->set_font_size(*font_size);
     if (color) self->set_color(*color);
     if (content_align) self->set_context_alignment(*content_align);
-    if (role) self->set_role(*role);
     props.apply(*self);
     ref.assign(self);
     return self;

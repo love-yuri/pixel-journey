@@ -16,7 +16,7 @@ dsl::mount_into(
 
 | 方法 | 说明 |
 |---|---|
-| `image(yuri::graphics::ImagePtr)` | 已解码图片，空指针表示不显示 |
+| `source(image)` / `image(image)` | 已解码图片，空指针表示不显示 |
 | `data(std::string_view)` | 编码后的字节，延迟解码；与 `image` 互斥，后设置者生效 |
 | `radius(float)` | 圆角，只影响绘制裁剪 |
 | `ref(Image *&)` | 回写指针 |
@@ -24,4 +24,4 @@ dsl::mount_into(
 - 不设 `width` / `height` 时期望尺寸取图片原始尺寸；设图片会清空期望尺寸，DSL 在通用属性之前
   设图，所以 `width` / `height` / `fixed_size` 仍生效。
 - 按控件边界拉伸绘制，不保持宽高比。
-- 异步图片：用 `fixed_size` 占位，到达后 `set_image`，或 `.bind(...)` 里绑 `Property`。
+- 异步图片：用 `fixed_size` 占位，通过 `.source(picture)` 绑定 `Property<ImagePtr>`。绑定更新时保留显式期望尺寸。

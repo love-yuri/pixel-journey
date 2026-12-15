@@ -109,7 +109,10 @@ Widget *mount_into(Widget &parent, T &&node) {
 
 /** 通用属性，同一属性多次设置保留最后一次。 */
 export struct CommonProps {
-  using BindingFn = std::move_only_function<Connection(Widget &)>;
+  struct Binding {
+    const void *key;                               // 同一属性只保留最后一次绑定
+    std::move_only_function<void(Widget &)> apply; // 挂载时安装订阅
+  };
 
   std::optional<layout::Insets> margin;                            // 外边距
   std::optional<float> width;                                      // 期望宽度
@@ -119,17 +122,18 @@ export struct CommonProps {
   std::optional<float> min_height;                                 // 最小高度
   std::optional<float> max_height;                                 // 最大高度
   std::optional<float> flex;                                       // 弹性伸缩权重
+  std::optional<bool> enabled;                                     // 是否启用
   std::optional<bool> visible;                                     // 可见性
   std::optional<layout::HorizontalAlignment> horizontal_alignment; // 水平对齐
   std::optional<layout::VerticalAlignment> vertical_alignment;     // 垂直对齐
-  std::optional<graphics::Size> fixed_size;                  // 固定尺寸
-  std::vector<BindingFn> bindings_;                                // 绑定函数列表
+  std::optional<graphics::Size> fixed_size;                        // 固定尺寸
+  std::vector<Binding> bindings_;                                  // 绑定函数列表
 
   /**
    * 仅将已设置的属性应用到控件。
    * @param widget 目标控件
    */
-  void apply(Widget &widget) noexcept;
+  void apply(Widget &widget);
 };
 
 /** 为节点记录通用属性，供节点创建控件时使用。 */
@@ -171,7 +175,18 @@ public:
    */
   template <detail::MutableRvalue Self>
   Self &&width(this Self &&self, const float value) {
+    self.template unbind_property<&Widget::set_preferred_width>();
     self.props_.width = value;
+    return std::move(self);
+  }
+
+  /**
+   * 绑定 width 属性。
+   * @param source 属性或表达式
+   */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&width(this Self &&self, const Source &source) {
+    self.template bind_property<Widget, &Widget::set_preferred_width>(source);
     return std::move(self);
   }
 
@@ -181,7 +196,18 @@ public:
    */
   template <detail::MutableRvalue Self>
   Self &&height(this Self &&self, const float value) {
+    self.template unbind_property<&Widget::set_preferred_height>();
     self.props_.height = value;
+    return std::move(self);
+  }
+
+  /**
+   * 绑定 height 属性。
+   * @param source 属性或表达式
+   */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&height(this Self &&self, const Source &source) {
+    self.template bind_property<Widget, &Widget::set_preferred_height>(source);
     return std::move(self);
   }
 
@@ -202,7 +228,18 @@ public:
    */
   template <detail::MutableRvalue Self>
   Self &&min_width(this Self &&self, const float value) {
+    self.template unbind_property<&Widget::set_min_width>();
     self.props_.min_width = value;
+    return std::move(self);
+  }
+
+  /**
+   * 绑定 min_width 属性。
+   * @param source 属性或表达式
+   */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&min_width(this Self &&self, const Source &source) {
+    self.template bind_property<Widget, &Widget::set_min_width>(source);
     return std::move(self);
   }
 
@@ -212,7 +249,18 @@ public:
    */
   template <detail::MutableRvalue Self>
   Self &&max_width(this Self &&self, const float value) {
+    self.template unbind_property<&Widget::set_max_width>();
     self.props_.max_width = value;
+    return std::move(self);
+  }
+
+  /**
+   * 绑定 max_width 属性。
+   * @param source 属性或表达式
+   */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&max_width(this Self &&self, const Source &source) {
+    self.template bind_property<Widget, &Widget::set_max_width>(source);
     return std::move(self);
   }
 
@@ -222,7 +270,18 @@ public:
    */
   template <detail::MutableRvalue Self>
   Self &&min_height(this Self &&self, const float value) {
+    self.template unbind_property<&Widget::set_min_height>();
     self.props_.min_height = value;
+    return std::move(self);
+  }
+
+  /**
+   * 绑定 min_height 属性。
+   * @param source 属性或表达式
+   */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&min_height(this Self &&self, const Source &source) {
+    self.template bind_property<Widget, &Widget::set_min_height>(source);
     return std::move(self);
   }
 
@@ -232,7 +291,18 @@ public:
    */
   template <detail::MutableRvalue Self>
   Self &&max_height(this Self &&self, const float value) {
+    self.template unbind_property<&Widget::set_max_height>();
     self.props_.max_height = value;
+    return std::move(self);
+  }
+
+  /**
+   * 绑定 max_height 属性。
+   * @param source 属性或表达式
+   */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&max_height(this Self &&self, const Source &source) {
+    self.template bind_property<Widget, &Widget::set_max_height>(source);
     return std::move(self);
   }
 
@@ -242,7 +312,18 @@ public:
    */
   template <detail::MutableRvalue Self>
   Self &&flex(this Self &&self, const float value) {
+    self.template unbind_property<&Widget::set_flex>();
     self.props_.flex = value;
+    return std::move(self);
+  }
+
+  /**
+   * 绑定 flex 属性。
+   * @param source 属性或表达式
+   */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&flex(this Self &&self, const Source &source) {
+    self.template bind_property<Widget, &Widget::set_flex>(source);
     return std::move(self);
   }
 
@@ -252,7 +333,18 @@ public:
    */
   template <detail::MutableRvalue Self>
   Self &&visible(this Self &&self, const bool value = true) {
+    self.template unbind_property<&Widget::set_visible>();
     self.props_.visible = value;
+    return std::move(self);
+  }
+
+  /**
+   * 绑定 visible 属性。
+   * @param source 属性或表达式
+   */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&visible(this Self &&self, const Source &source) {
+    self.template bind_property<Widget, &Widget::set_visible>(source);
     return std::move(self);
   }
 
@@ -311,10 +403,38 @@ public:
     return std::move(self).align(layout::Alignment::Center);
   }
 
-  /** 绑定事件到控件 */
+  /**
+   * 设置交互状态。
+   * @param value 是否接受输入
+   */
   template <detail::MutableRvalue Self>
-  Self &&bind(this Self &&self, std::move_only_function<Connection(Widget &)> binding) {
-    self.props_.bindings_.push_back(std::move(binding));
+  Self &&enabled(this Self &&self, const bool value = true) {
+    self.template unbind_property<&Widget::set_enabled>();
+    self.props_.enabled = value;
+    return std::move(self);
+  }
+
+  /**
+   * 绑定 enabled 属性。
+   * @param source 属性或表达式
+   */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&enabled(this Self &&self, const Source &source) {
+    self.template bind_property<Widget, &Widget::set_enabled>(source);
+    return std::move(self);
+  }
+
+  /**
+   * 安装自定义订阅。
+   * @param binding 返回连接或作用域的工厂
+   */
+  template <detail::MutableRvalue Self, typename F>
+  Self &&bind(this Self &&self, F binding) {
+    self.props_.bindings_.push_back(
+      { nullptr, [binding = std::move(binding)](Widget &widget) mutable {
+         widget.events().append(binding(widget));
+       } }
+    );
     return std::move(self);
   }
 
@@ -327,10 +447,37 @@ protected:
     return props_;
   }
 
+  /** 清除指定设置函数对应的订阅。 */
+  template <auto Setter>
+  void unbind_property() noexcept {
+    std::erase_if(props_.bindings_, [](const auto &binding) {
+      return binding.key == &kSetterKey<Setter>;
+    });
+  }
+
+  /**
+   * 以设置函数为键安装属性或表达式，连接随目标控件释放。
+   * @param source 属性或表达式
+   */
+  template <typename W, auto Setter, Observable Source>
+  void bind_property(const Source &source) {
+    unbind_property<Setter>();
+    props_.bindings_.push_back(
+      { &kSetterKey<Setter>, [expr = source.expression()](Widget &widget) {
+         widget.events().append(expr.bind([target = static_cast<W *>(&widget)](const auto &value) {
+           std::invoke(Setter, *target, value);
+         }));
+       } }
+    );
+  }
+
   /** 取走通用属性，供节点移入创建函数。 */
   CommonProps take_props() noexcept;
 
 private:
+  template <auto Setter>
+  static constexpr char kSetterKey = 0; // 每个设置函数的唯一标记
+
   CommonProps props_; // 通用属性
 };
 
@@ -436,7 +583,7 @@ void dump_widget(const Widget &widget, std::string &out, const std::size_t depth
   }
 }
 
-void CommonProps::apply(Widget &widget) noexcept {
+void CommonProps::apply(Widget &widget) {
   if (margin) widget.set_margin(*margin);
   if (width) widget.set_preferred_width(*width);
   if (height) widget.set_preferred_height(*height);
@@ -446,11 +593,12 @@ void CommonProps::apply(Widget &widget) noexcept {
   if (max_height) widget.set_max_height(*max_height);
   if (flex) widget.set_flex(*flex);
   if (fixed_size) widget.set_fixed_size(fixed_size->width, fixed_size->height);
+  if (enabled) widget.set_enabled(*enabled);
   if (visible) widget.set_visible(*visible);
   if (horizontal_alignment) widget.set_horizontal_alignment(*horizontal_alignment);
   if (vertical_alignment) widget.set_vertical_alignment(*vertical_alignment);
   for (auto &binding : bindings_) {
-    widget.events().store(binding(widget));
+    binding.apply(widget);
   }
 }
 

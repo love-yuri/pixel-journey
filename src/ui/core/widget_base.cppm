@@ -88,7 +88,8 @@ public:
 
   /** 父坐标中的点是否能命中此分支，穿透分支允许继续查找其下方的兄弟。 */
   [[nodiscard]] inline bool accepts_hit(const float x, const float y) const noexcept {
-    if (!visible_ || hit_mode_ == HitTestMode::Ignore || !contains(x, y)) return false;
+    if (!visible() || !enabled_ || hit_mode_ == HitTestMode::Ignore || !contains(x, y))
+      return false;
     if (hit_mode_ != HitTestMode::ChildrenOnly) return true;
     for (const auto *child : std::views::reverse(children_)) {
       if (child->accepts_hit(x - x_, y - y_)) return true;
@@ -251,6 +252,22 @@ public:
    * @param value 非负权重，0 表示不参与伸缩
    */
   void set_flex(float value) noexcept;
+
+  /** 是否启用交互。 */
+  [[nodiscard]] bool enabled() const noexcept {
+    return enabled_;
+  }
+
+  /**
+   * 禁用时整棵子树跳过命中测试。
+   * @param value 是否启用
+   */
+  virtual void set_enabled(const bool value) {
+    if (enabled_ == value) return;
+    enabled_ = value;
+    invalidate_hit_test(host_);
+    request_repaint();
+  }
 
   /**
    * 是否显示控件
@@ -590,8 +607,7 @@ public:
 
   /**
    * 订阅属性变化，连接归控件所有，控件销毁时自动断开。
-   * 订阅时立即以当前值回调一次；回调在属性写入线程同步执行，
-   * 后台线程写入的属性需自行切换到 UI 线程。
+   * 订阅时立即以当前值回调一次；Property 的后台写入由调度器转到 UI 线程。
    * @tparam Source 提供 bind(slot) 的订阅源，例如 Property<T>
    * @tparam Slot 槽函数类型
    * @param source 订阅源
@@ -600,7 +616,7 @@ public:
   template <typename Source, typename Slot>
     requires requires(Source &source, Slot &slot) { source.bind(std::move(slot)); }
   void bind(Source &source, Slot &&slot) {
-    scope_.store(source.bind(std::forward<Slot>(slot)));
+    scope_.append(source.bind(std::forward<Slot>(slot)));
   }
 
 protected:
@@ -619,6 +635,7 @@ protected:
   float flex_ = 1.0f;                                             // 弹性伸缩权重
 
   HitTestMode hit_mode_ = HitTestMode::Normal; // 鼠标命中策略
+  bool enabled_ = true;                        // 是否接受交互
   bool visible_ = true;                        // 是否显示控件
   bool mouse_handler_ = false;                 // 是否参与鼠标分发，由 MouseWidget 的构造函数设置
 

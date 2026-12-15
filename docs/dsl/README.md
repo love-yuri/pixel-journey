@@ -32,6 +32,7 @@ auto *root = dsl::mount_into(
 | `fixed_size(w, h)` | 固定宽高，覆盖 min / max |
 | `flex(v)` | 弹性权重，`0` 不参与伸缩 |
 | `visible(bool)` / `hidden()` | 可见性 |
+| `enabled(bool)` | 是否允许子树参与鼠标命中 |
 | `align(Alignment)` / `halignment(...)` / `valignment(...)` | 控件在父布局中的对齐 |
 | `hcenter()` / `vcenter()` / `center()` | 居中 |
 | `bind(fn)` | 自定义绑定，见下 |
@@ -49,6 +50,37 @@ dsl::ScrollArea()(std::move(rows));
 
 容器用 `operator()` 接收子节点。可混用节点和 `Create`，按声明顺序追加。
 `Border` 只提供单节点重载，一次传入多个节点或向量会编译失败。
+
+## 属性和表达式
+
+```cpp
+using yuri::ui::Property;
+Property<bool> logged_in, loading;
+Property<int> count;
+Property<std::string> nickname{"未登录"};
+Property<yuri::graphics::Color> accent{0xff287ac5};
+
+dsl::mount_into(parent, dsl::VBox(12).padding(20)(
+  dsl::Label(nickname).color(accent).visible(logged_in),
+  dsl::Label(count.map([](int n) { return std::format("共 {} 首歌曲", n); })),
+  dsl::Button("扫码登录").visible(!logged_in).enabled(!loading),
+  dsl::Button("播放").enabled(logged_in && !loading && count > 0)
+));
+```
+
+属性在挂载时回放当前值，输入变化时重新求值。表达式支持 `map`、`!`、`&&`、`||` 和比较运算，
+左边使用属性或表达式，右边可以是常量。多个子表达式使用同一个属性时只订阅一次。
+临时表达式由订阅持有，控件销毁时自动断开。后台线程写入 `Property` 会投递到 UI 线程。
+大列表分页可在 UI 线程调用 `songs.update([&](auto &rows) { rows.append_range(page); })`。
+
+| 节点 | 可绑定的属性 |
+|---|---|
+| 全部 | `enabled`、`visible`、`width`、`height`、最小和最大宽高、`flex` |
+| Label | `text`、`color`、`size`、`role` |
+| Button | `text` |
+| Image / Avatar | `source`，以及图片的 `radius` 和头像的 `fallback` |
+| Border | `background`、`radius` |
+| ProgressBar / Sparkline | `progress`、`fill` / `samples`、`reference`、`min_scale` |
 
 ## ref
 
@@ -76,7 +108,7 @@ auto *card = dsl::mount_into(
 );
 ```
 
-`fn` 收到新建控件，返回 `Connection`，连接归控件。绑定在子节点创建**之前**应用，回调里拿不到
+`fn` 收到新建控件，返回 `Connection` 或 `Scope`，连接归控件。绑定在子节点创建**之前**应用，回调里拿不到
 本节点的子控件。节点自带绑定的有 `Label::text(property)`、`Avatar::image(property)`、
 `ProgressBar::progress(property)`、`Sparkline::samples(property)`。
 

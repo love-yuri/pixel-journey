@@ -38,6 +38,12 @@ public:
   void set_image(graphics::ImagePtr image);
 
   /**
+   * 替换绑定图片，保留显式指定的期望尺寸。
+   * @param image 新图片或空指针
+   */
+  void set_source(graphics::ImagePtr image);
+
+  /**
    * 将图片绘制到圆角裁剪区域。
    * @param canvas 目标画布
    */
@@ -51,7 +57,7 @@ public:
 
 protected:
   std::optional<RenderSvg> render_svg_; // SVG 节点预留
-  graphics::ImagePtr image_;      // 最终渲染图像
+  graphics::ImagePtr image_;            // 最终渲染图像
   float radius_ = 0.0f;                 // 图片圆角
 
   /**
@@ -74,8 +80,12 @@ void Image::load_from_data(const void *const data, const std::size_t size) {
 }
 
 void Image::set_image(graphics::ImagePtr image) {
-  image_ = std::move(image);
   clear_preferred_size();
+  set_source(std::move(image));
+}
+
+void Image::set_source(graphics::ImagePtr image) {
+  image_ = std::move(image);
   mark_layout_dirty();
 }
 

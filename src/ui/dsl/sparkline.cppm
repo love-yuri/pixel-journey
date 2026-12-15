@@ -14,14 +14,38 @@ export namespace yuri::ui::dsl {
 /** 折线趋势节点。 */
 class SparklineNode final : public NodeBase {
 public:
-  /** 创建默认折线趋势节点。 */
-  SparklineNode() = default;
+  /**
+   * 绑定 samples 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  SparklineNode &&samples(const Source &source) && {
+    bind_property<components::Sparkline, &components::Sparkline::set_samples>(source);
+    return std::move(*this);
+  }
 
   /**
-   * 把采样数据绑定到属性。
-   * @param property 采样数据属性，生命周期须长于控件
+   * 绑定 reference 属性。
+   * @param source 属性或表达式
    */
-  SparklineNode &&samples(Property<std::vector<float>> &property) && noexcept;
+  template <Observable Source>
+  SparklineNode &&reference(const Source &source) && {
+    bind_property<components::Sparkline, &components::Sparkline::set_reference>(source);
+    return std::move(*this);
+  }
+
+  /**
+   * 绑定 min_scale 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  SparklineNode &&min_scale(const Source &source) && {
+    bind_property<components::Sparkline, &components::Sparkline::set_min_scale>(source);
+    return std::move(*this);
+  }
+
+  /** 创建默认折线趋势节点。 */
+  SparklineNode() = default;
 
   /**
    * 设置参考线数值。
@@ -70,11 +94,10 @@ private:
     graphics::Color reference; // 参考线颜色
   };
 
-  Property<std::vector<float>> *samples_ = nullptr; // 采样数据属性
-  std::optional<float> reference_;                  // 参考线数值
-  std::optional<float> min_scale_;                  // 纵轴最小上限
-  std::optional<Colors> colors_;                    // 颜色
-  detail::RefSlot<components::Sparkline> ref_;      // 控件指针回写槽位
+  std::optional<float> reference_;             // 参考线数值
+  std::optional<float> min_scale_;             // 纵轴最小上限
+  std::optional<Colors> colors_;               // 颜色
+  detail::RefSlot<components::Sparkline> ref_; // 控件指针回写槽位
 };
 
 /** 创建折线趋势节点。 */
@@ -84,17 +107,14 @@ SparklineNode Sparkline();
 
 namespace yuri::ui::dsl {
 
-SparklineNode &&SparklineNode::samples(Property<std::vector<float>> &property) && noexcept {
-  samples_ = &property;
-  return std::move(*this);
-}
-
 SparklineNode &&SparklineNode::reference(const float value) && noexcept {
+  unbind_property<&components::Sparkline::set_reference>();
   reference_ = value;
   return std::move(*this);
 }
 
 SparklineNode &&SparklineNode::min_scale(const float value) && noexcept {
+  unbind_property<&components::Sparkline::set_min_scale>();
   min_scale_ = value;
   return std::move(*this);
 }
@@ -111,7 +131,6 @@ SparklineNode &&SparklineNode::colors(
 
 Create SparklineNode::take() && {
   return [props = take_props(),
-          samples = samples_,
           reference = reference_,
           min_scale = min_scale_,
           colors = colors_,
@@ -122,11 +141,6 @@ Create SparklineNode::take() && {
     }
     if (reference) self->set_reference(*reference);
     if (min_scale) self->set_min_scale(*min_scale);
-    if (samples) {
-      self->bind(*samples, [self](const std::vector<float> &values) {
-        self->set_samples(values);
-      });
-    }
     props.apply(*self);
     ref.assign(self);
     return self;

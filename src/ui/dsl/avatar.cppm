@@ -11,6 +11,26 @@ export namespace yuri::ui::dsl {
 class AvatarNode final : public NodeBase {
 public:
   /**
+   * 绑定 source 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  AvatarNode &&source(const Source &source) && {
+    bind_property<components::Avatar, &components::Avatar::set_image>(source);
+    return std::move(*this);
+  }
+
+  /**
+   * 绑定 fallback 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  AvatarNode &&fallback(const Source &source) && {
+    bind_property<components::Avatar, &components::Avatar::set_fallback>(source);
+    return std::move(*this);
+  }
+
+  /**
    * 设置头像尺寸。
    * @param diameter 头像直径
    * @param ring_width 外环宽度
@@ -29,17 +49,8 @@ public:
    * @param background 占位背景色
    * @param foreground 占位文字颜色
    */
-  AvatarNode &&colors(
-    graphics::Color ring,
-    graphics::Color background,
-    graphics::Color foreground
-  ) && noexcept;
-
-  /**
-   * 把头像图片绑定到图片属性，空图片时显示占位文字。
-   * @param property 属性来源，生命周期须长于控件
-   */
-  AvatarNode &&image(Property<graphics::ImagePtr> &property) &&;
+  AvatarNode &&
+  colors(graphics::Color ring, graphics::Color background, graphics::Color foreground) && noexcept;
 
   /**
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
@@ -49,6 +60,26 @@ public:
   AvatarNode &&ref(T *&out) && {
     ref_.set(out);
     return std::move(*this);
+  }
+
+  /**
+   * 设置图片来源。
+   * @param image 已解码图片
+   */
+  AvatarNode &&source(graphics::ImagePtr image) && {
+    unbind_property<&components::Avatar::set_image>();
+    image_ = std::move(image);
+
+    return std::move(*this);
+  }
+
+  /**
+   * 绑定图片来源。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  AvatarNode &&image(const Source &source) && {
+    return std::move(*this).source(source);
   }
 
   /** 消费节点并返回创建函数。 */
@@ -61,6 +92,7 @@ private:
     graphics::Color foreground; // 占位文字颜色
   };
 
+  std::optional<graphics::ImagePtr> image_; // 初始图片
   float diameter_;                          // 头像直径
   float ring_width_;                        // 外环宽度
   std::optional<std::string> fallback_;     // 占位文字
@@ -73,7 +105,7 @@ private:
  * @param diameter 头像直径
  * @param ring_width 外环宽度
  */
-AvatarNode Avatar(float diameter, float ring_width);
+AvatarNode Avatar(float diameter, float ring_width = 0.f);
 
 } // namespace yuri::ui::dsl
 
@@ -84,6 +116,7 @@ AvatarNode::AvatarNode(const float diameter, const float ring_width) noexcept :
 }
 
 AvatarNode &&AvatarNode::fallback(const std::string_view text) && {
+  unbind_property<&components::Avatar::set_fallback>();
   fallback_.emplace(text);
   return std::move(*this);
 }
@@ -97,23 +130,16 @@ AvatarNode &&AvatarNode::colors(
   return std::move(*this);
 }
 
-AvatarNode &&AvatarNode::image(Property<graphics::ImagePtr> &property) && {
-  return std::move(*this).bind([&property](Widget &widget) {
-    const auto ptr = static_cast<components::Avatar *>(&widget);
-    auto ref =
-      function_ref<void(graphics::ImagePtr)>::from<&components::Avatar::set_image>(ptr);
-    return property.bind(ref);
-  });
-}
-
 Create AvatarNode::take() && {
   return [props = take_props(),
+          image = std::move(image_),
           diameter = diameter_,
           ring_width = ring_width_,
           fallback = std::move(fallback_),
           colors = colors_,
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new components::Avatar(diameter, ring_width, &parent);
+    if (image) self->set_image(*image);
     if (fallback) self->set_fallback(*fallback);
     if (colors) self->set_colors(colors->ring, colors->background, colors->foreground);
     props.apply(*self);

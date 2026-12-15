@@ -12,6 +12,26 @@ export namespace yuri::ui::dsl {
 class BorderNode final : public NodeBase {
 public:
   /**
+   * 绑定 radius 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  BorderNode &&radius(const Source &source) && {
+    bind_property<components::Border, &components::Border::set_radius>(source);
+    return std::move(*this);
+  }
+
+  /**
+   * 绑定 background 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  BorderNode &&background(const Source &source) && {
+    bind_property<components::Border, &components::Border::set_background>(source);
+    return std::move(*this);
+  }
+
+  /**
    * 设置背景颜色。
    * @param value 背景颜色
    */
@@ -85,6 +105,7 @@ BorderNode Border();
 namespace yuri::ui::dsl {
 
 BorderNode &&BorderNode::background(const graphics::Color value) && noexcept {
+  unbind_property<&components::Border::set_background>();
   color_ = value;
   return std::move(*this);
 }
@@ -96,6 +117,7 @@ BorderNode &&BorderNode::border(const graphics::Color color, const float width) 
 }
 
 BorderNode &&BorderNode::radius(const float value) && noexcept {
+  unbind_property<&components::Border::set_radius>();
   radius_ = value;
   return std::move(*this);
 }

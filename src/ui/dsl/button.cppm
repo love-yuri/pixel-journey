@@ -11,6 +11,26 @@ export namespace yuri::ui::dsl {
 class ButtonNode final : public NodeBase {
 public:
   /**
+   * 绑定 text 属性。
+   * @param source 属性或表达式
+   */
+  template <Observable Source>
+  ButtonNode &&text(const Source &source) && {
+    bind_property<components::Button, &components::Button::set_text>(source);
+    return std::move(*this);
+  }
+
+  /**
+   * 设置固定文字。
+   * @param text 按钮标题
+   */
+  ButtonNode &&text(const std::string_view text) && {
+    unbind_property<&components::Button::set_text>();
+    text_ = text;
+    return std::move(*this);
+  }
+
+  /**
    * 保存按钮文字和样式变体。
    * @param text 按钮文字
    * @param variant 按钮的样式变体
@@ -38,10 +58,13 @@ public:
   ButtonNode &&on_click(std::move_only_function<void()> callback) &&;
 
   /**
-   * 设置按钮是否允许交互。
-   * @param value 是否允许交互
+   * 设置图标路径。
+   * @param path SVG 文件
    */
-  ButtonNode &&enabled(bool value) && noexcept;
+  ButtonNode &&icon(std::string_view path) && {
+    icon_.emplace(path);
+    return std::move(*this);
+  }
 
   /**
    * 创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
@@ -57,11 +80,11 @@ public:
   Create take() &&;
 
 private:
-  std::string text_;                                       // 按钮文字
-  components::ButtonVariant variant_;                      // 样式变体
-  std::optional<bool> enabled_;                            // 是否允许交互
-  std::vector<std::move_only_function<void()>> callbacks_; // 点击回调
-  detail::RefSlot<components::Button> ref_;                // 控件指针回写槽位
+  std::string text_;                                                        // 按钮文字
+  components::ButtonVariant variant_;                                       // 样式变体
+  std::optional<std::string> icon_;                                         // 图标路径
+  std::vector<std::shared_ptr<std::move_only_function<void()>>> callbacks_; // 点击回调
+  detail::RefSlot<components::Button> ref_;                                 // 控件指针回写槽位
 };
 
 /**
@@ -81,10 +104,31 @@ ButtonNode Button(
 ButtonNode PrimaryButton(std::string_view text);
 
 /**
+ * 创建文字随属性更新的按钮。
+ * @param source 文字来源
+ * @param variant 按钮变体
+ */
+template <Observable S>
+ButtonNode Button(
+  const S &source,
+  const components::ButtonVariant variant = components::ButtonVariant::Default
+) {
+  return ButtonNode("", variant).text(source);
+}
+
+/**
  * 创建次操作按钮节点。
  * @param text 按钮文字
  */
 ButtonNode SecondaryButton(std::string_view text);
+
+/**
+ * 创建图标按钮。
+ * @param path SVG 文件
+ */
+ButtonNode IconButton(const std::string_view path) {
+  return Button("").icon(path);
+}
 
 } // namespace yuri::ui::dsl
 
@@ -95,12 +139,7 @@ ButtonNode::ButtonNode(const std::string_view text, const components::ButtonVari
 }
 
 ButtonNode &&ButtonNode::on_click(std::move_only_function<void()> callback) && {
-  callbacks_.push_back(std::move(callback));
-  return std::move(*this);
-}
-
-ButtonNode &&ButtonNode::enabled(const bool value) && noexcept {
-  enabled_ = value;
+  callbacks_.push_back(std::make_shared<std::move_only_function<void()>>(std::move(callback)));
   return std::move(*this);
 }
 
@@ -108,15 +147,18 @@ Create ButtonNode::take() && {
   return [props = take_props(),
           text = std::move(text_),
           variant = variant_,
-          enabled = enabled_,
+          icon = std::move(icon_),
           callbacks = std::move(callbacks_),
           ref = std::move(ref_)](Widget &parent) mutable {
-    auto *const self = new components::Button(text, &parent);
+    auto *const self =
+      icon ? new components::IconButton(text, &parent) : new components::Button(text, &parent);
+    if (icon) static_cast<components::IconButton *>(self)->set_icon(*icon);
     if (variant != components::ButtonVariant::Default) self->set_variant(variant);
-    if (enabled) self->set_enabled(*enabled);
     props.apply(*self);
     for (auto &callback : callbacks) {
-      self->connect(self->clicked, std::move(callback));
+      self->connect(self->clicked, [callback] {
+        (*callback)();
+      });
     }
     ref.assign(self);
     return self;
