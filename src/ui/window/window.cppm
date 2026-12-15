@@ -479,6 +479,7 @@ bool Window::render_frame(const bool pace) {
     .layout_us = static_cast<std::uint32_t>(laid_out - acquired),
     .render_us = static_cast<std::uint32_t>(rendered - laid_out),
     .submit_us = static_cast<std::uint32_t>(presented - rendered),
+    .counters = swapchain_->counters(),
     .gpu_ms = swapchain_->take_gpu_frame_ms(),
     .idle = !had_layout_work && !animation_frame,
     .width = pixel_width,

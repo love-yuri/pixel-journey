@@ -14,6 +14,21 @@ export namespace yuri::profiling {
  */
 std::uint64_t now_microseconds() noexcept;
 
+/** 后端实际录制的命令和资源用量。 */
+struct FrameCounters {
+  std::uint32_t draw_calls = 0;           // 包含模糊和合成的绘制调用数
+  std::uint32_t quad_count = 0;           // 四边形实例数
+  std::uint32_t mesh_vertices = 0;        // 网格顶点数
+  std::uint32_t texture_switches = 0;     // 采样纹理绑定次数
+  std::uint32_t layer_count = 0;          // 实际使用的离屏图层数
+  std::uint64_t layer_pixels = 0;         // 降采样后图层的有效像素总数
+  std::uint32_t blur_passes = 0;          // 模糊绘制次数
+  std::uint64_t upload_bytes = 0;         // 顶点、实例、图片和字形上传字节数
+  std::uint32_t texture_creations = 0;    // 新建图片和图层纹理数
+  std::uint32_t buffer_reallocations = 0; // 首次申请或扩容的上传缓冲数
+  std::uint32_t present_us = 0;           // 呈现调用及合成器等待，包含在提交耗时内
+};
+
 /** 单帧的耗时分解，耗时单位为微秒。 */
 struct FrameTiming {
   std::uint64_t start_us = 0;   // 帧开始时间（微秒时间戳）
@@ -21,6 +36,7 @@ struct FrameTiming {
   std::uint32_t layout_us = 0;  // 更新控件布局耗时
   std::uint32_t render_us = 0;  // 录制界面绘制耗时
   std::uint32_t submit_us = 0;  // 提交与呈现耗时
+  FrameCounters counters {};    // 当前帧的后端统计
   float gpu_ms = -1.0f;         // GPU 执行耗时，负值表示不可用
   bool idle = false;            // 是否为空闲帧
   std::uint32_t width = 0;      // 渲染画面宽度
@@ -42,6 +58,10 @@ struct WindowStats {
   double layout_ms = 0.0;             // 平均布局耗时
   double render_ms = 0.0;             // 平均绘制耗时
   double submit_ms = 0.0;             // 平均提交耗时
+  double acquire_ms = 0.0;            // 平均取帧耗时
+  double record_ms = 0.0;             // 平均后端录制与提交耗时，不包含呈现
+  double present_ms = 0.0;            // 平均呈现耗时
+  FrameCounters counters {};          // 最近一帧实际录制的命令和资源用量
   double cpu_percent = 0.0;           // 渲染耗时占墙钟时间的比例
   double gpu_ms = -1.0;               // 平均 GPU 耗时，负值表示不可用
   double gpu_percent = -1.0;          // GPU 耗时占帧间隔的比例，负值表示不可用
@@ -146,6 +166,8 @@ private:
     std::uint32_t total_us = 0;    // 本帧 CPU 总耗时
     std::uint32_t layout_us = 0;   // 布局耗时
     std::uint32_t render_us = 0;   // 绘制耗时
+    std::uint32_t acquire_us = 0;  // 等待交换链帧耗时
+    std::uint32_t present_us = 0;  // 呈现及同步等待耗时
     std::uint32_t submit_us = 0;   // 提交耗时
     float gpu_ms = -1.0f;          // GPU 耗时
     bool idle = false;             // 是否为空闲帧
@@ -153,6 +175,7 @@ private:
 
   /** 单个窗口的统计记录。 */
   struct WindowRecord {
+    FrameCounters counters {};             // 最新一帧的命令和资源用量
     const void *window = nullptr;          // 窗口地址
     std::string title;                     // 窗口标题
     bool visible = true;                   // 窗口是否可见
@@ -249,11 +272,14 @@ void RenderStats::record_frame(const void *window, const FrameTiming &timing) {
     .total_us = timing.acquire_us + timing.layout_us + timing.render_us + timing.submit_us,
     .layout_us = timing.layout_us,
     .render_us = timing.render_us,
+    .acquire_us = timing.acquire_us,
+    .present_us = std::min(timing.counters.present_us, timing.submit_us),
     .submit_us = timing.submit_us,
     .gpu_ms = timing.gpu_ms,
     .idle = timing.idle,
   };
 
+  record->counters = timing.counters;
   record->last_frame_start_us = timing.start_us;
   record->width = timing.width;
   record->height = timing.height;
@@ -350,6 +376,7 @@ RenderSnapshot RenderStats::snapshot() const {
     std::uint64_t total_us = 0;
     std::uint64_t layout_us = 0;
     std::uint64_t render_us = 0;
+    std::uint64_t acquire_us = 0, present_us = 0;
     std::uint64_t submit_us = 0;
     std::uint64_t interval_sum_us = 0;
     std::uint64_t max_us = 0;
@@ -369,6 +396,8 @@ RenderSnapshot RenderStats::snapshot() const {
       total_us += it->total_us;
       layout_us += it->layout_us;
       render_us += it->render_us;
+      acquire_us += it->acquire_us;
+      present_us += it->present_us;
       submit_us += it->submit_us;
       max_us = std::max<std::uint64_t>(max_us, it->total_us);
       if (it->idle) {
@@ -391,12 +420,19 @@ RenderSnapshot RenderStats::snapshot() const {
       stats.layout_ms = static_cast<double>(layout_us) / static_cast<double>(used) / 1000.0;
       stats.render_ms = static_cast<double>(render_us) / static_cast<double>(used) / 1000.0;
       stats.submit_ms = static_cast<double>(submit_us) / static_cast<double>(used) / 1000.0;
+      const double divisor = static_cast<double>(used) * 1000.0;
+      stats.acquire_ms = acquire_us / divisor;
+      stats.present_ms = present_us / divisor;
+      stats.record_ms = (submit_us - present_us) / divisor;
+      stats.counters = record.counters;
       stats.max_frame_ms = static_cast<double>(max_us) / 1000.0;
       stats.sampled_frames = used;
       stats.idle_frame_count = idle_count;
       stats.idle_ratio = static_cast<double>(idle_count) / static_cast<double>(used);
       if (span_us > 0) {
-        stats.cpu_percent = static_cast<double>(total_us) * 100.0 / static_cast<double>(span_us);
+        // 只估计渲染线程主动工作时间，不把等待垂直同步算成 CPU 满载。
+        stats.cpu_percent = static_cast<double>(total_us - acquire_us - present_us) * 100.0
+                            / static_cast<double>(span_us);
       }
     }
     if (interval_count > 0 && interval_sum_us > 0) {

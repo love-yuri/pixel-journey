@@ -10,6 +10,7 @@ import yuri.graphics.rhi.core;
 import yuri.graphics.canvas;
 import yuri.log;
 import std;
+import yuri.profiling;
 
 export namespace yuri::graphics::rhi::dx11 {
 
@@ -354,6 +355,7 @@ bool Dx11Swapchain::end_frame(const bool enable_gpu_timing) {
     timing_index_ = (timing_index_ + 1u) % kTimingSlots;
   }
 
+  counters_ = core_.counters();
   const auto present_started = std::chrono::steady_clock::now();
   // 跟随窗口也交给 DWM 合成，不打开撕裂标志。
   win32::UINT sync_interval = pace_ ? 1u : 0u;
@@ -380,6 +382,10 @@ bool Dx11Swapchain::end_frame(const bool enable_gpu_timing) {
     }
   }
 
+  const auto present_elapsed = std::chrono::steady_clock::now() - present_started;
+  counters_.present_us = static_cast<std::uint32_t>(
+    std::chrono::duration_cast<std::chrono::microseconds>(present_elapsed).count()
+  );
   if (hr == win32::kDxgiErrorDeviceRemoved || hr == win32::kDxgiErrorDeviceReset) {
     yuri::error("DX11 呈现失败，设备丢失 (0x{:08X})", static_cast<std::uint32_t>(hr));
     return true;

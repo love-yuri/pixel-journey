@@ -11,6 +11,7 @@ import yuri.graphics.canvas;
 import yuri.vulkan;
 import yuri.log;
 import std;
+import yuri.profiling;
 
 export namespace yuri::graphics::rhi::vulkan {
 
@@ -131,6 +132,11 @@ public:
 
   /** 释放整个帧上传缓冲及其图层纹理。 */
   void destroy_upload_ring(FrameUploadRing &ring) noexcept;
+
+  /** 返回上次录制的后端命令和上传统计。 */
+  [[nodiscard]] const profiling::FrameCounters &counters() const noexcept {
+    return counters_;
+  }
 
   /**
    * 把一个 DrawList 完整录制到主命令缓冲，遇到图层批次时切换到离屏目标并在结束时合成。
@@ -268,10 +274,12 @@ private:
   static void finish_layers(FrameUploadRing &ring) noexcept;
 
   /** 对图层颜色纹理做两次可分离高斯模糊，结果写回颜色纹理。 */
-  void record_blur(vk::CommandBuffer cmd, LayerSlot &slot, float sigma) const;
+  void record_blur(vk::CommandBuffer cmd, LayerSlot &slot, float sigma);
 
   /** 回收所属图像已被销毁的图片纹理。 */
   void prune_image_textures() noexcept;
+
+  profiling::FrameCounters counters_ {}; // 当前绘制列表的命令和上传量
 
   yuri::vulkan::VulkanContext *ctx_ = nullptr;   // 全局 Vulkan 上下文指针
   vk::DescriptorSetLayout descriptor_layout_ {}; // set 0 纹理采样描述符布局
@@ -727,6 +735,7 @@ void VulkanDeviceCore::ensure_mapped_buffer(
     return;
   }
 
+  ++counters_.buffer_reallocations;
   const std::size_t new_capacity =
     std::max(min_bytes, std::max<std::size_t>(buf.capacity * 2, 65536));
   destroy_mapped_buffer(buf);
@@ -928,6 +937,7 @@ void VulkanDeviceCore::sync_glyph_atlas(const vk::CommandBuffer cmd, MappedBuffe
   const std::uint32_t width = atlas.width();
   const std::size_t row_offset = static_cast<std::size_t>(dirty->y) * width;
   const std::size_t byte_count = static_cast<std::size_t>(dirty->height) * width;
+  counters_.upload_bytes += byte_count;
   ensure_mapped_buffer(staging, byte_count, vk::BufferUsageFlagBits::eTransferSrc);
   std::memcpy(staging.mapped, atlas.pixels().data() + row_offset, byte_count);
 
@@ -992,6 +1002,7 @@ vk::DescriptorSet VulkanDeviceCore::ensure_image_texture(
   }
 
   const auto levels = std::max(1u, image->level_count());
+  ++counters_.texture_creations;
   auto texture = create_texture_2d(
     static_cast<std::uint32_t>(image->width()),
     static_cast<std::uint32_t>(image->height()),
@@ -1107,6 +1118,7 @@ LayerSlot &VulkanDeviceCore::acquire_layer_slot(
 
   auto &dev = ctx_->logic_device;
   for (LayerTarget *const target : { &slot.color, &slot.temp }) {
+    ++counters_.texture_creations;
     target->texture = create_texture_2d(
       texture_width,
       texture_height,
@@ -1144,11 +1156,7 @@ void VulkanDeviceCore::finish_layers(FrameUploadRing &ring) noexcept {
   }
 }
 
-void VulkanDeviceCore::record_blur(
-  vk::CommandBuffer cmd,
-  LayerSlot &slot,
-  const float sigma
-) const {
+void VulkanDeviceCore::record_blur(vk::CommandBuffer cmd, LayerSlot &slot, const float sigma) {
   auto &color = slot.color.texture;
   auto &temp = slot.temp.texture;
   // 图层颜色纹理刚作为渲染目标写入，之后要被采样；两次模糊依次在两张纹理之间往返
@@ -1218,6 +1226,9 @@ void VulkanDeviceCore::record_blur(
       };
       cmd.beginRenderPass(begin_info, vk::SubpassContents::eInline);
       // 单个过大三角形覆盖整个视口，不绑定顶点缓冲
+      ++counters_.draw_calls;
+      ++counters_.texture_switches;
+      ++counters_.blur_passes;
       cmd.draw(3, 1, 0, 0);
       cmd.endRenderPass();
     };
@@ -1239,6 +1250,7 @@ void VulkanDeviceCore::record_draw_list(
   FrameUploadRing &ring
 ) {
   ring.images.clear();
+  counters_ = {};
   prune_image_textures();
   retire_unused_layers(ring);
   sync_glyph_atlas(cmd, ring.glyph_staging);
@@ -1264,6 +1276,7 @@ void VulkanDeviceCore::record_draw_list(
     vk::BufferUsageFlagBits::eVertexBuffer
   );
   if (upload_bytes != 0) {
+    counters_.upload_bytes += upload_bytes;
     ensure_mapped_buffer(ring.image_staging, upload_bytes, vk::BufferUsageFlagBits::eTransferSrc);
     std::size_t offset = 0;
     for (const auto &image : ring.images) {
@@ -1272,6 +1285,9 @@ void VulkanDeviceCore::record_draw_list(
   }
 
   const auto quads = draw_list.quads();
+  counters_.quad_count = static_cast<std::uint32_t>(quads.size());
+  counters_.mesh_vertices = static_cast<std::uint32_t>(draw_list.mesh_vertices().size());
+  counters_.upload_bytes += quads.size_bytes() + draw_list.mesh_vertices().size_bytes();
   if (!quads.empty()) {
     ensure_mapped_buffer(
       ring.quad_buffer, quads.size_bytes(), vk::BufferUsageFlagBits::eVertexBuffer
@@ -1372,6 +1388,9 @@ void VulkanDeviceCore::record_draw_list(
     );
     bound_set = descriptor;
     cmd.bindVertexBuffers(0, 1, &ring.composite_buffer.buffer, &kZeroOffset);
+    ++counters_.draw_calls;
+    ++counters_.texture_switches;
+    counters_.upload_bytes += sizeof(QuadInstance);
     cmd.draw(4, 1, 0, composite_count);
     ++composite_count;
     // 顶点绑定被换成合成用的实例缓冲，后续绘制前需要重新绑定各自的顶点缓冲
@@ -1409,6 +1428,8 @@ void VulkanDeviceCore::record_draw_list(
           std::max(1u, static_cast<std::uint32_t>(std::ceil(bounds.height() / downscale)));
         // 引用在追加其他图层后可能失效，这里只保留下标并立即取出需要的数据
         LayerSlot &slot = acquire_layer_slot(ring, width, height, cmd);
+        ++counters_.layer_count;
+        counters_.layer_pixels += static_cast<std::uint64_t>(width) * height;
         slot.active = true;
         active.push_back(
           ActiveLayer {
@@ -1485,6 +1506,7 @@ void VulkanDeviceCore::record_draw_list(
           // 两条管线共用顶点绑定点 0，换成网格顶点后四边形实例需要重新绑定
           quad_buffer_bound = false;
         }
+        ++counters_.draw_calls;
         cmd.draw(batch.count, 1, batch.first, 0);
         break;
       }
@@ -1510,12 +1532,14 @@ void VulkanDeviceCore::record_draw_list(
             images_.at(batch.image->id()).descriptor :
             atlas_texture_.descriptor;
         if (bound_set != target_set) {
+          ++counters_.texture_switches;
           cmd.bindDescriptorSets(
             vk::PipelineBindPoint::eGraphics, quad_pipeline_layout_, 0, 1, &target_set, 0, nullptr
           );
           bound_set = target_set;
         }
         // 每次 DrawCall 以 4 顶点 TriangleStrip 实例化绘制整批图元
+        ++counters_.draw_calls;
         cmd.draw(4, batch.count, 0, batch.first);
         break;
       }

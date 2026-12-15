@@ -11,6 +11,7 @@ import yuri.vulkan;
 import yuri.configuration;
 import yuri.log;
 import std;
+import yuri.profiling;
 
 export namespace yuri::graphics::rhi::vulkan {
 
@@ -494,7 +495,10 @@ bool VulkanSwapchain::end_frame(const bool enable_gpu_timing) {
   vk::check_vk_result(ctx.queue.submit(1, &submit_info, slot.fence), "提交交换链帧命令");
 
   const vk::PresentInfoKHR present_info { 1, &render_done, 1, &swapchain_, &acquired_image_index_ };
+  counters_ = core_.counters();
+  const auto started = profiling::now_microseconds();
   const auto present_res = ctx.queue.presentKHR(&present_info);
+  counters_.present_us = static_cast<std::uint32_t>(profiling::now_microseconds() - started);
   if (present_res == vk::Result::eErrorOutOfDateKHR || present_res == vk::Result::eSuboptimalKHR) {
     return true;
   }

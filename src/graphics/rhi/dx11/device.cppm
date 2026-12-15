@@ -12,6 +12,7 @@ import yuri.graphics.canvas;
 import yuri.configuration;
 import yuri.log;
 import std;
+import yuri.profiling;
 
 export namespace yuri::graphics::rhi::dx11 {
 
@@ -230,6 +231,11 @@ public:
     return adapter_name_;
   }
 
+  /** 返回上次录制的后端命令和上传统计。 */
+  [[nodiscard]] const profiling::FrameCounters &counters() const noexcept {
+    return counters_;
+  }
+
   /**
    * 把一个 DrawList 完整录制到目标 RTV，遇到图层批次时切换离屏纹理并在结束时合成。
    * @param main_rtv 主渲染目标视图
@@ -311,6 +317,8 @@ private:
 
   /** 回收所属图像已过期的图片纹理。 */
   void prune_image_textures() noexcept;
+
+  profiling::FrameCounters counters_ {}; // 当前绘制列表的命令和上传量
 
   /** 创建单个图层纹理（同时具备 RTV 与 SRV）。 */
   [[nodiscard]] LayerTarget create_layer_target(std::uint32_t width, std::uint32_t height) const;
@@ -829,6 +837,7 @@ void Dx11DeviceCore::ensure_dynamic_buffer(
   if (min_bytes == 0 || buf.capacity >= min_bytes) {
     return;
   }
+  ++counters_.buffer_reallocations;
   const std::size_t new_capacity = std::max(min_bytes, std::max(buf.capacity * 2, initial_bytes));
   win32::D3D11_BUFFER_DESC desc {};
   desc.ByteWidth = static_cast<win32::UINT>(new_capacity);
@@ -894,6 +903,7 @@ void Dx11DeviceCore::sync_glyph_atlas() {
   };
   const std::uint8_t *const src =
     atlas.pixels().data() + static_cast<std::size_t>(dirty->y) * width;
+  counters_.upload_bytes += static_cast<std::uint64_t>(width) * dirty->height;
   context_->UpdateSubresource(atlas_texture_.get(), 0, &box, src, width, 0);
 }
 
@@ -921,6 +931,7 @@ win32::ID3D11ShaderResourceView *Dx11DeviceCore::ensure_image_texture(const Imag
     std::uint32_t w = 0;
     std::uint32_t h = 0;
     const auto pixels = image->level(level, &w, &h);
+    counters_.upload_bytes += pixels.size();
     subresources[level].pSysMem = pixels.data();
     subresources[level].SysMemPitch = w * 4u;
     subresources[level].SysMemSlicePitch = 0;
@@ -955,6 +966,7 @@ win32::ID3D11ShaderResourceView *Dx11DeviceCore::ensure_image_texture(const Imag
   );
 
   auto *const srv = tex.srv.get();
+  ++counters_.texture_creations;
   images_.emplace(image->id(), std::move(tex));
   return srv;
 }
@@ -1011,6 +1023,7 @@ Dx11DeviceCore::acquire_layer_slot(const std::uint32_t width, const std::uint32_
   slot.width = tex_w;
   slot.height = tex_h;
   slot.used_this_frame = true;
+  counters_.texture_creations += 2;
   slot.color = create_layer_target(tex_w, tex_h);
   slot.temp = create_layer_target(tex_w, tex_h);
   return slot;
@@ -1077,6 +1090,9 @@ void Dx11DeviceCore::record_blur(LayerSlot &slot, const float sigma) {
 
       context_->OMSetRenderTargets(1, &dst_rtv, nullptr);
       context_->PSSetShaderResources(0, 1, &src_srv);
+      ++counters_.draw_calls;
+      ++counters_.texture_switches;
+      ++counters_.blur_passes;
       context_->Draw(3, 0);
       // 解除 SRV 与 RTV 绑定，避免下一遍读写同一纹理触发 D3D11 冒险警告
       context_->PSSetShaderResources(0, 1, &null_srv);
@@ -1095,6 +1111,7 @@ void Dx11DeviceCore::record_draw_list(
   const std::uint32_t height,
   const DrawList &draw_list
 ) {
+  counters_ = {};
   prune_image_textures();
   retire_unused_layers();
   sync_glyph_atlas();
@@ -1110,6 +1127,9 @@ void Dx11DeviceCore::record_draw_list(
   }
 
   const auto quads = draw_list.quads();
+  counters_.quad_count = static_cast<std::uint32_t>(quads.size());
+  counters_.mesh_vertices = static_cast<std::uint32_t>(draw_list.mesh_vertices().size());
+  counters_.upload_bytes += quads.size_bytes() + draw_list.mesh_vertices().size_bytes();
   if (!quads.empty()) {
     upload_discard(quad_buffer_, quads.data(), quads.size_bytes(), kMinVertexBytes);
   }
@@ -1217,6 +1237,9 @@ void Dx11DeviceCore::record_draw_list(
     }
     win32::ID3D11ShaderResourceView *const srv = slot.color.srv.get();
     context_->PSSetShaderResources(0, 1, &srv);
+    ++counters_.draw_calls;
+    ++counters_.texture_switches;
+    counters_.upload_bytes += sizeof(QuadInstance);
     context_->DrawInstanced(4, 1, 0, composite_count);
     // 合成完毕后立即解绑图层 SRV，允许该槽位在后续批次重新作为 RTV 使用
     context_->PSSetShaderResources(0, 1, &null_srv);
@@ -1249,6 +1272,8 @@ void Dx11DeviceCore::record_draw_list(
         const std::uint32_t layer_h =
           std::max(1u, static_cast<std::uint32_t>(std::ceil(bounds.height() / downscale)));
         LayerSlot &slot = acquire_layer_slot(layer_w, layer_h);
+        ++counters_.layer_count;
+        counters_.layer_pixels += static_cast<std::uint64_t>(layer_w) * layer_h;
         slot.active = true;
         target_stack.push_back(current);
         active.push_back(
@@ -1316,6 +1341,7 @@ void Dx11DeviceCore::record_draw_list(
           mesh_vb_bound = true;
           quad_vb_bound = false;
         }
+        ++counters_.draw_calls;
         context_->Draw(batch.count, batch.first);
         break;
       }
@@ -1346,9 +1372,11 @@ void Dx11DeviceCore::record_draw_list(
           bound_sampler = target_sampler;
         }
         if (bound_srv != target_srv) {
+          ++counters_.texture_switches;
           context_->PSSetShaderResources(0, 1, &target_srv);
           bound_srv = target_srv;
         }
+        ++counters_.draw_calls;
         context_->DrawInstanced(4, batch.count, 0, batch.first);
         break;
       }

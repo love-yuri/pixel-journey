@@ -7,6 +7,7 @@ import yuri.graphics.types;
 import yuri.graphics.canvas;
 import yuri.platform;
 import std;
+import yuri.profiling;
 
 export namespace yuri::graphics::rhi {
 
@@ -45,6 +46,11 @@ struct SwapchainDesc {
 class Swapchain {
 public:
   virtual ~Swapchain() = default;
+
+  /** 最近一次呈现的命令和资源统计。 */
+  [[nodiscard]] const profiling::FrameCounters &counters() const noexcept {
+    return counters_;
+  }
 
   /**
    * 获取下一帧可绘制画布。
@@ -86,6 +92,9 @@ public:
 
   /** 取出上一轮完成帧的 GPU 执行耗时（毫秒），不可用时返回负值。 */
   [[nodiscard]] virtual float take_gpu_frame_ms() noexcept = 0;
+
+protected:
+  profiling::FrameCounters counters_ {}; // 当前窗口的帧统计
 };
 
 /** 离屏渲染目标抽象接口（支持多帧飞行无锁基准测试与 CPU 像素读回）。 */
