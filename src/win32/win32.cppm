@@ -264,6 +264,7 @@ constexpr DWORD kErrorClassAlreadyExists = ERROR_CLASS_ALREADY_EXISTS; // 窗口
 constexpr DWORD kDwmBbEnable = DWM_BB_ENABLE;                          // DWM 模糊背后启用标志
 constexpr DWORD kDwmBbBlurRegion = DWM_BB_BLURREGION;                  // DWM 模糊背后区域标志
 constexpr int kXButton1 = XBUTTON1;                                    // 鼠标侧键 1
+constexpr UINT kSpiGetWorkArea = SPI_GETWORKAREA;                      // 查询主显示器工作区
 
 // 窗口消息
 constexpr UINT kWmApp = WM_APP;                       // 应用自定义消息起点
@@ -561,6 +562,7 @@ using ::SetWindowLongPtrW;
 using ::SetWindowPos;
 using ::SetWindowTextW;
 using ::ShowWindow;
+using ::SystemParametersInfoW;
 using ::TrackMouseEvent;
 using ::TranslateMessage;
 using ::UnregisterClassW;

@@ -198,6 +198,8 @@ yuri::ui::dispatcher.post_delayed(std::chrono::milliseconds(300), [&] { /* 延�
 - `resizable`：限制最小和最大内容尺寸。
 - `floating`、`tool_window`、`focus_on_show`：Wayland 上由合成器的窗口规则决定；Win32 分别对应
   `WS_EX_TOPMOST`、`WS_EX_TOOLWINDOW`、显示时不激活（`SW_SHOWNOACTIVATE`）。
+- `centered`：首次创建时在主显示器工作区居中，默认开启。Win32 按窗口外框尺寸计算左上角；窗口比
+  工作区大时贴住工作区左上角。Wayland 的窗口位置由合成器决定，忽略该项。
 
 窗口的初始缩放在创建时由 `ui::Window` 向原生窗口读取，因为 Win32 在窗口创建时没有缩放事件；
 此后显示器 DPI 变化时才回传 `ScaleChanged`。

@@ -17,6 +17,7 @@ struct WindowHints {
   bool transparent = false;  // 帧缓冲是否保留透明通道并与桌面合成
   bool focus_on_show = true; // 显示窗口时是否请求输入焦点
   bool tool_window = false;  // 是否不占用任务栏和窗口切换列表
+  bool centered = true;      // 首次创建时是否在主显示器工作区居中
 };
 
 /** 创建原生窗口的描述。 */

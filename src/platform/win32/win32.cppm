@@ -396,13 +396,23 @@ Win32Window::Win32Window(const WindowDesc &desc, WindowHandler &handler) :
 
   const ::win32::UINT system_dpi = ::win32::GetDpiForSystem();
   const auto [outer_width, outer_height] = outer_size(width_, height_, style, ex_style, system_dpi);
+  int x = ::win32::kCwUseDefault;
+  int y = ::win32::kCwUseDefault;
+  if (desc.hints.centered) {
+    ::win32::RECT work {};
+    if (::win32::SystemParametersInfoW(::win32::kSpiGetWorkArea, 0, &work, 0) != 0) {
+      // 在主显示器工作区居中；窗口比工作区大时贴住工作区左上角
+      x = std::max(work.left, work.left + (work.right - work.left - outer_width) / 2);
+      y = std::max(work.top, work.top + (work.bottom - work.top - outer_height) / 2);
+    }
+  }
   window_ = ::win32::CreateWindowExW(
     ex_style,
     kWindowClassName,
     widen(desc.title).c_str(),
     style,
-    ::win32::kCwUseDefault,
-    ::win32::kCwUseDefault,
+    x,
+    y,
     outer_width,
     outer_height,
     nullptr,
