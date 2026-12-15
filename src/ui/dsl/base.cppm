@@ -322,6 +322,11 @@ protected:
   /** 创建通用属性记录。 */
   NodeBase() = default;
 
+  /** 读取通用属性，可多次用于不同的控件。 */
+  CommonProps &common_props() noexcept {
+    return props_;
+  }
+
   /** 取走通用属性，供节点移入创建函数。 */
   CommonProps take_props() noexcept;
 

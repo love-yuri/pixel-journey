@@ -45,25 +45,14 @@ public:
 
   /**
    * 设置卡片的唯一子节点。
-   * @param items 可消费的子节点或创建函数
+   * @param item 唯一的子节点或创建函数
    */
-  template <Buildable... Ts>
-    requires(sizeof...(Ts) <= 1)
-  BorderNode &&children(Ts &&...items) && {
-    if constexpr (sizeof...(Ts) == 1) {
-      if (child_) {
-        throw std::logic_error("Border 只能包含一个子节点");
-      }
-      ((child_ = detail::to_create(std::forward<Ts>(items))), ...);
-    }
+  template <Buildable T>
+  BorderNode &&operator()(T &&item) && {
+    if (child_) throw std::logic_error("Border 只能包含一个子节点");
+    child_ = detail::to_create(std::forward<T>(item));
     return std::move(*this);
   }
-
-  /**
-   * 从动态列表设置卡片的子节点，列表最多包含一项。
-   * @param items 子控件创建函数
-   */
-  BorderNode &&children(std::vector<Create> items) &&;
 
   /**
    * 整个子树创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 的调用。
@@ -81,11 +70,11 @@ public:
 private:
   std::optional<graphics::Color> color_;        // 背景颜色
   std::optional<graphics::Color> border_color_; // 边框颜色
-  std::optional<float> border_width_;                 // 边框宽度
-  std::optional<float> radius_;                       // 圆角半径
-  std::optional<layout::Insets> padding_;             // 内边距
-  Create child_;                                      // 可选子控件的创建函数
-  detail::RefSlot<components::Border> ref_;           // 控件指针回写槽位
+  std::optional<float> border_width_;           // 边框宽度
+  std::optional<float> radius_;                 // 圆角半径
+  std::optional<layout::Insets> padding_;       // 内边距
+  Create child_;                                // 可选子控件的创建函数
+  detail::RefSlot<components::Border> ref_;     // 控件指针回写槽位
 };
 
 /** 创建卡片容器节点。 */
@@ -119,14 +108,6 @@ BorderNode &&BorderNode::padding(const float lr, const float tb) && noexcept {
 BorderNode &&BorderNode::padding(const float v) && noexcept {
   padding_.emplace(v);
   return std::move(*this);
-}
-
-BorderNode &&BorderNode::children(std::vector<Create> items) && {
-  if (items.empty()) return std::move(*this);
-  if (items.size() > 1) {
-    throw std::logic_error("Border 只能包含一个子节点");
-  }
-  return std::move(*this).children(std::move(items.front()));
 }
 
 Create BorderNode::take() && {

@@ -7,7 +7,7 @@
 yuri::ui::components::ProgressBar *download = nullptr;
 dsl::mount_into(
   parent,
-  dsl::VBox().spacing(6).children(
+  dsl::VBox().spacing(6)(
     dsl::ProgressBar().progress(progress).ref(download).height(6), // 绑定 Property<float>
     dsl::ProgressBar().progress(0.4f).colors(0xffe4e8ef, 0xff2f9e6e),
     dsl::Label("").text(progress, [](const float v) {              // 百分比自己配 Label

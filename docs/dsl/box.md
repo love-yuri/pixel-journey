@@ -4,10 +4,10 @@
 `VBoxLayout` / `HBoxLayout`。
 
 ```cpp
-dsl::VBox().spacing(10).children(
+dsl::VBox().spacing(10)(
   dsl::Label("播放列表").size(18),
   dsl::Divider(),
-  dsl::HBox().spacing(6).children(
+  dsl::HBox().spacing(6)(
     dsl::PrimaryButton("全部播放"),
     dsl::SecondaryButton("收藏")
   )
@@ -19,7 +19,8 @@ dsl::VBox().spacing(10).children(
 | `VBox(Alignment)` / `HBox(Alignment)` | 整组子控件在主轴上对齐，只取对应方向的分量，默认 `Stretch` |
 | `content_align(Alignment)` | 同上，链式设置 |
 | `spacing(float)` | 相邻子控件间距 |
-| `children(...)` / `children(std::vector<Create>)` | 追加子节点 |
+| `padding(float)` / `padding(Insets)` | 四周内边距，参与测量 |
+| `operator()(...)` / `operator()(std::vector<Create>)` | 追加子节点 |
 | `ref(Widget *&)` | 回写容器指针 |
 | `mount(Widget *target)` | 给已有控件换布局并追加子节点 |
 

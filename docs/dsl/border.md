@@ -7,9 +7,8 @@
 yuri::ui::components::Border *card = nullptr;
 dsl::mount_into(
   parent,
-  dsl::Border().background(0xffffffff).border(0xffd9e1eb).radius(16).padding(20, 16).ref(card)
-    .children(
-      dsl::VBox().spacing(8).children(   // 多内容就放一个容器，Border 只收一个子节点
+  dsl::Border().background(0xffffffff).border(0xffd9e1eb).radius(16).padding(20, 16).ref(card)(
+      dsl::VBox().spacing(8)(   // 多内容就放一个容器，Border 只收一个子节点
         dsl::Label("正在播放").role(yuri::ui::components::LabelRole::Caption),
         dsl::Label("晴天").size(20)
       )
@@ -23,7 +22,7 @@ dsl::mount_into(
 | `border(yuri::graphics::Color, float width = 1.0f)` | 边框，宽度 `0` 不画 |
 | `radius(float)` | 圆角，只作用于背景和边框，不裁剪子控件 |
 | `padding(lr, tb)` / `padding(v)` | 内边距 |
-| `children(...)` / `children(std::vector<Create>)` | 0 或 1 个子节点，多了抛 `std::logic_error` |
+| `operator()(node)` | 单节点重载，多参数和向量在编译期拒绝。空卡片直接用 `Border()` |
 | `ref(Border *&)` | 回写控件指针 |
 
 - 子控件排在扣除内边距的区域，期望尺寸 = 子控件 + 外边距 + 内边距。

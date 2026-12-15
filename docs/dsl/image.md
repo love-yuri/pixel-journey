@@ -7,7 +7,7 @@
 yuri::ui::components::Image *cover = nullptr;
 dsl::mount_into(
   parent,
-  dsl::HBox().spacing(12).children(
+  dsl::HBox().spacing(12)(
     dsl::Image().image(cover_image).radius(6).fixed_size(64, 64), // 已解码图片，可多控件共享
     dsl::Image().data(png_bytes).width(120).ref(cover)            // 编码数据，控件自己解码
   )

@@ -21,7 +21,7 @@ public:
    * @param items 可消费的子节点或创建函数
    */
   template <Buildable... Ts>
-  StackNode &&children(Ts &&...items) && {
+  StackNode &&operator()(Ts &&...items) && {
     children_.reserve(children_.size() + sizeof...(Ts));
     (children_.push_back(detail::to_create(std::forward<Ts>(items))), ...);
     return std::move(*this);
@@ -31,7 +31,7 @@ public:
    * 按原顺序追加动态生成的子节点。
    * @param items 子控件创建函数
    */
-  StackNode &&children(std::vector<Create> items) &&;
+  StackNode &&operator()(std::vector<Create> items) &&;
 
   /**
    * 子节点全部创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 或 mount 的调用。
@@ -71,7 +71,7 @@ StackNode &&StackNode::index(const std::size_t value) && noexcept {
   return std::move(*this);
 }
 
-StackNode &&StackNode::children(std::vector<Create> items) && {
+StackNode &&StackNode::operator()(std::vector<Create> items) && {
   children_.reserve(children_.size() + items.size());
   std::ranges::move(items, std::back_inserter(children_));
   return std::move(*this);
@@ -86,10 +86,10 @@ Create StackNode::take() && {
 }
 
 void StackNode::mount(Widget *target) && {
-  auto props = take_props();
+  auto &props = common_props();
   const auto index = index_;
-  auto children = std::move(children_);
-  auto ref = std::move(ref_);
+  auto &children = children_;
+  auto &ref = ref_;
 
   auto *const stack_layout = new layout::StackLayout();
   target->set_layout(stack_layout);

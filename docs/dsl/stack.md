@@ -7,9 +7,9 @@
 yuri::ui::Widget *pages = nullptr;
 dsl::mount_into(
   parent,
-  dsl::Stack().index(0).ref(pages).children(
-    dsl::VBox().children(dsl::Label("列表页")),
-    dsl::VBox().children(dsl::Label("详情页"))
+  dsl::Stack().index(0).ref(pages)(
+    dsl::VBox()(dsl::Label("列表页")),
+    dsl::VBox()(dsl::Label("详情页"))
   )
 );
 
@@ -21,7 +21,7 @@ stack->show(*pages->children()[1]); // 按控件，不是直接子节点返回 f
 | 方法 | 说明 |
 |---|---|
 | `index(std::size_t)` | 初始显示的子节点，默认 `0`，越界抛 `std::logic_error` |
-| `children(...)` / `children(std::vector<Create>)` | 追加子节点 |
+| `operator()(...)` / `operator()(std::vector<Create>)` | 追加子节点 |
 | `ref(Widget *&)` | 回写容器指针 |
 | `mount(Widget *target)` | 给已有控件换布局并追加子节点 |
 

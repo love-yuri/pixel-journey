@@ -3,7 +3,7 @@
 `Divider` → `DividerNode`（`src/ui/dsl/divider.cppm`），控件 `yuri::ui::components::Divider`，水平线。
 
 ```cpp
-dsl::VBox().spacing(10).children(
+dsl::VBox().spacing(10)(
   dsl::Label("播放列表").size(18),
   dsl::Divider().color(yuri::ui::theme::theme().colors.border),
   dsl::Label("下一首").role(yuri::ui::components::LabelRole::Caption)

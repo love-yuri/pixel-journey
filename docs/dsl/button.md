@@ -4,7 +4,7 @@
 控件 `yuri::ui::components::Button`，四态样式（Normal / Hovered / Pressed / Disabled）跟随主题。
 
 ```cpp
-dsl::HBox().spacing(8).children(
+dsl::HBox().spacing(8)(
   dsl::PrimaryButton("保存").on_click([this] { save(); }),
   dsl::SecondaryButton("取消").on_click<&Dialog::cancel>(this),
   dsl::Button("更多", yuri::ui::components::ButtonVariant::Ghost).enabled(false)

@@ -4,7 +4,7 @@
 `UniformGridLayout`：按列等分，单元格等宽等高，行优先填充。
 
 ```cpp
-dsl::Grid(4).spacing(12).children(
+dsl::Grid(4).spacing(12)(
   dsl::Label("每日推荐").content_align(yuri::ui::layout::Alignment::Center),
   dsl::Label("排行榜").content_align(yuri::ui::layout::Alignment::Center),
   dsl::Label("收藏").content_align(yuri::ui::layout::Alignment::Center),
@@ -16,7 +16,7 @@ dsl::Grid(4).spacing(12).children(
 |---|---|
 | `Grid(int columns)` | 列数，小于 `1` 按 `1` 处理 |
 | `spacing(float)` | 单元横纵间距，负值按 `0` 处理 |
-| `children(...)` / `children(std::vector<Create>)` | 追加子节点 |
+| `operator()(...)` / `operator()(std::vector<Create>)` | 追加子节点 |
 | `ref(Widget *&)` | 回写容器指针 |
 | `mount(Widget *target)` | 给已有控件换布局并追加子节点 |
 

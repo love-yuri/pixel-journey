@@ -20,8 +20,9 @@ public:
   /**
    * 创建指定整组水平对齐方式的布局。
    * @param alignment Left、Center、Right 按期望宽度排列，Stretch 分配多余空间
+   * @param padding 布局内边距
    */
-  explicit HBoxLayout(HorizontalAlignment alignment) noexcept;
+  explicit HBoxLayout(HorizontalAlignment alignment, Insets padding = {}) noexcept;
 
   /**
    * 按期望尺寸、外边距和约束排列可见子控件，并将整组子控件水平对齐。
@@ -37,11 +38,12 @@ public:
   [[nodiscard]] yuri::graphics::Size measure(const Widget &parent) const override;
 
 private:
+  Insets padding_;                                                          // 内容内边距
   HorizontalAlignment horizontal_alignment_ = HorizontalAlignment::Stretch; // 整组子控件的水平对齐
 };
 
-HBoxLayout::HBoxLayout(const HorizontalAlignment alignment) noexcept :
-  horizontal_alignment_(alignment) {
+HBoxLayout::HBoxLayout(const HorizontalAlignment alignment, const Insets padding) noexcept :
+  padding_(padding), horizontal_alignment_(alignment) {
 }
 
 void HBoxLayout::apply(Widget &parent) const {
@@ -54,7 +56,7 @@ void HBoxLayout::apply(Widget &parent) const {
 
   std::vector<Item> items;
   items.reserve(parent.children().size());
-  float reserved_width = 0.f;
+  float reserved_width = padding_.left + padding_.right;
   float total_width = 0.f;
 
   // 可见的零宽度控件也参与外边距和间距计算。
@@ -138,16 +140,19 @@ void HBoxLayout::apply(Widget &parent) const {
 
   // 最小宽度仍超出容器时，从左侧排列，保留可见的起点。
   const auto free_width = std::max(0.f, available_width - total_width);
-  float x = calc_aligned_offset(horizontal_alignment_, free_width, 0.f);
+  float x = padding_.left + calc_aligned_offset(horizontal_alignment_, free_width, 0.f);
   for (const auto &item : items) {
     const auto margin = item.child->margin();
     const auto alignment = item.child->vertical_alignment();
-    const auto available_height = std::max(0.f, parent.height() - margin.top - margin.bottom);
+    const auto available_height = std::max(
+      0.f, parent.height() - (padding_.top + padding_.bottom) - margin.top - margin.bottom
+    );
     const auto height = alignment == VerticalAlignment::Stretch ?
                           available_height :
                           std::min(item.desired_height, available_height);
     const auto child_height = item.child->size_constraints().clamp_height(height);
-    const auto y = margin.top + calc_aligned_offset(alignment, available_height, child_height);
+    const auto y =
+      padding_.top + margin.top + calc_aligned_offset(alignment, available_height, child_height);
     x += margin.left;
     item.child->apply_layout_geometry(
       yuri::graphics::Rect::make_xywh(x, y, item.width, child_height)
@@ -171,7 +176,9 @@ yuri::graphics::Size HBoxLayout::measure(const Widget &parent) const {
       w += spacing_;
     }
   }
-  return yuri::graphics::Size::make(w, h);
+  return yuri::graphics::Size::make(
+    w + padding_.left + padding_.right, h + padding_.top + padding_.bottom
+  );
 }
 
 } // namespace yuri::ui::layout

@@ -36,11 +36,28 @@ public:
   BoxNode &&spacing(float value) && noexcept;
 
   /**
+   * 设置统一内边距。
+   * @param value 每侧间距
+   */
+  BoxNode &&padding(const float value) && {
+    return std::move(*this).padding(layout::Insets(value));
+  }
+
+  /**
+   * 设置各边内边距。
+   * @param value 四边间距
+   */
+  BoxNode &&padding(const layout::Insets &value) && {
+    padding_ = value;
+    return std::move(*this);
+  }
+
+  /**
    * 按参数顺序追加子节点。
    * @param items 可消费的子节点或创建函数
    */
   template <Buildable... Ts>
-  BoxNode &&children(Ts &&...items) && {
+  BoxNode &&operator()(Ts &&...items) && {
     children_.reserve(children_.size() + sizeof...(Ts));
     (children_.push_back(detail::to_create(std::forward<Ts>(items))), ...);
     return std::move(*this);
@@ -50,7 +67,7 @@ public:
    * 按原顺序追加动态生成的子节点。
    * @param items 子控件创建函数
    */
-  BoxNode &&children(std::vector<Create> items) &&;
+  BoxNode &&operator()(std::vector<Create> items) &&;
 
   /**
    * 子节点全部创建成功后回写控件指针。out 所指变量的生命周期必须长于 Create 或 mount 的调用。
@@ -73,6 +90,7 @@ public:
   void mount(Widget *target) &&;
 
 private:
+  layout::Insets padding_;       // 内容内边距
   bool horizontal_;              // 是否为水平布局
   layout::Alignment alignment_;  // 子控件组的对齐方式
   float spacing_ = 0.f;          // 相邻子控件间距
@@ -98,6 +116,22 @@ HBox(const layout::Alignment alignment = { .horizontal = layout::HorizontalAlign
   return BoxNode(true, alignment);
 }
 
+/**
+ * 创建指定间距的垂直布局。
+ * @param spacing 子项间距
+ */
+BoxNode VBox(const float spacing) {
+  return VBox().spacing(spacing);
+}
+
+/**
+ * 创建指定间距的水平布局。
+ * @param spacing 子项间距
+ */
+BoxNode HBox(const float spacing) {
+  return HBox().spacing(spacing);
+}
+
 } // namespace yuri::ui::dsl
 
 namespace yuri::ui::dsl {
@@ -116,7 +150,7 @@ BoxNode &&BoxNode::spacing(const float value) && noexcept {
   return std::move(*this);
 }
 
-BoxNode &&BoxNode::children(std::vector<Create> items) && {
+BoxNode &&BoxNode::operator()(std::vector<Create> items) && {
   children_.reserve(children_.size() + items.size());
   std::ranges::move(items, std::back_inserter(children_));
   return std::move(*this);
@@ -131,15 +165,15 @@ Create BoxNode::take() && {
 }
 
 void BoxNode::mount(Widget *target) && {
-  auto props = take_props();
-  auto children = std::move(children_);
-  auto ref = std::move(ref_);
+  auto &props = common_props();
+  auto &children = children_;
+  auto &ref = ref_;
 
   layout::Layout<Widget> *box_layout;
   if (horizontal_) {
-    box_layout = new layout::HBoxLayout(alignment_.horizontal);
+    box_layout = new layout::HBoxLayout(alignment_.horizontal, padding_);
   } else {
-    box_layout = new layout::VBoxLayout(alignment_.vertical);
+    box_layout = new layout::VBoxLayout(alignment_.vertical, padding_);
   }
   box_layout->set_spacing(spacing_);
   target->set_layout(box_layout);

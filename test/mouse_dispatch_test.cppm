@@ -1943,7 +1943,7 @@ void test_stack_node() {
   Label *second = nullptr;
   dsl::mount_into(
     root,
-    dsl::Stack().margin(4, 6).ref(stack).children(
+    dsl::Stack().margin(4, 6).ref(stack)(
       dsl::Label("第一页").hidden(), dsl::Label("第二页").ref(second), dsl::Label("第三页")
     )
   );
@@ -1970,7 +1970,7 @@ void test_stack_node() {
   std::vector<dsl::Create> items;
   items.push_back(dsl::Label("甲").take());
   items.push_back(dsl::Label("乙").take());
-  dsl::Stack().index(1).children(std::move(items)).mount(&pages);
+  dsl::Stack().index(1)(std::move(items)).mount(&pages);
   pages.update_layout();
   require(
     pages.layout<StackLayout>() != nullptr && pages.children().size() == 2,
@@ -1990,7 +1990,7 @@ void test_stack_node() {
   Widget broken;
   bool thrown = false;
   try {
-    dsl::Stack().index(2).children(dsl::Label("一"), dsl::Label("二")).mount(&broken);
+    dsl::Stack().index(2)(dsl::Label("一"), dsl::Label("二")).mount(&broken);
   } catch (const std::logic_error &) {
     thrown = true;
   }
@@ -2113,7 +2113,7 @@ void test_image_node() {
   Image *blank = nullptr;
   dsl::mount_into(
     root,
-    dsl::VBox().ref(box).children(
+    dsl::VBox().ref(box)(
       dsl::Image().image(picture).ref(from_image),
       dsl::Image().data(kPng).ref(from_data),
       dsl::Image().ref(blank)
@@ -2262,7 +2262,7 @@ void test_dsl_property_binding() {
   Avatar *avatar = nullptr;
   dsl::mount_into(
     *root,
-    dsl::VBox().children(
+    dsl::VBox()(
       dsl::Label("占位").hidden().ref(label).text(text),
       dsl::Button("退出").ref(logout).hidden().bind([&checked](Widget &widget) {
         auto *const target = &widget;
@@ -2276,15 +2276,12 @@ void test_dsl_property_binding() {
           target->set_visible(!visible);
         });
       }),
-      dsl::Stack()
-        .ref(pages)
-        .bind([&page](Widget &widget) {
-          auto *const stack = &widget;
-          return page.bind([stack](const int index) {
-            void(stack->layout<StackLayout>()->show(static_cast<std::size_t>(index)));
-          });
-        })
-        .children(dsl::Label("零"), dsl::Label("一")),
+      dsl::Stack().ref(pages).bind([&page](Widget &widget) {
+        auto *const stack = &widget;
+        return page.bind([stack](const int index) {
+          void(stack->layout<StackLayout>()->show(static_cast<std::size_t>(index)));
+        });
+      })(dsl::Label("零"), dsl::Label("一")),
       dsl::Avatar(20, 2).ref(avatar).image(picture)
     )
   );
@@ -3188,6 +3185,10 @@ void test_scroll_stationary_hover() {
     "滚动后的悬停跟随当前歌曲行"
   );
 }
+
+static_assert(std::invocable<dsl::BorderNode, dsl::TextNode>);
+static_assert(!std::invocable<dsl::BorderNode, dsl::TextNode, dsl::TextNode>);
+static_assert(!std::invocable<dsl::BorderNode, std::vector<dsl::Create>>);
 
 struct TestCase {
 public:

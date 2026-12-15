@@ -23,8 +23,9 @@ public:
   /**
    * 创建指定整组垂直对齐方式的布局。
    * @param alignment Top、Center、Bottom 按期望高度排列，Stretch 分配多余空间
+   * @param padding 布局内边距
    */
-  explicit VBoxLayout(VerticalAlignment alignment) noexcept;
+  explicit VBoxLayout(VerticalAlignment alignment, Insets padding = {}) noexcept;
 
   /**
    * 按期望尺寸、外边距和约束排列可见子控件，并将整组子控件垂直对齐。
@@ -41,11 +42,12 @@ public:
   [[nodiscard]] Size measure(const Widget &parent) const override;
 
 private:
+  Insets padding_;                                                    // 内容内边距
   VerticalAlignment vertical_alignment_ = VerticalAlignment::Stretch; // 整组子控件的垂直对齐
 };
 
-VBoxLayout::VBoxLayout(const VerticalAlignment alignment) noexcept :
-  vertical_alignment_(alignment) {
+VBoxLayout::VBoxLayout(const VerticalAlignment alignment, const Insets padding) noexcept :
+  padding_(padding), vertical_alignment_(alignment) {
 }
 
 void VBoxLayout::apply(Widget &parent) const {
@@ -58,7 +60,7 @@ void VBoxLayout::apply(Widget &parent) const {
 
   std::vector<Item> items;
   items.reserve(parent.children().size());
-  float reserved_height = 0.f;
+  float reserved_height = padding_.top + padding_.bottom;
   float total_height = 0.f;
 
   // 可见的零高度控件也参与外边距和间距计算。
@@ -139,16 +141,18 @@ void VBoxLayout::apply(Widget &parent) const {
 
   // 最小高度仍超出容器时，从顶部排列，保留可见的起点。
   const auto free_height = std::max(0.f, available_height - total_height);
-  float y = calc_aligned_offset(vertical_alignment_, free_height, 0.f);
+  float y = padding_.top + calc_aligned_offset(vertical_alignment_, free_height, 0.f);
   for (const auto &item : items) {
     const auto margin = item.child->margin();
     const auto alignment = item.child->horizontal_alignment();
-    const auto available_width = std::max(0.f, parent.width() - margin.left - margin.right);
+    const auto available_width =
+      std::max(0.f, parent.width() - (padding_.left + padding_.right) - margin.left - margin.right);
     const auto width = alignment == HorizontalAlignment::Stretch ?
                          available_width :
                          std::min(item.desired_width, available_width);
     const auto child_width = item.child->size_constraints().clamp_width(width);
-    const auto x = margin.left + calc_aligned_offset(alignment, available_width, child_width);
+    const auto x =
+      padding_.left + margin.left + calc_aligned_offset(alignment, available_width, child_width);
     y += margin.top;
     item.child->apply_layout_geometry(Rect::make_xywh(x, y, child_width, item.height));
     y += item.height + margin.bottom + spacing_;
@@ -170,7 +174,7 @@ Size VBoxLayout::measure(const Widget &parent) const {
       h += spacing_;
     }
   }
-  return Size::make(w, h);
+  return Size::make(w + padding_.left + padding_.right, h + padding_.top + padding_.bottom);
 }
 
 } // namespace yuri::ui::layout

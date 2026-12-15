@@ -6,7 +6,7 @@
 yuri::ui::components::Label *name = nullptr;
 dsl::mount_into(
   parent,
-  dsl::VBox().spacing(4).children(
+  dsl::VBox().spacing(4)(
     dsl::Label("正在播放").role(yuri::ui::components::LabelRole::Caption),
     dsl::Label("晴天").size(22).ref(name),
     dsl::Label("周杰伦 · 叶惠美").color(0xff536175),

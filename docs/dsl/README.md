@@ -7,9 +7,9 @@
 yuri::ui::Widget *content = nullptr;
 auto *root = dsl::mount_into(
   parent,
-  dsl::VBox().spacing(8).ref(content).children(
+  dsl::VBox().spacing(8).ref(content)(
     dsl::Label("标题").size(20),
-    dsl::HBox().spacing(6).children(
+    dsl::HBox().spacing(6)(
       dsl::PrimaryButton("确定").on_click([this] { submit(); }),
       dsl::Button("取消").on_click<&Dialog::cancel>(this)
     )
@@ -19,7 +19,7 @@ auto *root = dsl::mount_into(
 
 - `mount_into(parent, node)`：新建并挂载，返回控件指针。
 - `node.take()`：取出 `Create`（`std::move_only_function<Widget *(Widget &)>`），拼动态列表用。
-- `node.mount(target)`：只给已有控件配布局和属性并追加子节点，仅 Box / Grid / Stack 有。
+- `node.mount(target)`：只给已有控件配布局和属性并追加子节点，Box、Grid、Stack 可用。ScrollArea 可挂载到已有滚动区域，传入普通控件时会为其安装布局并创建滚动区域。
 
 链式方法接收右值，存进变量后要 `std::move(node).size(20)` 继续链。
 
@@ -44,11 +44,11 @@ auto *root = dsl::mount_into(
 ```cpp
 std::vector<dsl::Create> rows;
 for (const auto &song : songs) rows.push_back(dsl::Button(song.name).take());
-dsl::ScrollArea().children(std::move(rows));
+dsl::ScrollArea()(std::move(rows));
 ```
 
-`children(...)` 可混用节点和 `Create`，可多次调用按顺序追加；`Border` 只收一个子节点，多了抛
-`std::logic_error`。
+容器用 `operator()` 接收子节点。可混用节点和 `Create`，按声明顺序追加。
+`Border` 只提供单节点重载，一次传入多个节点或向量会编译失败。
 
 ## ref
 
@@ -103,7 +103,7 @@ std::print("{}", dsl::dump(*root)); // 类型、层级、margin、size、preferr
 
 | 情况 | 异常 |
 |---|---|
-| `Border` 子节点超过一个、重复 `ref`、`Stack` 下标越界、`custom` 的 `ref` 类型不符 | `std::logic_error` |
+| 重复为同一个 `Border` 设置子节点、重复 `ref`、`Stack` 下标越界、`custom` 的 `ref` 类型不符 | `std::logic_error` |
 | `custom` 的创建函数为空 | `std::invalid_argument` |
 
 构建异常原样上抛，失败后 `parent` 状态未定义。

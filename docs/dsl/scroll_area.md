@@ -11,8 +11,7 @@ dsl::mount_into(
     .spacing(6)
     .padding(yuri::ui::layout::Insets(12.0f, 16.0f))
     .height(420)
-    .ref(list)
-    .children(dsl::Label("第一项"), dsl::Label("第二项"))
+    .ref(list)(dsl::Label("第一项"), dsl::Label("第二项"))
 );
 
 connect<&Page::on_scroll_changed>(list->scroll_changed); // Signal<float>，参数是当前偏移
@@ -22,7 +21,7 @@ connect<&Page::on_scroll_changed>(list->scroll_changed); // Signal<float>，参�
 |---|---|
 | `spacing(float)` | 相邻条目间距，负值按 `0` 处理 |
 | `padding(float)` / `padding(Insets)` | 内容内边距，上下计入可滚动高度 |
-| `children(...)` / `children(std::vector<Create>)` | 追加条目 |
+| `operator()(...)` / `operator()(std::vector<Create>)` | 追加条目 |
 | `ref(ScrollArea *&)` | 回写控件指针 |
 
 - 条目挂到内部内容层，水平铺满“视口宽 − 内边距 − 滚动条槽”。

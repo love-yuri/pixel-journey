@@ -7,7 +7,7 @@
 yuri::ui::components::Avatar *avatar = nullptr;
 dsl::mount_into(
   parent,
-  dsl::HBox().spacing(12).children(
+  dsl::HBox().spacing(12)(
     dsl::Avatar(96, 4).image(profile.avatar_image).ref(avatar), // 图片为空时显示占位文字
     dsl::Label("").text(profile.nick_name)
   )
