@@ -10,7 +10,8 @@ Signal<float> scroll_changed; // 带参
 
 ## 连接
 
-控件内用 `connect` / `forwarded_signal` / `bind`，连接归控件，控件销毁自动断开：
+控件和窗口（`WindowBase` 及其派生类）内用 `connect` / `forwarded_signal` / `bind`，
+连接归对象，对象销毁自动断开：
 
 ```cpp
 // lambda：槽写在原地
@@ -33,12 +34,12 @@ forwarded_signal(controls_->playback_mode_changed, playback_mode_changed);
 bind(store::user_profile_store->logged_in, [this](const bool logged_in) { reload(); });
 ```
 
-`connect` 就是 `events().store(signal.connect(slot))` 的封装，`events()` 是控件自己的 `Scope`；
+`connect` 就是 `events().store(signal.connect(slot))` 的封装，`events()` 是控件或窗口自己的 `Scope`；
 `forwarded_signal` 就是 `connect<&Signal<Args...>::emit>(origin, &target)`；
 `bind` 就是 `events().store(source.bind(slot))` 的封装，适用于带 `bind(slot)` 的订阅源（如
 `Property<T>`）。
 
-非控件对象没有 `connect` / `bind`，自己拿 `Connection` 交给 `Scope`：
+非控件、非窗口对象没有 `connect` / `bind`，自己拿 `Connection` 交给 `Scope`：
 
 ```cpp
 scope_.store(audio_.finished.connect([this] { next(); }));
@@ -58,8 +59,9 @@ scroll_changed.emit(offset);
 
 - `Signal::connect` 返回 `Connection`（`[[nodiscard]]`），必须保存；丢了等于没连。控件的
   `connect` / `bind` / `forwarded_signal` 已经代为保存，不需要再拿返回值。
-- 控件用 `connect` / `bind` / `forwarded_signal` / `events()`，其它对象用 `Scope` 成员；
-  两者都放在成员列表最后，保证先断开再析构别的成员。
+- 控件和窗口用 `connect` / `bind` / `forwarded_signal` / `events()`，其它对象用 `Scope` 成员；
+  `Scope` 放在成员列表最后，保证先断开再析构别的成员。`WindowBase` 的 `Scope` 由框架持有，
+  `Window` 在析构、发出 `closed` 之前断开窗口自己的连接，析构期间不再回调已被销毁的派生类。
 - 手动断开：`Connection::disconnect()`、`Scope::clear()`。
 - 槽在**发射线程**同步执行；后台线程发射要自己 `yuri::ui::dispatcher.post` 切回 UI 线程。
 - 发送期间新增的槽下一轮才执行，断开的槽立即失效。

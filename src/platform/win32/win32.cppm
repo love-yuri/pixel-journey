@@ -835,6 +835,9 @@ void Win32Window::begin_system_drag(const int hit) {
   if (window_ == nullptr || hit == ::win32::kHtNowhere) return;
   ::win32::POINT point {};
   ::win32::GetCursorPos(&point);
+  // 客户区按下时窗口持有鼠标捕获，不先释放的话系统拖动不会接管指针
+  ::win32::ReleaseCapture();
+  buttons_down_ = 0;
   // 交给默认窗口过程，由它进入系统的移动或缩放循环
   ::win32::SendMessageW(
     window_,

@@ -280,6 +280,8 @@ Window::Window(
 }
 
 Window::~Window() {
+  // 窗口进入析构后不再回调派生类：先断开窗口自己持有的连接，再发出 closed
+  events().clear();
   release_window();
 }
 

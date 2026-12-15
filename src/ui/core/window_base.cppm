@@ -8,6 +8,7 @@ import :widget_base;
 import :mouse_widget;
 import :mouse_router;
 import :overlay_manager;
+import yuri.core;
 import yuri.graphics.types;
 import yuri.ui.animation;
 import yuri.platform;
@@ -50,6 +51,14 @@ public:
   /** 获取作为事件入口的根控件。 */
   [[nodiscard]] inline Widget &content() const noexcept {
     return *root_;
+  }
+
+  /**
+   * 获取窗口的事件连接作用域，窗口销毁时断开其中全部连接。
+   * @return 连接作用域
+   */
+  [[nodiscard]] inline Scope &events() noexcept {
+    return events_;
   }
 
   /**
@@ -227,6 +236,76 @@ public:
   /** 取消显式设置的指针形状，恢复由悬停路径决定。 */
   void reset_cursor() noexcept;
 
+  /**
+   * 连接信号，连接归窗口所有，窗口销毁时自动断开。
+   * 等价于 events().store(signal.connect(slot))；槽在发射线程同步执行，
+   * 后台线程发射的信号需自行切换到 UI 线程。
+   * @tparam Args 信号参数类型列表
+   * @param signal 待连接的信号
+   * @param slot 槽函数
+   */
+  template <typename... Args>
+  void connect(Signal<Args...> &signal, Signal<Args...>::SlotType slot) {
+    events_.store(signal.connect(std::move(slot)));
+  }
+
+  /**
+   * 连接信号，连接归窗口所有，窗口销毁时自动断开。成员函数版，槽为本窗口的成员函数。
+   * 等价于 events().store(signal.connect(slot))；槽在发射线程同步执行，
+   * 后台线程发射的信号需自行切换到 UI 线程。
+   * @tparam ptr 本窗口的成员函数
+   * @tparam Args 信号参数类型列表
+   * @param signal 待连接的信号
+   */
+  template <auto ptr, typename... Args>
+  void connect(Signal<Args...> &signal) {
+    using ClassType = meta::member_class_t<decltype(ptr)>;
+    events_.store(signal.connect(
+      function_ref<void(Args...)>::template from<ptr>(static_cast<ClassType *>(this))
+    ));
+  }
+
+  /**
+   * 连接信号，连接归窗口所有，窗口销毁时自动断开。成员函数版，槽为指定对象的成员函数。
+   * 等价于 events().store(signal.connect(slot))；槽在发射线程同步执行，
+   * 后台线程发射的信号需自行切换到 UI 线程。
+   * @tparam ptr 目标对象的成员函数
+   * @tparam T 目标对象类型
+   * @tparam Args 信号参数类型列表
+   * @param signal 待连接的信号
+   * @param object 目标对象
+   */
+  template <auto ptr, typename T, typename... Args>
+  void connect(Signal<Args...> &signal, T *object) {
+    events_.store(signal.connect(function_ref<void(Args...)>::template from<ptr>(object)));
+  }
+
+  /**
+   * 转发信号，连接归窗口所有，窗口销毁时自动断开。
+   * 原信号发射时把参数原样传给目标信号，用于把子控件的信号汇总到窗口。
+   * @tparam Args 信号参数类型列表
+   * @param origin 原信号
+   * @param target 待转发的信号
+   */
+  template <typename... Args>
+  void forwarded_signal(Signal<Args...> &origin, Signal<Args...> &target) {
+    connect<&Signal<Args...>::emit>(origin, &target);
+  }
+
+  /**
+   * 订阅属性变化，连接归窗口所有，窗口销毁时自动断开。
+   * 订阅时立即以当前值回调一次；Property 的后台写入由调度器转到 UI 线程。
+   * @tparam Source 提供 bind(slot) 的订阅源，例如 Property<T>
+   * @tparam Slot 槽函数类型
+   * @param source 订阅源
+   * @param slot 槽函数
+   */
+  template <typename Source, typename Slot>
+    requires requires(Source &source, Slot &slot) { source.bind(std::move(slot)); }
+  void bind(Source &source, Slot &&slot) {
+    events_.append(source.bind(std::forward<Slot>(slot)));
+  }
+
 protected:
   /**
    * 把指针形状交给原生窗口，接入平台的派生类重写它。
@@ -278,6 +357,7 @@ private:
   std::uint32_t height_ = 0;                   // 内容区高度（逻辑像素）
   float scale_ = 1.f;                          // 内容缩放
   bool focused_ = false;                       // 是否拥有输入焦点
+  Scope events_;                               // 事件连接作用域，最后析构
 };
 
 WindowBase::WindowBase(std::unique_ptr<Widget> content) :
