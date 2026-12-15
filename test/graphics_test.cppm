@@ -650,6 +650,22 @@ void test_font_metrics() {
   require(linear.ascent > 0.0f && linear.height > 0.0f, "线性度量有效");
   const auto blob = TextBlob::make("首页 A", smooth);
   require(blob && blob->glyphs(2).size() == blob->glyphs(0).size(), "亚像素相位不改变字形数量");
+
+  require(
+    std::abs(line_height(font) - (hinted.ascent + hinted.descent)) < 1.0e-3f,
+    "行高等于上升与下降之和"
+  );
+  const auto width = measure_text_width(font, "首页 Music 123");
+  require(width > 0.0f && measure_text_size(font, "首页 Music 123").width >= width, "布局宽度有效");
+  require(text_bounds(font, "首页").width() > 0.0f, "可见边界有效");
+  const auto ellipsized = ellipsize_text(font, "首页 Music 123", measure_text_width(font, "首页"));
+  require(ellipsized.ends_with("…"), "超宽文字截断后以省略号结尾");
+  require(
+    measure_text_width(font, ellipsized) <= measure_text_width(font, "首页") + 1.0e-3f,
+    "截断后的文字不超过可用宽度"
+  );
+  require(ellipsize_text(font, "首页", 1000.0f) == "首页", "放得下的文字保持原样");
+  require(ellipsize_text(font, "首页", 0.0f).empty(), "可用宽度为零时返回空文字");
 }
 
 /** 验证非整数缩放时字形与物理字号直接绘制的结果一致。 */

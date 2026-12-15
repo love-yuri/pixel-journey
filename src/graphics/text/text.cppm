@@ -7,3 +7,4 @@ export module yuri.graphics.text;
 export import :freetype;
 export import :atlas;
 export import :font;
+export import :layout;

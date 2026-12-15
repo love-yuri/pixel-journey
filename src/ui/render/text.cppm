@@ -10,101 +10,6 @@ import std;
 
 using namespace yuri::graphics;
 
-namespace yuri::ui::render {
-
-/**
- * 测量 UTF-8 文本的可见边界宽度。
- * @param font 用于测量的字体
- * @param text 待测量文本
- * @return 文本的可见边界宽度
- */
-float measure_text_width(const Font &font, const std::string_view text) {
-  Rect bounds {};
-  static_cast<void>(font.measure_text(text, &bounds));
-  return bounds.width();
-}
-
-/**
- * 收集 UTF-8 字符前缀边界。
- * @param text 原始文本
- * @return 每个字符结束后的字节位置
- */
-std::vector<std::size_t> utf8_prefix_ends(const std::string_view text) {
-  std::vector<std::size_t> ends;
-  ends.reserve(text.size());
-  for (std::size_t i = 0; i < text.size();) {
-    const auto ch = static_cast<unsigned char>(text[i]);
-    std::size_t char_size = 1;
-    if ((ch & 0b1110'0000) == 0b1100'0000) {
-      char_size = 2;
-    } else if ((ch & 0b1111'0000) == 0b1110'0000) {
-      char_size = 3;
-    } else if ((ch & 0b1111'1000) == 0b1111'0000) {
-      char_size = 4;
-    }
-    i = std::min(text.size(), i + char_size);
-    ends.push_back(i);
-  }
-  return ends;
-}
-
-/**
- * 生成可放入指定宽度的省略号文本。
- * @param font 用于测量的字体
- * @param max_width 最大可用宽度
- * @return 可显示的省略号文本，空间不足时为空
- */
-std::string fit_ellipsis(const Font &font, const float max_width) {
-  constexpr std::string_view kEllipsis = "..."; // 超宽文本使用的省略号
-  for (std::size_t len = kEllipsis.size(); len > 0; --len) {
-    if (measure_text_width(font, kEllipsis.substr(0, len)) <= max_width) {
-      return std::string(kEllipsis.substr(0, len));
-    }
-  }
-  return {};
-}
-
-/**
- * 按最大宽度截断文本，并在完整字符后追加省略号。
- * @param font 用于测量的字体
- * @param text 原始文本
- * @param max_width 最大可用宽度
- * @return 处理后的显示文本
- */
-std::string ellipsize_text(const Font &font, const std::string_view text, const float max_width) {
-  if (text.empty() || max_width <= 0.0f || measure_text_width(font, text) <= max_width) {
-    return std::string(text);
-  }
-
-  const auto ellipsis = fit_ellipsis(font, max_width);
-  const float ellipsis_width = measure_text_width(font, ellipsis);
-  if (ellipsis.empty() || ellipsis_width >= max_width) {
-    return ellipsis;
-  }
-
-  const auto ends = utf8_prefix_ends(text);
-  std::size_t lo = 0;
-  std::size_t hi = ends.size();
-  while (lo < hi) {
-    const std::size_t mid = (lo + hi + 1) / 2;
-    const auto prefix = text.substr(0, ends[mid - 1]);
-    if (measure_text_width(font, prefix) + ellipsis_width <= max_width) {
-      lo = mid;
-    } else {
-      hi = mid - 1;
-    }
-  }
-
-  if (lo == 0) {
-    return ellipsis;
-  }
-  std::string result(text.substr(0, ends[lo - 1]));
-  result.append(ellipsis);
-  return result;
-}
-
-} // namespace yuri::ui::render
-
 export namespace yuri::ui::render {
 
 /** 使用预烘焙字形缓存绘制单行文本的节点。 */
@@ -205,10 +110,7 @@ RenderText::RenderText(const std::string_view text, const Rect rect) :
 }
 
 Rect RenderText::text_bound() const {
-  auto font_rect = Rect::make_empty();
-  const auto display_text = ellipsize_text(font_, text_, self_box.width());
-  static_cast<void>(font_.measure_text(display_text, &font_rect));
-  return font_rect;
+  return text_bounds(font_, ellipsize_text(font_, text_, self_box.width()));
 }
 
 void RenderText::set_font_size(const float size) {
@@ -227,9 +129,7 @@ Size RenderText::measure_text() const {
 Size RenderText::measure_text(const float font_size) const {
   auto font = font_;
   font.set_size(font_size);
-  auto bounds = Rect::make_empty();
-  const auto advance = font.measure_text(text_, &bounds);
-  return Size::make(std::max(advance, bounds.width()), std::max(font.spacing(), bounds.height()));
+  return measure_text_size(font, text_);
 }
 
 void RenderText::set_font(const Font &font) {
@@ -291,10 +191,8 @@ inline void RenderText::draw(Canvas *canvas) {
 
 void RenderText::update(const Rect rect) {
   self_box = rect;
-  auto font_rect = Rect::make_empty();
   const auto display_text = ellipsize_text(font_, text_, self_box.width());
-  static_cast<void>(font_.measure_text(display_text, &font_rect));
-  const auto pos = alignment_.calc_aligned_position(self_box, font_rect);
+  const auto pos = alignment_.calc_aligned_position(self_box, text_bounds(font_, display_text));
   x_ = pos.x;
   y_ = pos.y;
   blob_ = TextBlob::make(display_text, font_);

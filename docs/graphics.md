@@ -208,8 +208,10 @@ struct PathVertex {                // 48 字节
 
 ### 落位与截断
 
-- 文本超过可用宽度时的省略号截断在 UI 层的 `RenderText` 里做（`ellipsize_text`），`Canvas` 和 `TextBlob` 只见到
-  截断后的文本。`RenderText` 在文本或区域变化时截断、测量、对齐并重建 `TextBlob`。
+- 文本测量与省略号截断由 `yuri.graphics.text` 的排版辅助函数提供：`text_bounds()` 返回可见墨迹边界，
+  `measure_text_width()` / `measure_text_size()` 返回宽度与布局尺寸，`line_height()` 返回不含行间间距的行高，
+  `ellipsize_text()` 返回不超过指定宽度的文字并在放不下时以省略号结尾。`RenderText` 与上层窗口共用这套 API，
+  `Canvas` 和 `TextBlob` 只见到截断后的文本；`RenderText` 在文本或区域变化时截断、测量、对齐并重建 `TextBlob`。
 - `Canvas::draw_text_blob()` 决定吸附规则：矩阵只有平移时纵向吸附到整数像素；字体开启水平亚像素定位时横向量化到
   1/4 像素并挑选对应相位的字形，否则也吸附。矩阵带缩放或旋转时不吸附，按画布的缩放拉伸字形位图。
 - 框架内的控件没有开启亚像素定位，界面上的文本相位恒为 0。
