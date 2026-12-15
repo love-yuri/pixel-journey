@@ -652,6 +652,42 @@ void test_font_metrics() {
   require(blob && blob->glyphs(2).size() == blob->glyphs(0).size(), "亚像素相位不改变字形数量");
 }
 
+/** 验证非整数缩放时字形与物理字号直接绘制的结果一致。 */
+void test_scaled_text() {
+  Font font = font::default_font();
+  font.set_size(16);
+  const auto blob = TextBlob::make("国", font);
+  Surface scaled(64, 64);
+  Surface native(64, 64);
+  for (const bool stroke : { false, true }) {
+    for (const float scale : { 1.25f, 1.5f, 2.f, 1.f }) {
+      Paint paint;
+      paint.set_color(colors::black);
+      if (stroke) {
+        paint.set_style(PaintStyle::Stroke);
+        paint.set_stroke_width(2.f);
+      }
+      scaled.draw([&](Canvas *canvas) {
+        canvas->scale(scale, scale);
+        canvas->draw_text_blob(blob, 4.2f, 24.2f, paint);
+      });
+      scaled.readback();
+      font.set_size(16 * scale);
+      if (stroke) paint.set_stroke_width(2.f * scale);
+      native.draw([&](Canvas *canvas) {
+        canvas->draw_text_blob(TextBlob::make("国", font), 4 * scale, 24 * scale, paint);
+      });
+      native.readback();
+      require(native.ink() > 0, "参考字形有可见像素");
+      for (unsigned y = 0; y < 64; ++y) {
+        for (unsigned x = 0; x < 64; ++x) {
+          require(scaled.alpha(x, y) == native.alpha(x, y), "缩放字形按物理像素栅格化并对齐");
+        }
+      }
+    }
+  }
+}
+
 /** 用例入口。 */
 using TestFn = void (*)(); // 测试函数
 
@@ -664,6 +700,7 @@ struct TestCase {
 constexpr std::array kTestCases {
   TestCase { "jpeg_decode", test_jpeg_decode },
   TestCase { "mipmap_chain", test_mipmap_chain },
+  TestCase { "scaled_text", test_scaled_text },
   TestCase { "path_fill_and_stroke", test_path_fill_and_stroke },
   TestCase { "rotate_and_oval", test_rotate_and_oval },
   TestCase { "stroked_text", test_stroked_text },

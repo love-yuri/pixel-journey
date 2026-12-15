@@ -687,51 +687,49 @@ void Canvas::draw_text_blob(
   const Font &font = blob->font();
   const bool stroke = paint.style() == PaintStyle::Stroke && paint.stroke_width() > 0.0f;
   const Matrix &m = current_.matrix;
-  float origin_x = x;
-  float origin_y = y;
+  // 窗口 DPI 是等比缩放，直接按物理字号取图集，避免再次放大低分辨率字形。
+  const bool upright =
+    m.skew_x == 0.f && m.skew_y == 0.f && m.scale_x == m.scale_y && m.scale_x > 0.f
+    && font.size() * m.scale_x <= GlyphAtlas::kAtlasHeight / 2;
+  const float scale = upright ? m.scale_x : 1.f;
+  float origin_x = m.scale_x * x + m.skew_x * y + m.trans_x;
+  float origin_y = m.skew_y * x + m.scale_y * y + m.trans_y;
   int phase = 0;
 
-  if (m.is_translate()) {
+  if (upright) {
     // 纵向始终吸附到整数像素；横向仅在字体未启用亚像素定位时吸附
-    origin_y = std::round(y + m.trans_y);
-    const float device_x = x + m.trans_x;
+    origin_y = std::round(origin_y);
     if (font.subpixel()) {
-      const float quantized = std::round(device_x * 4.0f) * 0.25f;
+      const float quantized = std::round(origin_x * 4.0f) * 0.25f;
       origin_x = std::floor(quantized);
       phase = static_cast<int>(std::lround((quantized - origin_x) * 4.0f)) & 0x7;
     } else {
-      origin_x = std::round(device_x);
+      origin_x = std::round(origin_x);
     }
-  } else {
-    origin_x = x;
-    origin_y = y;
   }
 
   const std::vector<PositionedGlyph> &glyphs =
-    stroke ? blob->stroked_glyphs(paint.stroke_width(), phase) : blob->glyphs(phase);
+    stroke ? blob->stroked_glyphs(paint.stroke_width(), phase, scale) : blob->glyphs(phase, scale);
   if (glyphs.empty()) {
     return;
   }
 
   const auto tc_packed = pack_type_clip(PrimitiveType::Glyph, current_.clip_radius);
-  const bool upright = m.is_translate();
-  const float sx = m.scale_x;
-  const float sy = m.scale_y;
-  const float mapped_x = m.scale_x * x + m.skew_x * y + m.trans_x;
-  const float mapped_y = m.skew_y * x + m.scale_y * y + m.trans_y;
+  const float sx = upright ? 1.f : m.scale_x;
+  const float sy = upright ? 1.f : m.scale_y;
 
   QuadInstance *const out =
     draw_list_.allocate_atlas_quads(static_cast<std::uint32_t>(glyphs.size()));
   for (std::size_t i = 0; i < glyphs.size(); ++i) {
     const auto &g = glyphs[i];
-    const float gx0 = upright ? origin_x + g.x : mapped_x + g.x * sx;
-    const float gy0 = upright ? origin_y + g.y : mapped_y + g.y * sy;
+    const float gx0 = origin_x + g.x * sx;
+    const float gy0 = origin_y + g.y * sy;
     QuadInstance &quad = out[i];
     quad = QuadInstance {};
     quad.bounds[0] = gx0;
     quad.bounds[1] = gy0;
-    quad.bounds[2] = gx0 + g.w * (upright ? 1.0f : sx);
-    quad.bounds[3] = gy0 + g.h * (upright ? 1.0f : sy);
+    quad.bounds[2] = gx0 + g.w * sx;
+    quad.bounds[3] = gy0 + g.h * sy;
     fill_clip(quad);
     quad.uv_rect[0] = g.u0;
     quad.uv_rect[1] = g.v0;

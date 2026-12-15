@@ -293,16 +293,24 @@ public:
   /** 若图集被清空重建，按原始文本与字体重新烘焙 UV。 */
   void ensure_fresh() const;
 
-  /** 获取指定水平亚像素相位的填充字形序列，相位单位为 1/4 像素。 */
-  [[nodiscard]] const std::vector<PositionedGlyph> &glyphs(int phase = 0) const noexcept;
+  /**
+   * 按目标像素密度获取填充字形。
+   * @param phase 水平亚像素相位，单位为 1/4 像素
+   * @param scale 每个逻辑像素对应的物理像素数
+   * @return 相对物理基线的字形序列
+   */
+  [[nodiscard]] const std::vector<PositionedGlyph> &
+  glyphs(int phase = 0, float scale = 1.f) const noexcept;
 
   /**
    * 获取描边字形序列，描边沿字形轮廓居中展开。
-   * @param stroke_width 描边总宽度（像素），量化到 1/4 像素
+   * @param stroke_width 描边总宽度（逻辑像素）
    * @param phase 水平亚像素相位，单位为 1/4 像素
+   * @param scale 每个逻辑像素对应的物理像素数
+   * @return 相对物理基线的描边字形序列
    */
   [[nodiscard]] const std::vector<PositionedGlyph> &
-  stroked_glyphs(float stroke_width, int phase = 0) const noexcept;
+  stroked_glyphs(float stroke_width, int phase = 0, float scale = 1.f) const noexcept;
 
   /** 获取文本总步进宽度。 */
   [[nodiscard]] float advance() const noexcept {
@@ -322,15 +330,28 @@ public:
 private:
   TextBlob(std::string text, Font font);
 
-  /** 生成一组字形并返回步进宽度。 */
-  [[nodiscard]] float
-  bake(std::uint8_t stroke, std::uint8_t phase, std::vector<PositionedGlyph> &out) const;
+  /**
+   * 按物理字号栅格化字形，保持逻辑排版的步进。
+   * @param stroke 描边宽度，单位为 1/4 物理像素
+   * @param phase 水平亚像素相位
+   * @param out 输出字形序列
+   * @param scale 目标像素密度
+   * @return 物理像素步进宽度
+   */
+  [[nodiscard]] float bake(
+    std::uint8_t stroke,
+    std::uint8_t phase,
+    std::vector<PositionedGlyph> &out,
+    float scale = 1.f
+  ) const;
 
   std::vector<std::uint32_t> codepoints_;       // 解码后的码点序列
   std::string text_;                            // 原始 UTF-8 文本
   Font font_;                                   // 字体配置
   mutable std::vector<PositionedGlyph> plain_;  // 填充字形缓存
   mutable std::vector<PositionedGlyph> stroke_; // 描边字形缓存
+  mutable float plain_scale_ = 1.f;             // 填充字形缓存的像素密度
+  mutable float stroke_scale_ = 1.f;            // 描边字形缓存的像素密度
   mutable std::uint8_t plain_phase_ = 255;      // 填充字形缓存的亚像素相位
   mutable std::uint8_t stroke_width_ = 255;     // 描边字形缓存的描边宽度
   mutable std::uint8_t stroke_phase_ = 255;     // 描边字形缓存的亚像素相位
@@ -632,7 +653,8 @@ std::shared_ptr<TextBlob> TextBlob::make(const std::string_view text, const Font
 float TextBlob::bake(
   const std::uint8_t stroke,
   const std::uint8_t phase,
-  std::vector<PositionedGlyph> &out
+  std::vector<PositionedGlyph> &out,
+  const float scale
 ) const {
   out.clear();
   const auto &face = font_.typeface();
@@ -640,8 +662,11 @@ float TextBlob::bake(
     return 0.0f;
   }
   const bool subpixel = font_.subpixel();
+  const auto logical_size = font_.pixel_size();
+  const auto pixel_size =
+    static_cast<std::uint16_t>(std::clamp(std::round(font_.size() * scale), 1.f, 4095.f));
   GlyphRequest request {
-    .pixel_size = font_.pixel_size(),
+    .pixel_size = pixel_size,
     .codepoint = 0,
     .stroke = stroke,
     .phase = 0,
@@ -674,20 +699,15 @@ float TextBlob::bake(
           .v1 = entry.v1 }
       );
     }
-    // 描边字形自身不带步进，步进始终取自填充字形
-    pen +=
-      stroke > 0 ?
-        face
-          ->glyph(
-            GlyphRequest {
-              .pixel_size = request.pixel_size,
-              .codepoint = codepoint,
-              .phase = request.phase,
-              .hinted = request.hinted,
-            }
-          )
-          .advance_x :
-        entry.advance_x;
+    // 物理字号的 hinting 会逐字累积宽度误差，沿用测量时的逻辑步进，保持省略与对齐位置。
+    if (stroke == 0 && scale == 1.f) {
+      pen += entry.advance_x;
+    } else {
+      const GlyphRequest logical {
+        .pixel_size = logical_size, .codepoint = codepoint, .hinted = request.hinted
+      };
+      pen += face->glyph(logical).advance_x * scale;
+    }
   }
   return pen;
 }
@@ -697,27 +717,34 @@ void TextBlob::ensure_fresh() const {
     atlas_epoch_ = global_glyph_atlas().epoch();
     advance_ = bake(0, 0, plain_);
     plain_phase_ = 0;
+    plain_scale_ = 1.f;
     stroke_width_ = 255;
     stroke_phase_ = 255;
   }
 }
 
-inline const std::vector<PositionedGlyph> &TextBlob::glyphs(const int phase) const noexcept {
+inline const std::vector<PositionedGlyph> &
+TextBlob::glyphs(const int phase, const float scale) const noexcept {
   const auto quantized = static_cast<std::uint8_t>(phase) & 0x7u;
-  if (quantized != plain_phase_) {
-    bake(0, quantized, plain_);
+  if (quantized != plain_phase_ || scale != plain_scale_) {
+    bake(0, quantized, plain_, scale);
     plain_phase_ = quantized;
+    plain_scale_ = scale;
   }
   return plain_;
 }
 
-inline const std::vector<PositionedGlyph> &
-TextBlob::stroked_glyphs(const float stroke_width, const int phase) const noexcept {
+inline const std::vector<PositionedGlyph> &TextBlob::stroked_glyphs(
+  const float stroke_width,
+  const int phase,
+  const float scale
+) const noexcept {
   const auto quantized =
-    static_cast<std::uint8_t>(std::clamp(std::lround(stroke_width * 4.0f), 1l, 255l));
+    static_cast<std::uint8_t>(std::clamp(std::lround(stroke_width * scale * 4.0f), 1l, 255l));
   const auto quantized_phase = static_cast<std::uint8_t>(phase) & 0x7u;
-  if (quantized != stroke_width_ || quantized_phase != stroke_phase_) {
-    bake(quantized, quantized_phase, stroke_);
+  if (quantized != stroke_width_ || quantized_phase != stroke_phase_ || scale != stroke_scale_) {
+    bake(quantized, quantized_phase, stroke_, scale);
+    stroke_scale_ = scale;
     stroke_width_ = quantized;
     stroke_phase_ = quantized_phase;
   }
