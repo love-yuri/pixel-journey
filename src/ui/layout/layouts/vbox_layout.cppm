@@ -83,29 +83,26 @@ void VBoxLayout::apply(Widget &parent) const {
   const auto remaining_height = available_height - total_height;
 
   if (remaining_height < 0.0f) {
-    // 空间不足时按最小高度分摊收缩量
-    std::vector<float> capacities;
-    capacities.reserve(items.size());
-    for (auto &item : items) {
-      item.capacity = std::max(0.0f, item.height - item.child->size_constraints().min_h);
-      if (item.capacity > 0.0f) capacities.push_back(item.capacity);
-    }
-
-    std::ranges::sort(capacities);
-    float remaining = std::abs(remaining_height);
-    float share = 0.0f;
-    for (std::size_t i = 0; i < capacities.size(); ++i) {
-      share = remaining / static_cast<float>(capacities.size() - i);
-      if (share <= capacities[i]) break;
-      remaining -= capacities[i];
-    }
-
-    total_height = 0.0f;
-    for (auto &item : items) {
-      const auto change = std::min(share, item.capacity);
-      const auto &constraints = item.child->size_constraints();
-      item.height = constraints.clamp_height(item.height - change);
-      total_height += item.height;
+    // 先让滚动视口等拉伸项让出空间，触及下限后再压缩标题等其余控件。
+    std::vector<Item *> group;
+    group.reserve(items.size());
+    for (const bool stretch : { true, false }) {
+      float remaining = total_height - available_height;
+      if (remaining <= 0.f) break;
+      group.clear();
+      for (auto &item : items) {
+        if ((item.child->vertical_alignment() == VerticalAlignment::Stretch) != stretch) continue;
+        item.capacity = std::max(0.f, item.height - item.child->size_constraints().min_h);
+        if (item.capacity > 0.f) group.push_back(&item);
+      }
+      std::ranges::sort(group, {}, &Item::capacity);
+      for (std::size_t i = 0; i < group.size(); ++i) {
+        const auto share = remaining / static_cast<float>(group.size() - i);
+        const auto change = std::min(share, group[i]->capacity);
+        group[i]->height -= change;
+        total_height -= change;
+        remaining -= change;
+      }
     }
   } else if (remaining_height > 0.0f && vertical_alignment_ == VerticalAlignment::Stretch) {
     // 按 flex 权重分配剩余高度，权重为 0 的控件不参与伸缩
