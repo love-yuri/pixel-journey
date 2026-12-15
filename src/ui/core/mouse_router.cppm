@@ -12,6 +12,7 @@
 export module yuri.ui.core:mouse_router;
 
 import :mouse_widget;
+import :overlay_manager;
 import yuri.platform;
 import std;
 
@@ -65,7 +66,7 @@ public:
    * 覆盖层是宿主的一部分，路由器只借用它；不设置时没有覆盖层。
    * @param overlays 覆盖层，由下到上排列，必须比路由器活得久
    */
-  inline void set_overlays(const std::vector<Widget *> &overlays) noexcept {
+  inline void set_overlays(const OverlayManager &overlays) noexcept {
     overlays_ = &overlays;
   }
 
@@ -243,14 +244,14 @@ private:
    */
   [[nodiscard]] static bool in_subtree(const Widget &widget, const Widget &subtree) noexcept;
 
-  Widget *root_ = nullptr;                          // 事件入口控件
-  const std::vector<Widget *> *overlays_ = nullptr; // 宿主的覆盖层，由下到上；空指针表示没有覆盖层
-  Path hover_;                                      // 当前悬停路径，由外向内
-  Path next_;                                       // 路径变化时接收新路径项的缓冲
-  Path leaving_;                                    // 正在发出 leave 回调的路径项，由内向外
-  Path dispatch_;                                   // 分发事件时使用的路径副本
-  Path grab_;                                       // 持有指针捕获的控件及其外层，由外向内
+  Widget *root_ = nullptr;                   // 事件入口控件
+  const OverlayManager *overlays_ = nullptr; // 宿主的覆盖层，由下到上；空指针表示没有覆盖层
+  Path hover_;                               // 当前悬停路径，由外向内
+  Path next_;                                // 路径变化时接收新路径项的缓冲
+  Path leaving_;                             // 正在发出 leave 回调的路径项，由内向外
+  Path dispatch_;                            // 分发事件时使用的路径副本
   Path cancelling_;                          // 正在取消的按键捕获
+  Path grab_;                                // 持有指针捕获的控件及其外层，由外向内
   std::array<Path, platform::kMouseButtonCount> pressed_ {}; // 各按键按下时收到事件的控件，由外向内
   float last_x_ = 0.f;                                       // 最近一次事件在入口坐标系下的横坐标
   float last_y_ = 0.f;                                       // 最近一次事件在入口坐标系下的纵坐标
@@ -274,8 +275,31 @@ std::size_t MouseRouter::trace(const float x, const float y, bool &changed) {
   }
   inside_ = true;
 
+  // 模态层截断向根控件的冒泡，只有更高的浮层和模态层自身参与命中。
+  auto *const modal = overlays_ ? overlays_->modal() : nullptr;
+  Widget *top = nullptr;
+  if (overlays_) {
+    for (auto *entry : std::views::reverse(overlays_->ordered())) {
+      if (entry->accepts_hit(x, y)) {
+        top = entry;
+        break;
+      }
+      if (entry == modal) break;
+    }
+  }
+  // 入口使用自身局部坐标，accepts_hit 则接受父坐标。
+  if (!top && (modal || !widget->accepts_hit(x + widget->x_, y + widget->y_))) {
+    changed = !hover_.empty();
+    return 0;
+  }
+
   float local_x = x;
   float local_y = y;
+  if (modal) {
+    widget = top;
+    local_x -= widget->x_;
+    local_y -= widget->y_;
+  }
   std::size_t depth = 0;
   std::size_t common = 0;
   bool same = true;
@@ -303,18 +327,10 @@ std::size_t MouseRouter::trace(const float x, const float y, bool &changed) {
     ++depth;
 
     // 覆盖层绘制在最上面，优先于入口控件的子控件命中；其余子控件按绘制顺序从上到下
-    Widget *child = nullptr;
-    if (widget == root_ && overlays_ != nullptr) {
-      for (auto *const overlay : std::views::reverse(*overlays_)) {
-        if (overlay->visible_ && overlay->contains(local_x, local_y)) {
-          child = overlay;
-          break;
-        }
-      }
-    }
-    if (child == nullptr) {
+    Widget *child = widget == root_ ? top : nullptr;
+    if (!child && widget->hit_mode_ != HitTestMode::SelfOnly) {
       for (auto *const candidate : std::views::reverse(widget->children_)) {
-        if (candidate->visible_ && candidate->contains(local_x, local_y)) {
+        if (candidate->accepts_hit(local_x, local_y)) {
           child = candidate;
           break;
         }
@@ -324,7 +340,7 @@ std::size_t MouseRouter::trace(const float x, const float y, bool &changed) {
 
     // 可交互容器可以在命中阶段接管，指针不再下发给子控件
     if (
-      widget->mouse_handler_
+      child != top && widget->mouse_handler_
       && static_cast<MouseWidget *>(widget)->intercept_children(local_x, local_y)
     ) {
       break;

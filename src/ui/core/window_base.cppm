@@ -7,6 +7,7 @@ export module yuri.ui.core:window_base;
 import :widget_base;
 import :mouse_widget;
 import :mouse_router;
+import :overlay_manager;
 import yuri.graphics.types;
 import yuri.ui.animation;
 import yuri.platform;
@@ -57,20 +58,30 @@ public:
    * 覆盖层在内容区每次排列之后重新排列，锚定到某个控件的浮层在 layout_children() 里
    * 按控件树的最新几何定位。
    * @param overlay 挂到宿主上的覆盖层，须为没有父控件的新建控件；已是本宿主的覆盖层时不做任何事
+   * @param options 浮层的定位与交互策略
    * @throws std::invalid_argument overlay 为空、已有父控件或就是事件入口
    */
-  void add_overlay(Widget *overlay);
+  void add_overlay(Widget *overlay, OverlayOptions options = {});
+
+  /** 显示已挂载的浮层并将其置于同一层级的最上方。 */
+  void show_overlay(Widget *overlay);
+
+  /** 隐藏浮层并通知拥有者。 */
+  void hide_overlay(Widget *overlay) const;
+
+  /** 布局完成后同步静止指针的悬停和光标，不伪造移动。 */
+  void refresh_hover();
 
   /**
    * 移除覆盖层并销毁。覆盖层立即脱离宿主，本帧后续的布局、绘制和命中检测不再访问它；
    * 对象延迟到任务队列销毁，可以在覆盖层自己的事件回调里调用。
    * @param overlay 要移除的覆盖层，不是本宿主的覆盖层时不做任何事
    */
-  void remove_overlay(Widget *overlay);
+  void remove_overlay(Widget *overlay) const;
 
-  /** 获取全部覆盖层，由下到上排列，后添加的绘制在上层。 */
+  /** 获取全部覆盖层，按层级及同层内的打开顺序从下到上排列。 */
   [[nodiscard]] inline std::span<Widget *const> overlays() const noexcept {
-    return overlays_;
+    return overlays_.ordered();
   }
 
   /** 排列全部覆盖层。内容区每次排列之后调用，让覆盖层跟上控件树的最新几何。 */
@@ -173,6 +184,11 @@ public:
     redraw_requested_ = true;
   }
 
+  /** 悬停回调再次改变几何时，需要在下一帧继续命中。 */
+  [[nodiscard]] bool needs_hit_refresh() const noexcept {
+    return hit_test_dirty_ && !router_.has_grab();
+  }
+
   /** 获取当前生效的指针形状。 */
   [[nodiscard]] CursorShape cursor() const noexcept {
     return cursor_;
@@ -214,7 +230,7 @@ protected:
 
 private:
   friend void attach_tree(Widget &root, WindowBase *host) noexcept; // 挂载与摘除控件树
-  friend void forget_widget(const Widget &widget) noexcept;               // 控件销毁时丢弃鼠标状态
+  friend void forget_widget(const Widget &widget) noexcept;         // 控件销毁时丢弃鼠标状态
   friend void notify_cursor_changed(MouseWidget &widget) noexcept; // 控件改变指针形状时立即重新解析
 
   /** 控件子树即将销毁或脱离宿主：丢弃它的鼠标状态，并放弃对它的覆盖层持有。 */
@@ -223,10 +239,12 @@ private:
   /** 绑定事件入口并采用控件树的当前尺寸。 */
   void attach_content();
 
+  friend void invalidate_hit_test(WindowBase *host) noexcept;
+  bool hit_test_dirty_ = true;                 // 布局完成后重新命中静止指针
   MouseRouter router_;                         // 鼠标路由器；先声明，控件树销毁时它仍然有效
   std::unique_ptr<Widget> owned_content_;      // 宿主拥有的根控件，引用外部控件树时为空
   Widget *root_ = nullptr;                     // 事件入口控件，控件树销毁后置空
-  std::vector<Widget *> overlays_;             // 覆盖层，由宿主持有，由下到上
+  OverlayManager overlays_;                    // 覆盖层，由宿主持有，由下到上
   Point cursor_position_;                      // 最近一次指针事件的位置
   std::uint32_t press_serial_ = 0;             // 最近一次按键按下的事件序号
   std::optional<CursorShape> cursor_override_; // 显式设置的指针形状，空值表示由悬停路径决定
@@ -253,8 +271,8 @@ WindowBase::~WindowBase() {
   animation_manager->cancel_owner(this);
   if (root_ != nullptr) attach_tree(*root_, nullptr);
   // 覆盖层由宿主持有：逐个摘除后销毁，析构期间它们不再回调本宿主
-  while (!overlays_.empty()) {
-    auto *const overlay = overlays_.back();
+  while (!overlays_.order_.empty()) {
+    auto *const overlay = overlays_.order_.back();
     attach_tree(*overlay, nullptr);
     delete overlay;
   }
@@ -323,7 +341,11 @@ void WindowBase::on_pointer_button(
 ) {
   cursor_position_ = Point::make(x, y);
   if (pressed) {
-    router_.press(x, y, button);
+    if (!router_.has_grab() && overlays_.outside_press(x, y, *root_)) {
+      router_.hover(x, y);
+    } else {
+      router_.press(x, y, button);
+    }
   } else {
     router_.release(x, y, button);
   }
@@ -347,7 +369,7 @@ void WindowBase::on_pointer_leave() {
 }
 
 void WindowBase::on_key_press(const platform::Key key, const platform::Modifiers modifiers) {
-  static_cast<void>(key);
+  if (key == platform::Key::Escape) overlays_.dismiss_transient(false);
   static_cast<void>(modifiers);
 }
 
@@ -375,6 +397,7 @@ void WindowBase::on_scale_changed(const float scale) {
 
 void WindowBase::on_focus_changed(const bool focused) {
   focused_ = focused;
+  if (!focused) overlays_.dismiss_transient(true);
 }
 
 void WindowBase::on_close_requested() {
@@ -404,7 +427,7 @@ void WindowBase::settle_mouse() noexcept {
 }
 
 void WindowBase::update_cursor() noexcept {
-  CursorShape next = CursorShape::Arrow;
+  auto next = CursorShape::Arrow;
   if (cursor_override_.has_value()) {
     next = *cursor_override_;
   } else {
@@ -424,41 +447,92 @@ void WindowBase::update_cursor() noexcept {
 void WindowBase::forget(const Widget &subtree) noexcept {
   router_.forget(subtree);
   if (root_ == &subtree) root_ = nullptr;
-  // 覆盖层被直接销毁或挂到了别处，不再由本宿主持有
-  std::erase(overlays_, &subtree);
+  overlays_.forget(subtree);
+  invalidate_hit_test(this);
 }
 
-void WindowBase::add_overlay(Widget *const overlay) {
-  // root_widget() 只有在没有父控件时才返回自身
-  if (overlay == nullptr || overlay->root_widget() != overlay || overlay == root_) {
-    throw std::invalid_argument("覆盖层必须是没有父控件的新建控件，不能是事件入口");
+void WindowBase::add_overlay(Widget *const overlay, OverlayOptions options) {
+  if (
+    !overlay || overlay->root_widget() != overlay || overlay == root_
+    || (options.anchor && (options.anchor == overlay || options.anchor->attached_window() != this))
+  ) {
+    throw std::invalid_argument("覆盖层不能有父控件，锚点须位于本窗口");
   }
-  if (std::ranges::contains(overlays_, overlay)) return;
-
-  // 挂到宿主上以找到所属窗口；已经属于别的宿主时由原宿主放弃它
+  if (overlays_.options_.contains(overlay)) return;
+  if (overlay->attached_window()) throw std::invalid_argument("覆盖层已属于其他窗口");
+  if (options.layer == OverlayLayer::Modal) options.modal = true;
+  if (options.modal) options.layer = OverlayLayer::Modal;
+  overlays_.options_.emplace(overlay, std::move(options));
+  overlays_.raise(overlay);
   attach_tree(*overlay, this);
-  overlays_.push_back(overlay);
   invalidate_overlay(*overlay);
-  request_redraw();
+  if (overlay->visible() && overlays_.options_.at(overlay).modal) router_.cancel_capture();
+  invalidate_hit_test(this);
 }
 
-void WindowBase::remove_overlay(Widget *const overlay) {
-  if (!std::erase(overlays_, overlay)) return;
+void WindowBase::show_overlay(Widget *const overlay) {
+  if (!overlays_.options_.contains(overlay)) return;
+  const auto layer = overlays_.options_.at(overlay).layer;
+  if (layer == OverlayLayer::Menu) {
+    const auto snapshot = overlays_.order_;
+    for (auto *other : snapshot) {
+      if (
+        other != overlay && overlays_.options_.contains(other)
+        && overlays_.options_.at(other).layer == layer
+      )
+        overlays_.dismiss(other);
+    }
+    if (!overlays_.options_.contains(overlay)) return;
+  }
+  overlays_.raise(overlay);
+  overlay->set_visible(true);
+  if (overlays_.options_.at(overlay).modal) router_.cancel_capture();
+  if (!overlays_.options_.contains(overlay)) return;
+  overlays_.position(*overlay, *root_);
+  invalidate_hit_test(this);
+}
 
-  // 立即脱离宿主：宿主丢弃它的鼠标状态，本帧后续的布局、绘制、命中检测不再访问它。
-  // 对象延迟到任务队列销毁，避免在覆盖层自己的事件回调里 delete this
+void WindowBase::hide_overlay(Widget *const overlay) const {
+  if (overlays_.options_.contains(overlay)) {
+    overlays_.dismiss(overlay);
+  }
+}
+
+void WindowBase::remove_overlay(Widget *const overlay) const {
+  if (!overlays_.options_.contains(overlay)) return;
+  // 立即摘除，回调结束后再销毁。
   attach_tree(*overlay, nullptr);
-  request_redraw();
   dispatcher.post([overlay] {
     delete overlay;
   });
 }
 
 void WindowBase::arrange_overlays() {
-  for (auto *const overlay : overlays_) {
-    // 覆盖层不在控件树里，控件树的变化不会使它失效，所以每次都重新排列
-    invalidate_overlay(*overlay);
-    overlay->update_layout();
+  // 锚点可能在滚动时仅改变坐标，按几何失效标记跟随，纯绘制帧跳过布局。
+  if (hit_test_dirty_ && std::ranges::any_of(overlays_.order_, &Widget::visible)) {
+    const auto snapshot = overlays_.order_;
+    for (auto *overlay : snapshot) {
+      if (!overlays_.options_.contains(overlay) || !overlay->visible()) continue;
+      overlays_.position(*overlay, *root_);
+      if (!overlays_.options_.contains(overlay) || !overlay->visible()) continue;
+      invalidate_overlay(*overlay);
+      overlay->update_layout();
+    }
+  }
+  refresh_hover();
+}
+
+void WindowBase::refresh_hover() {
+  if (!hit_test_dirty_ || router_.has_grab()) return;
+  hit_test_dirty_ = false;
+  if (router_.is_pointer_inside()) router_.hover(cursor_position_.x, cursor_position_.y);
+  settle_mouse();
+}
+
+void invalidate_hit_test(WindowBase *const host) noexcept {
+  if (host) {
+    host->hit_test_dirty_ = true;
+    host->request_redraw();
   }
 }
 
@@ -505,14 +579,19 @@ void set_mouse_grab(MouseWidget &widget, const bool grabbed) noexcept {
     if (grabbed) {
       host->mouse_router().grab(widget);
     } else {
-      host->mouse_router().ungrab();
+      if (widget.has_mouse_grab()) {
+        host->mouse_router().ungrab();
+        invalidate_hit_test(host);
+      }
     }
   }
 }
 
 void notify_cursor_changed(MouseWidget &widget) noexcept {
   // 不在悬停路径上的控件重新解析后仍是原来的结果，所以不必先判断它是否被悬停
-  if (auto *const host = widget.attached_window()) host->update_cursor();
+  if (auto *const host = widget.attached_window()) {
+    host->update_cursor();
+  }
 }
 
 } // namespace yuri::ui

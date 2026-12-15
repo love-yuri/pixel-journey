@@ -440,6 +440,8 @@ bool Window::render_frame() {
   arrange_overlays();
   const auto laid_out = yuri::profiling::now_microseconds();
 
+  // 已完成的布局和动画包含在本帧内。悬停回调和绘制中新发起的失效留到下一帧。
+  redraw_requested_ = content().is_layout_dirty() || needs_hit_refresh();
   canvas->clear(background_);
   // 控件树和覆盖层使用逻辑像素，缩放不为 1 时整体映射到帧缓冲像素
   canvas->save();
@@ -447,15 +449,13 @@ bool Window::render_frame() {
     canvas->scale(content_scale, content_scale);
   }
   content().render(canvas);
-  // 覆盖层绘制在控件树之上，后添加的在上层
+  // 绘制和命中共用同一份浮层顺序。
   for (auto *const overlay : overlays()) {
     if (overlay->visible()) overlay->render(canvas);
   }
   canvas->restore();
   const auto rendered = yuri::profiling::now_microseconds();
 
-  // 在呈现之前清除重绘请求，呈现之后到达的请求留到下一帧
-  redraw_requested_ = false;
   // 帧回调随这一次提交生效，上一帧显示后才会回传 FramePresented
   native_->request_frame();
   frame_pending_ = true;

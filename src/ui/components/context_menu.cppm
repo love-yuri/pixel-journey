@@ -18,7 +18,6 @@ using namespace yuri::ui::render;
 namespace yuri::ui::components {
 
 constexpr float kDefaultMenuWidth = 156.0f;                   // 默认菜单宽度
-constexpr float kOuterPadding = 8.0f;                         // 菜单外层鼠标缓冲区
 constexpr float kMenuPadding = 6.0f;                          // 菜单内边距
 constexpr float kMenuItemHeight = 36.0f;                      // 菜单项高度
 constexpr float kMenuRadius = 12.0f;                          // 菜单圆角
@@ -55,9 +54,6 @@ public:
    */
   explicit ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor);
 
-  /** 销毁上下文菜单。 */
-  ~ContextMenu() override;
-
   /** 更新菜单项。 */
   void set_items(std::vector<ContextMenuItem> items);
 
@@ -70,9 +66,6 @@ public:
   /** 隐藏菜单。 */
   void hide();
 
-  /** 隐藏当前处于活动状态的上下文菜单。 */
-  static void hide_active();
-
   /** 绘制上下文菜单。 */
   void paint(Canvas *canvas) override;
 
@@ -82,8 +75,13 @@ protected:
   /** 更新菜单项悬浮状态。 */
   bool on_mouse_move(float x, float y) override;
 
-  /** 指针离开菜单后隐藏菜单。 */
+  /** 指针离开时清除菜单项高亮，关闭策略由窗口处理。 */
   void on_mouse_leave(float x, float y) override;
+
+  /** 菜单内部的按键不向窗口内容传播。 */
+  bool on_mouse_press(MouseButton, float, float) override {
+    return true;
+  }
 
   /** 处理菜单项点击。 */
   bool on_mouse_release(MouseButton button, float x, float y) override;
@@ -95,11 +93,10 @@ private:
   /** 获取菜单当前高度。 */
   [[nodiscard]] float menu_height() const noexcept;
 
-  inline static ContextMenu *active_menu_ = nullptr; // 当前活动菜单
-  std::vector<ContextMenuItem> items_;               // 菜单项
-  std::vector<RenderText> item_texts_ {};            // 菜单项渲染节点
-  float menu_width_ = kDefaultMenuWidth;             // 菜单宽度
-  int hovered_item_ = -1;                            // 当前悬浮菜单项
+  std::vector<ContextMenuItem> items_;    // 菜单项
+  std::vector<RenderText> item_texts_ {}; // 菜单项渲染节点
+  float menu_width_ = kDefaultMenuWidth;  // 菜单宽度
+  int hovered_item_ = -1;                 // 当前悬浮菜单项
 };
 
 ContextMenuItem::ContextMenuItem(std::string name) : name_(std::move(name)) {
@@ -115,13 +112,24 @@ ContextMenu::ContextMenu(std::vector<ContextMenuItem> items, Widget *anchor) :
   set_visible(false);
   // 菜单是窗口的覆盖层：绘制在整棵控件树之上，挂在按键所在的窗口上
   if (anchor != nullptr) {
-    if (auto *const host = anchor->attached_window()) host->add_overlay(this);
-  }
-}
-
-ContextMenu::~ContextMenu() {
-  if (active_menu_ == this) {
-    active_menu_ = nullptr;
+    if (auto *host = anchor->attached_window()) {
+      host->add_overlay(
+        this,
+        {
+          .layer = OverlayLayer::Menu,
+          .anchor = anchor,
+          .dismiss_on_outside_press = true,
+          .dismiss_on_escape = true,
+          .dismiss_on_focus_lost = true,
+          .consume_outside_press = true,
+          .on_dismiss =
+            [this] {
+              hovered_item_ = -1;
+              set_cursor(std::nullopt);
+            },
+        }
+      );
+    }
   }
 }
 
@@ -137,33 +145,30 @@ void ContextMenu::set_items(std::vector<ContextMenuItem> items) {
     text.set_alignment(Alignment::CenterLeft);
     text.update(
       Rect::make_xywh(
-        kOuterPadding + 18.0f,
-        kOuterPadding + kMenuPadding + static_cast<float>(index) * kMenuItemHeight,
+        18.0f,
+        kMenuPadding + static_cast<float>(index) * kMenuItemHeight,
         menu_width_ - 36.0f,
         kMenuItemHeight
       )
     );
   }
 
-  set_geometry(x(), y(), menu_width_ + kOuterPadding * 2.0f, menu_height() + kOuterPadding * 2.0f);
+  set_geometry(x(), y(), menu_width_, menu_height());
   if (items_.empty()) {
     hide();
   }
 }
 
 void ContextMenu::popup_at_cursor() {
+  if (!attached_window()) return;
   const auto cursor_position = window().cursor_position();
   popup(cursor_position.x, cursor_position.y);
 }
 
 void ContextMenu::popup(const float x, const float y) {
-  const auto *const host = attached_window();
+  auto *const host = attached_window();
   if (items_.empty() || host == nullptr) {
     return;
-  }
-
-  if (active_menu_ != nullptr && active_menu_ != this) {
-    active_menu_->hide();
   }
 
   // 覆盖层的坐标与窗口内容区相同，菜单完整地留在窗口内
@@ -176,27 +181,19 @@ void ContextMenu::popup(const float x, const float y) {
   }
   menu_y = std::clamp(menu_y, 0.0f, std::max(0.0f, window_height - menu_height()));
 
-  move(menu_x - kOuterPadding, menu_y - kOuterPadding);
-  set_visible(true);
-  active_menu_ = this;
+  move(menu_x, menu_y);
+  host->show_overlay(this);
 }
 
 void ContextMenu::hide() {
-  set_visible(false);
-  hovered_item_ = -1;
-  if (active_menu_ == this) {
-    active_menu_ = nullptr;
-  }
-}
-
-void ContextMenu::hide_active() {
-  if (active_menu_ != nullptr) {
-    active_menu_->hide();
-  }
+  if (auto *host = attached_window())
+    host->hide_overlay(this);
+  else
+    set_visible(false);
 }
 
 void ContextMenu::paint(Canvas *canvas) {
-  const auto menu_rect = Rect::make_xywh(kOuterPadding, kOuterPadding, menu_width_, menu_height());
+  const auto menu_rect = local_bounds();
 
   Paint shadow_layer;
   shadow_layer.set_blur_sigma(8.0f);
@@ -217,12 +214,9 @@ void ContextMenu::paint(Canvas *canvas) {
     Paint hover;
     hover.set_anti_alias(true);
     hover.set_color(kMenuHoverColor);
-    const float hover_y =
-      kOuterPadding + kMenuPadding + static_cast<float>(hovered_item_) * kMenuItemHeight;
+    const float hover_y = kMenuPadding + static_cast<float>(hovered_item_) * kMenuItemHeight;
     canvas->draw_round_rect(
-      Rect::make_xywh(
-        kOuterPadding + kMenuPadding, hover_y, menu_width_ - kMenuPadding * 2.0f, kMenuItemHeight
-      ),
+      Rect::make_xywh(kMenuPadding, hover_y, menu_width_ - kMenuPadding * 2.0f, kMenuItemHeight),
       8.0f,
       8.0f,
       hover
@@ -255,11 +249,11 @@ void ContextMenu::on_mouse_leave(const float x, const float y) {
   static_cast<void>(x);
   static_cast<void>(y);
   set_cursor(std::nullopt);
-  hide();
+  hovered_item_ = -1;
 }
 
 bool ContextMenu::on_mouse_release(const MouseButton button, const float x, const float y) {
-  if (button != MouseButton::Left) return false;
+  if (button != MouseButton::Left || !visible()) return false;
   const int clicked_item = item_index_at(x, y);
   set_cursor(std::nullopt);
   hide();
@@ -270,16 +264,14 @@ bool ContextMenu::on_mouse_release(const MouseButton button, const float x, cons
 }
 
 int ContextMenu::item_index_at(const float x, const float y) const noexcept {
-  const float content_x = x - kOuterPadding;
-  const float content_y = y - kOuterPadding;
   if (
-    content_x < kMenuPadding || content_x >= menu_width_ - kMenuPadding || content_y < kMenuPadding
-    || content_y >= menu_height() - kMenuPadding
+    x < kMenuPadding || x >= menu_width_ - kMenuPadding || y < kMenuPadding
+    || y >= menu_height() - kMenuPadding
   ) {
     return -1;
   }
 
-  const auto index = static_cast<std::size_t>((content_y - kMenuPadding) / kMenuItemHeight);
+  const auto index = static_cast<std::size_t>((y - kMenuPadding) / kMenuItemHeight);
   return index < items_.size() ? static_cast<int>(index) : -1;
 }
 

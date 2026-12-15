@@ -16,8 +16,18 @@ using namespace yuri::ui::animation;
 
 namespace yuri::ui {
 
+export enum class HitTestMode : std::uint8_t {
+  Normal,       // 正常命中控件及其子树
+  Ignore,       // 整棵子树穿透
+  ChildrenOnly, // 仅子控件命中，空白处穿透
+  SelfOnly,     // 仅命中自身
+};
+
 export class Widget;     // 控件基类，定义见下
 export class WindowBase; // 控件树宿主，定义在 :window_base
+
+/** 几何变化后通知宿主重新命中静止指针。 */
+void invalidate_hit_test(WindowBase *host) noexcept;
 
 /**
  * 把控件树挂到宿主上，宿主为空指针时摘除。
@@ -67,6 +77,24 @@ public:
    * @param parent 父控件，可为空
    */
   explicit Widget(Widget *parent = nullptr);
+
+  /** 设置本控件及其子树的命中策略。 */
+  void set_hit_test_mode(HitTestMode mode) noexcept;
+
+  /** 当前鼠标命中策略。 */
+  [[nodiscard]] inline HitTestMode hit_test_mode() const noexcept {
+    return hit_mode_;
+  }
+
+  /** 父坐标中的点是否能命中此分支，穿透分支允许继续查找其下方的兄弟。 */
+  [[nodiscard]] inline bool accepts_hit(const float x, const float y) const noexcept {
+    if (!visible_ || hit_mode_ == HitTestMode::Ignore || !contains(x, y)) return false;
+    if (hit_mode_ != HitTestMode::ChildrenOnly) return true;
+    for (const auto *child : std::views::reverse(children_)) {
+      if (child->accepts_hit(x - x_, y - y_)) return true;
+    }
+    return false;
+  }
 
   /** 获取控件的实际运行时类型。 */
   [[nodiscard]] const std::type_info &dynamic_type() const noexcept;
@@ -575,22 +603,23 @@ public:
   }
 
 protected:
-  Widget *parent_ = nullptr;         // 父控件
-  std::vector<Widget *> children_;   // 子控件列表
-  LayoutDirty layout_dirty_ {};      // 脏布局类型
-  Layout<Widget> *layout_ = nullptr; // 布局
-  float x_ = 0.f;                    // 控件x 坐标
-  float y_ = 0.f;                    // 控件y 坐标
-  float width_ = 0.f;                // 控件宽度
-  float height_ = 0.f;               // 控件高度
-  Insets margin_;                    // 外边距，由父布局预留
-  SizeConstraints size_constraints_; // 布局约束信息
+  Widget *parent_ = nullptr;                                      // 父控件
+  std::vector<Widget *> children_;                                // 子控件列表
+  LayoutDirty layout_dirty_ {};                                   // 脏布局类型
+  Layout<Widget> *layout_ = nullptr;                              // 布局
+  float x_ = 0.f;                                                 // 控件x 坐标
+  float y_ = 0.f;                                                 // 控件y 坐标
+  float width_ = 0.f;                                             // 控件宽度
+  float height_ = 0.f;                                            // 控件高度
+  Insets margin_;                                                 // 外边距，由父布局预留
+  SizeConstraints size_constraints_;                              // 布局约束信息
   HorizontalAlignment horizontal_ = HorizontalAlignment::Stretch; // 水平对齐
   VerticalAlignment vertical_ = VerticalAlignment::Stretch;       // 垂直对齐
   float flex_ = 1.0f;                                             // 弹性伸缩权重
 
-  bool visible_ = true;        // 是否显示控件
-  bool mouse_handler_ = false; // 是否参与鼠标分发，由 MouseWidget 的构造函数设置
+  HitTestMode hit_mode_ = HitTestMode::Normal; // 鼠标命中策略
+  bool visible_ = true;                        // 是否显示控件
+  bool mouse_handler_ = false;                 // 是否参与鼠标分发，由 MouseWidget 的构造函数设置
 
   /**
    * 测量内容的自然尺寸；默认委托布局测量，没有布局时取可见子控件占用尺寸的最大值。
@@ -617,6 +646,7 @@ protected:
 
 private:
   friend class Layout<Widget>; // 允许布局基类访问控件内部状态
+  friend class OverlayManager; // 根据锚点的父链定位覆盖层
   friend class MouseRouter;    // 路由器沿控件树做命中检测
   friend void attach_tree(Widget &root, WindowBase *host) noexcept;
   friend void forget_widget(const Widget &widget) noexcept;
@@ -635,6 +665,12 @@ private:
    */
   void set_host(WindowBase *host) noexcept;
 };
+
+void Widget::set_hit_test_mode(const HitTestMode mode) noexcept {
+  if (hit_mode_ == mode) return;
+  hit_mode_ = mode;
+  invalidate_hit_test(host_);
+}
 
 void Widget::add_widget(Widget *widget) {
   widget->parent_ = this;
@@ -693,6 +729,7 @@ void Widget::render(Canvas *canvas) {
 
 void Widget::mark_layout_dirty(const LayoutDirty reason) {
   // 内容可能在已标记布局失效后再次被测量，因此每次变化都需要清除整条祖先链的缓存。
+  invalidate_hit_test(host_);
   desired_size_.reset();
   layout_dirty_ |= reason;
 
@@ -700,11 +737,6 @@ void Widget::mark_layout_dirty(const LayoutDirty reason) {
   for (auto *ancestor = parent_; ancestor != nullptr; ancestor = ancestor->parent_) {
     ancestor->desired_size_.reset();
     ancestor->layout_dirty_ |= LayoutDirty::Children;
-  }
-
-  // 控件内容变化时请求所属窗口重绘，整条链只请求一次
-  if (auto *const sink = frame_sink(*this)) {
-    sink->request_redraw();
   }
 }
 
@@ -980,6 +1012,7 @@ void Widget::move(const float x, const float y) noexcept {
 
   x_ = x;
   y_ = y;
+  invalidate_hit_test(host_);
 }
 
 void Widget::move(const Point &point) noexcept {
@@ -992,6 +1025,7 @@ void Widget::set_x(const float x) noexcept {
   }
 
   x_ = x;
+  invalidate_hit_test(host_);
 }
 
 void Widget::set_y(const float y) noexcept {
@@ -1000,6 +1034,7 @@ void Widget::set_y(const float y) noexcept {
   }
 
   y_ = y;
+  invalidate_hit_test(host_);
 }
 
 void Widget::set_host(WindowBase *host) noexcept {

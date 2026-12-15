@@ -479,6 +479,7 @@ NotificationCard::~NotificationCard() {
 }
 
 NotificationContainer::NotificationContainer(const ColorTokens &colors) : colors_(colors) {
+  set_hit_test_mode(HitTestMode::Ignore);
   const auto stack = new VBoxLayout(VerticalAlignment::Top);
   stack->set_spacing(options_.spacing);
   set_layout(stack);

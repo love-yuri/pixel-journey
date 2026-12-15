@@ -503,6 +503,7 @@ void ScrollArea::set_scroll_offset(const float value) {
   }
   scroll_offset_ = next;
   content_->set_y(padding_.top - scroll_offset_);
+  // set_y 已同时请求重绘和重新命中。
   scroll_changed.emit(scroll_offset_);
 }
 

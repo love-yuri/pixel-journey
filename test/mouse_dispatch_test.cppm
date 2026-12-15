@@ -692,9 +692,17 @@ void test_scroll_area_drag() {
 
   root.send_mouse_event(MouseEventType::LeftPressed, 104, 20);
   require(event_count(events, "content", "left_pressed") == 0, "thumb consumes content press");
+  root.host().present();
+  root.send_mouse_event(MouseEventType::Move, 104, 35);
+  require(root.host().needs_redraw(), "拖动滑块改变偏移时请求重绘");
+  root.host().present();
   root.send_mouse_event(MouseEventType::Move, 104, 50);
+  require(root.host().needs_redraw(), "悬停和捕获目标不变时继续重绘");
   const auto offset = area->scroll_offset();
   require(offset > 0, "captured thumb must scroll content");
+  root.host().present();
+  root.send_mouse_event(MouseEventType::Move, 104, 50);
+  require(!root.host().needs_redraw(), "滑块位置不变时不重复请求重绘");
   root.send_mouse_event(MouseEventType::Move, 104, 500);
   require_near(area->scroll_offset(), area->max_scroll(), "拖出窗口下方后限制到滚动底部");
   root.send_mouse_event(MouseEventType::Move, 104, -100);
@@ -2963,6 +2971,170 @@ void test_animation_cancelled_with_host() {
   require_near(value, 0.f, "被取消的动画不再写入属性");
 }
 
+/** 路由回调内移除下一命中项及捕获拥有者。 */
+void test_live_path_invalidation() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 100);
+  auto &host = root.host();
+  auto *a = new Probe("a", events, &root);
+  auto *b = new Probe("b", events, &root);
+  a->set_geometry(0, 0, 100, 100);
+  b->set_geometry(100, 0, 100, 100);
+  host.on_pointer_motion(10, 10);
+  a->leave_action = [b] {
+    b->remove_this();
+  };
+  host.on_pointer_motion(110, 10);
+  require(!b->hovered() && !b->attached_window(), "离开回调摘除下一目标后不再进入");
+  require(host.mouse_router().hover_path().size() == 1, "新路径不含已移除项");
+  dispatcher.process_pending();
+  a->leave_action = {};
+  a->grab_mouse();
+  delete a;
+  require(!host.mouse_router().has_grab(), "捕获拥有者销毁后不会把捕获留给入口");
+  auto *c = new Probe("c", events, &root);
+  c->set_geometry(100, 0, 100, 100);
+  host.arrange_overlays();
+  require(c->hovered(), "清除捕获后静止指针命中新控件");
+  host.on_pointer_button(MouseButton::Left, true, 110, 10);
+  host.handle_event(platform::PointerCancel {});
+  require(!c->pressed() && event_count(events, "c", "left_released") == 0, "捕获取消不模拟松开");
+}
+
+/** 控件移动、浮层穿透和空白区域回退都不依赖鼠标移动。 */
+void test_stationary_overlay_hit() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 100);
+  auto &host = root.host();
+  auto *base = new Probe("base", events, &root);
+  base->set_geometry(0, 0, 200, 100);
+  host.on_pointer_motion(40, 30);
+  auto *panel = new Probe("panel", events);
+  panel->set_geometry(0, 0, 200, 100);
+  auto *inner = new Probe("inner", events, panel);
+  inner->set_geometry(0, 0, 20, 20);
+  panel->set_hit_test_mode(HitTestMode::ChildrenOnly);
+  host.add_overlay(panel);
+  host.arrange_overlays();
+  require(base->is_mouse_target(), "穿透空白区域");
+  inner->move(30, 20);
+  host.arrange_overlays();
+  require(inner->is_mouse_target() && !base->hovered(), "静止时控件移入指针");
+  require(event_count(events, "inner", "move") == 0, "重新命中不伪造移动");
+  panel->set_hit_test_mode(HitTestMode::SelfOnly);
+  host.arrange_overlays();
+  require(panel->is_mouse_target() && !inner->hovered(), "仅命中自身");
+  panel->set_hit_test_mode(HitTestMode::Ignore);
+  host.arrange_overlays();
+  require(base->is_mouse_target(), "忽略整棵子树");
+  base->set_visible(false);
+  host.arrange_overlays();
+  require(!base->hovered() && root.is_mouse_target(), "隐藏后恢复入口命中");
+}
+
+/** 验证分层、锚点跟随、自动翻转和各类关闭策略。 */
+void test_overlay_policy() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 100);
+  auto &host = root.host();
+  auto *anchor = new Probe("anchor", events, &root);
+  anchor->set_geometry(0, 0, 20, 20);
+  auto *popup = new Probe("popup", events);
+  popup->set_fixed_size(60, 30);
+  int dismissed = 0;
+  host.add_overlay(
+    popup,
+    { .anchor = anchor,
+      .placement = Placement::Top,
+      .gap = 4,
+      .dismiss_on_outside_press = true,
+      .dismiss_on_escape = true,
+      .dismiss_on_focus_lost = true,
+      .consume_outside_press = true,
+      .on_dismiss = [&] {
+        ++dismissed;
+      } }
+  );
+  auto *lower = new Widget;
+  host.add_overlay(lower, { .layer = OverlayLayer::Notification });
+  host.arrange_overlays();
+  require(
+    host.overlays().back() == popup && popup->x() == 0 && popup->y() == 24, "自动翻转并限制在窗口内"
+  );
+  anchor->move(80, 70);
+  host.arrange_overlays();
+  require(popup->x() == 60 && popup->y() == 36, "浮层跟随锚点");
+  host.on_pointer_button(MouseButton::Left, true, 85, 75);
+  host.on_pointer_button(MouseButton::Left, false, 85, 75);
+  require(popup->visible(), "点击锚点不提前关闭");
+  host.on_pointer_button(MouseButton::Left, true, 150, 75);
+  require(!popup->visible() && !root.pressed() && dismissed == 1, "外部按下关闭并阻止点击穿透");
+  host.show_overlay(popup);
+  host.on_key_press(platform::Key::Escape, {});
+  host.show_overlay(popup);
+  host.on_focus_changed(false);
+  require(!popup->visible() && dismissed == 3, "Esc 和失焦各关闭一次");
+  host.show_overlay(popup);
+  delete anchor;
+  require(!popup->visible(), "锚点销毁后关闭浮层");
+  auto *modal = new Probe("modal", events);
+  modal->set_geometry(10, 10, 30, 30);
+  host.on_pointer_button(MouseButton::Left, true, 120, 80);
+  root.grab_mouse();
+  host.add_overlay(modal, { .modal = true });
+  require(!root.pressed() && !root.has_mouse_grab(), "模态层出现时取消下层捕获");
+  host.on_pointer_motion(120, 80);
+  require(!root.hovered(), "模态层外部隔离底层");
+  host.on_pointer_button(MouseButton::Left, true, 20, 20);
+  require(modal->pressed() && !root.pressed(), "模态层内部不向底层冒泡");
+}
+
+/** 每个窗口只保留自己的顶层菜单，阴影不占用外部点击区域。 */
+void test_context_menu_windows() {
+  std::vector<Event> events;
+  InputHost first("first", events), second("second", events);
+  first.host().on_resize(400, 250);
+  second.host().on_resize(400, 250);
+  auto *a = new ContextMenu({ ContextMenuItem("A") }, &first);
+  auto *b = new ContextMenu({ ContextMenuItem("B") }, &second);
+  auto *c = new ContextMenu({ ContextMenuItem("C") }, &first);
+  a->popup(40, 40);
+  b->popup(40, 40);
+  require(a->visible() && b->visible(), "不同窗口的菜单互不关闭");
+  c->popup(40, 40);
+  require(!a->visible() && c->visible() && b->visible(), "同一窗口的菜单互斥");
+  first.host().on_pointer_motion(60, 60);
+  first.host().on_pointer_motion(39, 60);
+  require(c->visible(), "仅移出菜单不会关闭");
+  first.host().on_pointer_button(MouseButton::Left, true, 39, 60);
+  require(!c->visible() && !first.pressed() && b->visible(), "菜单阴影区域按下即关闭且不穿透");
+}
+
+/** 静止指针在滚动结束后切换到新的行，未产生额外移动事件。 */
+void test_scroll_stationary_hover() {
+  AnimationScope scope;
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 160, 80);
+  auto *area = new ScrollArea(&root);
+  area->set_geometry(0, 0, 160, 80);
+  for (int i = 0; i < 5; ++i) (new Probe(std::to_string(i), events, area))->set_fixed_height(40);
+  root.update_layout();
+  auto &host = root.host();
+  host.on_pointer_motion(10, 10);
+  host.on_pointer_axis(10, 10, 0, -1);
+  scope.finish();
+  host.arrange_overlays();
+  require(
+    event_count(events, "0", "leave") == 1 && event_count(events, "1", "enter") == 1
+      && !event_count(events, "1", "move"),
+    "滚动后的悬停跟随当前歌曲行"
+  );
+}
+
 struct TestCase {
 public:
   std::string_view id;   // 命令行选择用例时使用的稳定标识
@@ -2971,6 +3143,11 @@ public:
 };
 
 constexpr std::array kTestCases {
+  TestCase { "live_path_invalidation", "分发中摘除和显式捕获取消", test_live_path_invalidation },
+  TestCase { "stationary_overlay_hit", "静止指针与穿透", test_stationary_overlay_hit },
+  TestCase { "context_menu_windows", "多窗口菜单互斥和外部关闭", test_context_menu_windows },
+  TestCase { "overlay_policy", "浮层定位和关闭策略", test_overlay_policy },
+  TestCase { "scroll_stationary_hover", "滚动中的静止悬停", test_scroll_stationary_hover },
   TestCase { "press_without_move", "无移动直接按下及嵌套坐标", test_press_without_move },
   TestCase { "overlap_and_visibility", "重叠层级与隐藏后的命中", test_overlap_and_visibility },
   TestCase { "independent_capture", "不同目标的左右键独立捕获", test_independent_capture },
