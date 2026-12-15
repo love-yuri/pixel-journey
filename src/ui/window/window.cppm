@@ -29,7 +29,7 @@ class Window;
  * 获取全部尚未释放的窗口，按创建顺序排列。
  * @return 窗口列表
  */
-[[nodiscard]] std::span<Window *const> windows() noexcept;
+[[nodiscard]] std::span<Window *const> inline windows() noexcept;
 
 /**
  * 顶层窗口。窗口本身不是控件：控件树由 content() 给出，窗口只负责原生窗口、交换链和帧调度。
@@ -135,7 +135,7 @@ public:
    * 窗口是否有待绘制的内容，包括尚未跟上尺寸的交换链，以及动画推进中对下一帧的需求。
    */
   [[nodiscard]] inline bool needs_redraw() const noexcept override {
-    return WindowBase::needs_redraw() || swapchain_outdated_ || animating_ahead();
+    return WindowBase::needs_redraw() || swapchain_outdated_ || animating();
   }
 
   /**
@@ -154,9 +154,10 @@ public:
 
   /**
    * 布局、绘制并呈现一帧。
+   * @param pace 是否负责当前轮次的垂直同步等待
    * @return 交换链需要在重建后再画一帧时为真
    */
-  bool render_frame();
+  bool render_frame(bool pace = true);
 
   /** 释放窗口的渲染资源和原生窗口，窗口对象本身由调用方销毁。 */
   void release_window();
@@ -214,7 +215,7 @@ private:
    * 动画期间改为呈现后紧接着提交下一帧，交换链的队列会把过快的提交挡到刷新率上。
    */
   [[nodiscard]] inline bool animating_ahead() const noexcept {
-    return render_ahead_ && profiling::render_stats->animating();
+    return render_ahead_ && animating();
   }
 
   bool render_ahead_ = true; // 是否允许在帧回调到达前提交下一帧；取帧超时后暂停，收到帧回调时恢复
@@ -388,6 +389,7 @@ bool Window::ready_to_render() const noexcept {
 
 std::optional<std::chrono::milliseconds> Window::wakeup_delay() const noexcept {
   std::optional<std::chrono::steady_clock::time_point> deadline;
+  if (!native_ || !native_->is_ready()) return std::nullopt;
   if (std::chrono::steady_clock::now() < retry_at_) {
     deadline = retry_at_;
   } else if (frame_pending_ && needs_redraw()) {
@@ -401,7 +403,7 @@ std::optional<std::chrono::milliseconds> Window::wakeup_delay() const noexcept {
   return std::max(std::chrono::milliseconds(0), remaining);
 }
 
-bool Window::render_frame() {
+bool Window::render_frame(const bool pace) {
   const auto frame_started = yuri::profiling::now_microseconds();
   const bool had_layout_work = content().is_layout_dirty();
 
@@ -416,10 +418,15 @@ bool Window::render_frame() {
     swapchain_outdated_ = false;
   }
 
-  auto *const canvas = swapchain_->begin_frame();
+  auto *const canvas = swapchain_->begin_frame(pace);
   const auto acquired = yuri::profiling::now_microseconds();
   if (canvas == nullptr) {
     if (swapchain_->acquire_timed_out()) {
+      if (!pace) {
+        // 跟随窗口尚未就绪，保留重绘请求，下一轮继续参与调度。
+        request_redraw();
+        return false;
+      }
       // 合成器迟迟不取走已呈现的帧（例如窗口被完全遮挡）：交换链没有过期，不必重建。
       // 暂停提前提交，回到等帧回调的节奏，合成器再次回传帧回调时恢复
       render_ahead_ = false;
@@ -434,7 +441,9 @@ bool Window::render_frame() {
 
   // 取帧可能等了一个刷新周期：动画按当前时刻重新采样，画面不落后一帧
   yuri::profiling::frame_clock.update();
-  animation_manager->update();
+  const bool animation_frame = animating();
+  animation_requested_ = false;
+  if (animation_frame) animation_manager->update_for(this);
 
   content().update_layout();
   arrange_overlays();
@@ -471,7 +480,7 @@ bool Window::render_frame() {
     .render_us = static_cast<std::uint32_t>(rendered - laid_out),
     .submit_us = static_cast<std::uint32_t>(presented - rendered),
     .gpu_ms = swapchain_->take_gpu_frame_ms(),
-    .idle = !had_layout_work && !yuri::profiling::render_stats->animating(),
+    .idle = !had_layout_work && !animation_frame,
     .width = pixel_width,
     .height = pixel_height,
   };
@@ -493,6 +502,8 @@ void Window::release_window() {
 
 void Window::handle_event(const platform::WindowEvent &event) {
   try {
+    // 平台等待输入期间时钟会停留在上一帧，先校准再启动交互动画。
+    yuri::profiling::frame_clock.update();
     WindowBase::handle_event(event);
   } catch (const std::exception &error) {
     yuri::error("处理窗口事件失败：{}", error.what());

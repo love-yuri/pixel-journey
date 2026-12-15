@@ -48,9 +48,10 @@ public:
 
   /**
    * 获取下一帧可绘制画布。
+   * @param pace 为真时负责本轮同步等待，其余窗口限制取帧等待时间。
    * @return 指向本帧复用画布的指针，交换链过期或窗口最小化时返回空指针
    */
-  [[nodiscard]] virtual Canvas *begin_frame() = 0;
+  [[nodiscard]] virtual Canvas *begin_frame(bool pace = true) = 0;
 
   /**
    * 上一次 begin_frame() 是否因为等待可用的帧缓冲超时而返回空指针。

@@ -29,7 +29,12 @@ public:
   Dx11Swapchain(const Dx11Swapchain &) = delete;
   Dx11Swapchain &operator=(const Dx11Swapchain &) = delete;
 
-  [[nodiscard]] Canvas *begin_frame() override;
+  [[nodiscard]] Canvas *begin_frame(bool pace = true) override;
+
+  [[nodiscard]] bool acquire_timed_out() const noexcept override {
+    return acquire_timed_out_;
+  }
+
   [[nodiscard]] bool end_frame(bool enable_gpu_timing = false) override;
   void recreate(std::uint32_t width, std::uint32_t height) override;
   void set_present_mode(PresentMode mode) override;
@@ -79,6 +84,11 @@ private:
   win32::ComPtr<win32::ID3D11RenderTargetView> rtv_;     // 后备缓冲 RTV
   std::array<TimingSlot, kTimingSlots> timing_slots_ {}; // GPU 计时查询环
   std::size_t timing_index_ = 0;                         // 下一个待写入的计时槽位
+  win32::HANDLE frame_ready_ = nullptr;                  // DXGI 允许开始下一帧的信号
+  win32::UINT flags_ = 0;                                // ResizeBuffers 必须沿用创建时的等待标志
+  bool pace_ = true;                                     // 当前帧是否负责限速
+  bool acquire_timed_out_ = false;                       // DXGI 尚未释放帧额度
+  bool waited_for_frame_ = false;                        // 本帧已等待过交换链，避免重复等待 DWM
   bool frame_active_ = false;                            // begin_frame 是否已激活本帧
   std::uint32_t unwaited_presents_ = 0;                  // 连续未等待垂直同步就返回的呈现次数
   float gpu_frame_ms_ = -1.0f;                           // 最近采集到的 GPU 耗时（毫秒）
@@ -126,11 +136,13 @@ Dx11Swapchain::Dx11Swapchain(Dx11DeviceCore &core, const SwapchainDesc &desc) :
 
 Dx11Swapchain::~Dx11Swapchain() {
   release_backbuffer_rtv();
+  if (frame_ready_) win32::CloseHandle(std::exchange(frame_ready_, nullptr));
   swapchain_.reset();
 }
 
 void Dx11Swapchain::create_swapchain() {
   release_backbuffer_rtv();
+  if (frame_ready_) win32::CloseHandle(std::exchange(frame_ready_, nullptr));
   swapchain_.reset();
 
   if (width_ == 0 || height_ == 0) {
@@ -155,10 +167,18 @@ void Dx11Swapchain::create_swapchain() {
   sc_desc.AlphaMode = win32::DXGI_ALPHA_MODE_IGNORE;
   sc_desc.Flags = allow_tearing_ ? win32::DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
 
+  // 由 DXGI 在开始绘制前发放帧额度，避免 CPU 超前采样动画或在首个绘制命令里阻塞。
+  if (flip_model_) sc_desc.Flags |= win32::DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
   auto *const factory = core_.factory();
   win32::HRESULT hr = factory->CreateSwapChainForHwnd(
     core_.device(), hwnd_, &sc_desc, nullptr, nullptr, swapchain_.put()
   );
+  if (win32::failed(hr) && flip_model_) {
+    sc_desc.Flags &= ~win32::DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+    hr = factory->CreateSwapChainForHwnd(
+      core_.device(), hwnd_, &sc_desc, nullptr, nullptr, swapchain_.put()
+    );
+  }
   if (win32::failed(hr) && flip_model_) {
     // 极旧系统不支持 FLIP_DISCARD 时回退到传统 DISCARD 模型
     flip_model_ = false;
@@ -173,6 +193,17 @@ void Dx11Swapchain::create_swapchain() {
   }
   check_hr(hr, "创建 DXGI 交换链");
 
+  flags_ = sc_desc.Flags;
+  if (flags_ & win32::DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT) {
+    win32::ComPtr<win32::IDXGISwapChain2> chain;
+    if (!win32::failed(
+          swapchain_->QueryInterface(win32::iid_of<win32::IDXGISwapChain2>(), chain.put_void())
+        )) {
+      // 三缓冲保留两帧额度，使合成器取帧与下一帧绘制能重叠，避免多窗口时错过刷新。
+      chain->SetMaximumFrameLatency(2);
+      frame_ready_ = chain->GetFrameLatencyWaitableObject();
+    }
+  }
   // 禁止 DXGI 拦截 Alt+Enter 强制切换独占全屏
   static_cast<void>(factory->MakeWindowAssociation(hwnd_, win32::kDxgiMwaNoAltEnter));
 
@@ -213,9 +244,8 @@ void Dx11Swapchain::recreate(const std::uint32_t width, const std::uint32_t heig
 
   release_backbuffer_rtv();
   core_.context()->Flush();
-  const win32::UINT flags = allow_tearing_ ? win32::DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
   const win32::HRESULT hr =
-    swapchain_->ResizeBuffers(0, width_, height_, win32::DXGI_FORMAT_UNKNOWN, flags);
+    swapchain_->ResizeBuffers(0, width_, height_, win32::DXGI_FORMAT_UNKNOWN, flags_);
   if (hr == win32::kDxgiErrorDeviceRemoved || hr == win32::kDxgiErrorDeviceReset) {
     throw std::runtime_error(
       std::format("DX11 交换链调整尺寸失败，设备已丢失 (0x{:08X})", static_cast<std::uint32_t>(hr))
@@ -267,7 +297,8 @@ std::optional<float> Dx11Swapchain::poll_timing_slot(const std::size_t index) {
   );
 }
 
-Canvas *Dx11Swapchain::begin_frame() {
+Canvas *Dx11Swapchain::begin_frame(const bool pace) {
+  acquire_timed_out_ = false;
   if (width_ == 0 || height_ == 0) {
     return nullptr;
   }
@@ -276,6 +307,18 @@ Canvas *Dx11Swapchain::begin_frame() {
     if (!rtv_) {
       return nullptr;
     }
+  }
+
+  pace_ = pace;
+  waited_for_frame_ = false;
+  if (frame_ready_ && present_mode_ == PresentMode::Fifo) {
+    const auto start = std::chrono::steady_clock::now();
+    // 有界等待，遮挡、休眠和显示器切换不能无限挂起事件循环。
+    if (win32::WaitForSingleObject(frame_ready_, pace ? 100 : 0) == win32::kWaitTimeout) {
+      acquire_timed_out_ = true;
+      return nullptr;
+    }
+    waited_for_frame_ = std::chrono::steady_clock::now() - start >= kPresentWaitThreshold;
   }
 
   // 检查上一轮同一槽位的时间戳结果
@@ -312,7 +355,8 @@ bool Dx11Swapchain::end_frame(const bool enable_gpu_timing) {
   }
 
   const auto present_started = std::chrono::steady_clock::now();
-  win32::UINT sync_interval = 1u;
+  // 跟随窗口也交给 DWM 合成，不打开撕裂标志。
+  win32::UINT sync_interval = pace_ ? 1u : 0u;
   win32::UINT present_flags = 0u;
   if (present_mode_ == PresentMode::Immediate) {
     sync_interval = 0u;
@@ -329,7 +373,8 @@ bool Dx11Swapchain::end_frame(const bool enable_gpu_timing) {
   const win32::HRESULT hr = swapchain_->Present(sync_interval, present_flags);
   if (sync_interval != 0u) {
     const auto waited = std::chrono::steady_clock::now() - present_started;
-    unwaited_presents_ = waited < kPresentWaitThreshold ? unwaited_presents_ + 1u : 0u;
+    unwaited_presents_ =
+      !waited_for_frame_ && waited < kPresentWaitThreshold ? unwaited_presents_ + 1u : 0u;
     if (unwaited_presents_ >= kUnwaitedPresentRun) {
       win32::DwmFlush();
     }

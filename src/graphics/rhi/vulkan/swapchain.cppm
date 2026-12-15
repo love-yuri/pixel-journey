@@ -30,7 +30,7 @@ public:
   VulkanSwapchain(const VulkanSwapchain &) = delete;
   VulkanSwapchain &operator=(const VulkanSwapchain &) = delete;
 
-  [[nodiscard]] Canvas *begin_frame() override;
+  [[nodiscard]] Canvas *begin_frame(bool pace = true) override;
   [[nodiscard]] bool end_frame(bool enable_gpu_timing = false) override;
   void recreate(std::uint32_t width, std::uint32_t height) override;
   void set_present_mode(PresentMode mode) override;
@@ -395,7 +395,8 @@ std::optional<float> VulkanSwapchain::take_slot_gpu_ms(const std::uint32_t slot_
   return static_cast<float>(end_ticks - begin_ticks) * timestamp_period_ns_ / 1'000'000.0f;
 }
 
-Canvas *VulkanSwapchain::begin_frame() {
+Canvas *VulkanSwapchain::begin_frame(const bool pace) {
+  acquire_timed_out_ = false;
   if (!swapchain_ || slots_.empty()) {
     create_resources();
     if (!swapchain_ || slots_.empty()) {
@@ -407,18 +408,21 @@ Canvas *VulkanSwapchain::begin_frame() {
   const std::uint32_t next_slot = (current_slot_ + 1) % static_cast<std::uint32_t>(slots_.size());
   auto &slot = slots_[next_slot];
 
-  vk::check_vk_result(
-    dev.waitForFences(slot.fence, true, std::numeric_limits<std::uint64_t>::max()),
-    "等待交换链帧 Fence"
-  );
-  gpu_frame_ms_ = take_slot_gpu_ms(next_slot).value_or(-1.0f);
+  // 不同窗口的 FIFO 图像可能错开接近一次刷新。为跟随窗口预留短等待，遮挡时及时让出 UI 线程。
+  constexpr std::uint64_t kFollowerTimeout = 8'000'000; // 纳秒
+  const auto timeout = pace ? kAcquireTimeout : kFollowerTimeout;
+  const auto fence_result = dev.waitForFences(slot.fence, true, timeout);
+  if (fence_result == vk::Result::eTimeout) {
+    acquire_timed_out_ = true;
+    return nullptr;
+  }
+  vk::check_vk_result(fence_result, "等待交换链帧 Fence");
 
   std::uint32_t image_index = 0;
-  const auto result = dev.acquireNextImageKHR(
-    swapchain_, kAcquireTimeout, slot.image_available, nullptr, &image_index
-  );
+  const auto result =
+    dev.acquireNextImageKHR(swapchain_, timeout, slot.image_available, nullptr, &image_index);
 
-  if (result == vk::Result::eTimeout) {
+  if (result == vk::Result::eTimeout || result == vk::Result::eNotReady) {
     // 合成器还没有取走已呈现的帧：交换链本身有效，交给调用方稍后重试
     acquire_timed_out_ = true;
     return nullptr;
@@ -430,7 +434,7 @@ Canvas *VulkanSwapchain::begin_frame() {
   if (result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR) {
     vk::check_vk_result(result, "获取交换链图像");
   }
-  acquire_timed_out_ = false;
+  gpu_frame_ms_ = take_slot_gpu_ms(next_slot).value_or(-1.f);
 
   vk::check_vk_result(dev.resetFences(slot.fence), "重置交换链帧 Fence");
 

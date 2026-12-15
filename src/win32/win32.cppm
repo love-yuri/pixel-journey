@@ -251,6 +251,7 @@ constexpr DWORD kStdOutputHandle = STD_OUTPUT_HANDLE; // 标准输出句柄编�
 constexpr DWORD kEnableVirtualTerminalProcessing =
   ENABLE_VIRTUAL_TERMINAL_PROCESSING;                                  // 控制台 ANSI 支持
 constexpr std::size_t kMaxPath = MAX_PATH;                             // 默认路径缓冲长度
+constexpr DWORD kWaitTimeout = WAIT_TIMEOUT;                           // 等待对象尚未就绪
 constexpr DWORD kInfinite = INFINITE;                                  // 无限等待超时
 constexpr UINT kPmRemove = PM_REMOVE;                                  // 取出并移除消息
 constexpr DWORD kQsAllInput = QS_ALLINPUT;                             // 等待全部输入消息
@@ -616,6 +617,7 @@ using ::IDXGIFactory5;
 using ::IDXGIFactory6;
 using ::IDXGISwapChain;
 using ::IDXGISwapChain1;
+using ::IDXGISwapChain2;
 using ::IDXGISwapChain3;
 
 using ::D3D11_BLEND_DESC;
@@ -734,6 +736,7 @@ using ::DXGI_GPU_PREFERENCE_MINIMUM_POWER;
 using ::DXGI_SCALING_NONE;
 using ::DXGI_SCALING_STRETCH;
 using ::DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+using ::DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 using ::DXGI_SWAP_EFFECT_DISCARD;
 using ::DXGI_SWAP_EFFECT_FLIP_DISCARD;
 

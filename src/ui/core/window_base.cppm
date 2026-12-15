@@ -184,6 +184,16 @@ public:
     redraw_requested_ = true;
   }
 
+  /** 自绘动画在绘制时请求下一个刷新周期，停止请求时自动休眠。 */
+  void request_animation_frame() noexcept {
+    animation_requested_ = true;
+  }
+
+  /** 当前窗口是否需要按刷新率连续采样。 */
+  [[nodiscard]] bool animating() const noexcept {
+    return animation_requested_ || animation_manager->has_animations(this);
+  }
+
   /** 悬停回调再次改变几何时，需要在下一帧继续命中。 */
   [[nodiscard]] bool needs_hit_refresh() const noexcept {
     return hit_test_dirty_ && !router_.has_grab();
@@ -225,6 +235,7 @@ protected:
   /** 重新解析指针形状：显式设置优先，其次悬停路径上由内向外第一个设置了形状的控件。 */
   void update_cursor() noexcept;
 
+  bool animation_requested_ = false; // 自绘动画请求的下一帧
   bool redraw_requested_ =
     true; // 是否有尚未绘制的重绘请求，首帧总是绘制；接入平台的派生类在呈现一帧后清除它
 

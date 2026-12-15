@@ -505,7 +505,8 @@ public:
       duration,
       std::forward<Bezier>(bezier)...,
       static_cast<ClassType *>(this),
-      frame_sink(*this)
+      frame_sink(*this),
+      this
     );
   }
 
@@ -527,7 +528,7 @@ public:
     Bezier &&...bezier
   ) noexcept {
     animation_manager->start(
-      from, to, duration, value, std::forward<Bezier>(bezier)..., frame_sink(*this)
+      from, to, duration, value, std::forward<Bezier>(bezier)..., frame_sink(*this), this
     );
   }
 
@@ -771,6 +772,7 @@ void Widget::layout_children() {
 }
 
 Widget::~Widget() {
+  animation_manager->set_source_sink(this, nullptr);
   // 让宿主丢弃整棵子树的鼠标状态；随后子控件析构时不再逐个通知宿主
   if (host_ != nullptr) forget_widget(*this);
   for (auto *const child : children_) {
@@ -1039,6 +1041,7 @@ void Widget::set_y(const float y) noexcept {
 
 void Widget::set_host(WindowBase *host) noexcept {
   host_ = host;
+  animation_manager->set_source_sink(this, frame_sink(*this));
   for (auto *const child : children_) {
     child->set_host(host);
   }

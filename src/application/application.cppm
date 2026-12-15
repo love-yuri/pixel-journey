@@ -94,6 +94,7 @@ void Application::init() {
   if (app->display_ != nullptr) {
     return;
   }
+  frame_clock.update();
   app->display_ = create_display_backend();
   platform::set_default_display(app->display_.get());
   // UI 任务可能来自任何线程，投递后要能唤醒阻塞中的事件循环
@@ -113,8 +114,12 @@ void Application::quit() {
 }
 
 std::optional<std::chrono::milliseconds> Application::next_wakeup() noexcept {
-  // 延迟任务和等待帧回调的窗口都可能要求在某个时刻前醒来，取其中最早的一个
   std::optional<std::chrono::milliseconds> delay;
+  // 无宿主的数值动画没有可限速的交换链，保留定时唤醒，避免事件循环空转。
+  if (animation_manager->has_animations(nullptr)) {
+    delay = std::chrono::milliseconds(8);
+  }
+
   for (const auto *const window : ui::windows()) {
     if (const auto wake = window->wakeup_delay(); wake.has_value() && (!delay || *wake < *delay)) {
       delay = *wake;
@@ -150,28 +155,36 @@ void Application::run() const {
       break;
     }
 
-    // 动画每推进一帧就向它的宿主窗口请求重绘
-    render_stats->set_animating(animation_manager->update());
-
     const bool events = display.poll();
+    animation_manager->update_for(nullptr);
 
-    // 只绘制请求了新帧的窗口；零星重绘等合成器显示上一帧，动画期间紧接着提交下一帧
-    bool frame_drawn = false;
+    // 每个窗口拿到帧缓冲后才采样自己的动画。优先让有动画的窗口负责本轮垂直同步。
+    ui::Window *pacer = nullptr;
     for (auto *const window : ui::windows()) {
-      if (window->ready_to_render()) {
-        window->render_frame();
-        frame_drawn = true;
+      if (!window->ready_to_render()) continue;
+      if (pacer == nullptr) pacer = window;
+      if (window->animating()) {
+        pacer = window;
+        break;
       }
     }
-    render_stats->end_loop(frame_drawn);
 
-    // 还有事件没处理完，或动画还在推进且有窗口紧接着要画下一帧（由交换链的队列限速）时继续轮询；
-    // 否则等到下一个事件、唤醒或超时
-    const bool animating_frame =
-      render_stats->animating() && std::ranges::any_of(ui::windows(), [](const ui::Window *window) {
-        return window->ready_to_render();
-      });
-    if (!events && !animating_frame) {
+    render_stats->set_animating(pacer && pacer->animating());
+    if (pacer != nullptr) {
+      // 先让动画窗口取得本轮的帧额度，再提交同一轮就绪的其他窗口。
+      pacer->render_frame();
+      for (auto *const window : ui::windows()) {
+        if (window != pacer && window->ready_to_render()) {
+          window->render_frame(false);
+        }
+      }
+    }
+    render_stats->end_loop(pacer != nullptr);
+
+    // 分发输入、布局或绘制中新启动的动画也能立即进入下一轮。
+    if (!events && !quit_requested_ && !std::ranges::any_of(ui::windows(), [](const auto *window) {
+          return window->should_close() || window->ready_to_render();
+        })) {
       display.wait(next_wakeup());
     }
   }

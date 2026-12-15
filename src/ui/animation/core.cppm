@@ -37,6 +37,8 @@ public:
   /** 获取动画目标标识，用于去重 */
   [[nodiscard]] virtual AnimationTarget target() const noexcept = 0;
 
+  const void *source = nullptr;  // 发起动画的控件，可能不同于被写入的成员地址
+  bool cancelled = false;        // 回调内取消时延迟到本轮采样结束回收
   AnimationSink *sink = nullptr; // 发起动画的宿主，每帧向它请求重绘；为空时由调用方自行请求
 };
 

@@ -3113,6 +3113,60 @@ void test_context_menu_windows() {
   require(!c->visible() && !first.pressed() && b->visible(), "菜单阴影区域按下即关闭且不穿透");
 }
 
+/** 不同宿主各自采样，监控窗口不会跟随滚动高频重绘。 */
+void test_animation_per_window() {
+  AnimationScope scope;
+  std::vector<Event> events;
+  InputHost a("a", events), b("b", events);
+  float first = 0, second = 0;
+  a.start_animation(0.f, 1.f, 100.f, &first);
+  require(a.host().animating() && !b.host().animating(), "动画只唤醒所属窗口");
+  b.start_animation(0.f, 1.f, 100.f, &second);
+  profiling::frame_clock.now += 50000;
+  animation_manager->update_for(&a.host());
+  require(first > 0 && second == 0, "一轮采样不推进其他窗口");
+  animation_manager->update_for(&b.host());
+  require_near(first, second, "相同时间独立采样结果相同");
+  scope.finish();
+  require(!a.host().animating() && !b.host().animating(), "收尾后恢复按需绘制");
+}
+
+/** 采样回调中替换自身并移除其他动画，下一轮只执行新动画。 */
+void test_animation_lifetime() {
+  AnimationScope scope;
+  std::vector<Event> events;
+  InputHost root("root", events);
+  auto *child = new Probe("child", events);
+  float value = 0;
+  child->start_animation(0.f, 1.f, 100.f, &value);
+  root.add_widget(child);
+  require(root.host().animating(), "挂载控件时接管构造期动画");
+  child->remove_this();
+  require(!scope.has_animations(), "移除控件时立即停止成员动画");
+  dispatcher.process_pending();
+
+  struct Replacement {
+    int calls = 0;
+    float *other = nullptr;
+
+    void apply(float v) {
+      if (++calls != 1) return;
+      animation_manager->cancel(other);
+      animation_manager->start<&Replacement::apply>(v, 2.f, 100.f, this);
+    }
+  } replacement { 0, &value };
+
+  animation_manager->start<&Replacement::apply>(0.f, 1.f, 100.f, &replacement);
+  animation_manager->start(0.f, 1.f, 100.f, &value);
+  scope.advance(50);
+  require(
+    replacement.calls == 1 && value == 0 && scope.has_animations(),
+    "回调替换与取消不会执行过期的动画"
+  );
+  scope.finish();
+  require(replacement.calls == 2 && !scope.has_animations(), "下一帧完成替换后的动画");
+}
+
 /** 静止指针在滚动结束后切换到新的行，未产生额外移动事件。 */
 void test_scroll_stationary_hover() {
   AnimationScope scope;
@@ -3147,7 +3201,9 @@ constexpr std::array kTestCases {
   TestCase { "stationary_overlay_hit", "静止指针与穿透", test_stationary_overlay_hit },
   TestCase { "context_menu_windows", "多窗口菜单互斥和外部关闭", test_context_menu_windows },
   TestCase { "overlay_policy", "浮层定位和关闭策略", test_overlay_policy },
+  TestCase { "animation_lifetime", "回调内取消、替换和控件析构", test_animation_lifetime },
   TestCase { "scroll_stationary_hover", "滚动中的静止悬停", test_scroll_stationary_hover },
+  TestCase { "animation_per_window", "动画按窗口采样", test_animation_per_window },
   TestCase { "press_without_move", "无移动直接按下及嵌套坐标", test_press_without_move },
   TestCase { "overlap_and_visibility", "重叠层级与隐藏后的命中", test_overlap_and_visibility },
   TestCase { "independent_capture", "不同目标的左右键独立捕获", test_independent_capture },
