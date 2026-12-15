@@ -92,20 +92,28 @@ public:
   Connection() = default;
 
   /** 断开连接。 */
-  ~Connection();
+  ~Connection() {
+    disconnect();
+  }
 
   /**
    * 移动构造，接管连接。
    * @param other 被接管的连接
    */
-  Connection(Connection &&other) noexcept;
+  Connection(Connection &&other) noexcept = default;
 
   /**
    * 移动赋值，先断开自身连接再接管。
    * @param other 被接管的连接
    * @return 自身引用
    */
-  Connection &operator=(Connection &&other) noexcept;
+  Connection &operator=(Connection &&other) noexcept {
+    if (this != &other) {
+      disconnect();
+      slot_ = std::move(other.slot_);
+    }
+    return *this;
+  }
 
   /** 连接不可复制。 */
   Connection(const Connection &) = delete;
@@ -120,13 +128,18 @@ private:
   template <typename...>
   friend class Signal;
 
-  /**
-   * 创建指向指定槽状态的连接。
-   * @param alive 槽存活标记
-   */
-  explicit Connection(const std::weak_ptr<bool> &alive) noexcept;
+  struct Slot {
+    bool connected = true; // 重入发射前立即标记断开
+  };
 
-  std::weak_ptr<bool> alive_; // 目标槽存活标记
+  /**
+   * 连接持有槽，断开时立即释放回调捕获的资源。
+   * @param slot 信号槽
+   */
+  explicit Connection(std::shared_ptr<Slot> slot) noexcept : slot_(std::move(slot)) {
+  }
+
+  std::shared_ptr<Slot> slot_; // 已连接的槽
 };
 
 /** 连接容器，析构时断开所有持有的连接。 */
@@ -197,61 +210,56 @@ public:
    * @param args 参数
    */
   void emit(const Args &...args) {
-    ++emitting_;
-    const std::size_t count = slots_.size(); // 本轮只执行开始前已有的槽
-    for (std::size_t i = 0; i < count; ++i) {
-      auto &slot = slots_[i];
-      if (!*slot.alive) {
-        continue;
-      }
-      slot.fn(args...);
+    // 回调可能同步销毁发送方所在的整个分支，循环只访问独立的槽列表。
+    const auto slots = slots_;
+    if (!slots) return;
+    const auto count = slots->entries.size();
+    for (std::size_t i = 0; i < count && slots->active; ++i) {
+      if (auto slot = slots->entries[i].lock(); slot && slot->connected) slot->callback(args...);
     }
-    if (--emitting_ == 0) {
-      compact();
-    }
+    if (slots.use_count() == 2) slots->compact();
   }
+
+  /** 销毁发送方后停止尚未完成的分发。 */
+  ~Signal() {
+    if (slots_) slots_->active = false;
+  }
+
+  /** 创建空信号。 */
+  Signal() = default;
+  Signal(const Signal &) = delete;
+  Signal &operator=(const Signal &) = delete;
 
 private:
-  /** 单个信号槽条目。 */
-  struct Slot {
-    SlotType fn {};              // 槽函数
-    std::shared_ptr<bool> alive; // 槽存活标记
+  struct Entry : Connection::Slot {
+    SlotType callback; // 槽回调
+
+    /**
+     * 接管回调。
+     * @param fn 订阅者提供的函数
+     */
+    explicit Entry(SlotType fn) : callback(std::move(fn)) {
+    }
   };
 
-  std::deque<Slot> slots_; // 槽列表
-  int emitting_ = 0;       // 重入发送计数
+  struct Slots {
+    bool active = true;                        // 发送方仍存活
+    std::vector<std::weak_ptr<Entry>> entries; // 连接断开后槽失效
 
-  /** 移除已断开的槽，仅在发送循环外调用。 */
-  void compact() noexcept {
-    std::erase_if(slots_, [](const Slot &slot) {
-      return !*slot.alive;
-    });
-  }
+    /** 清理已断开的订阅。 */
+    void compact() {
+      std::erase_if(entries, [](const auto &slot) {
+        return slot.expired();
+      });
+    }
+  };
+
+  std::shared_ptr<Slots> slots_; // 首次连接时分配
 };
 
-Connection::Connection(const std::weak_ptr<bool> &alive) noexcept : alive_(alive) {
-}
-
-Connection::~Connection() {
-  disconnect();
-}
-
-Connection::Connection(Connection &&other) noexcept : alive_(std::move(other.alive_)) {
-}
-
-Connection &Connection::operator=(Connection &&other) noexcept {
-  if (this != &other) {
-    disconnect();
-    alive_ = std::move(other.alive_);
-  }
-  return *this;
-}
-
 void Connection::disconnect() noexcept {
-  if (const auto alive = alive_.lock()) {
-    *alive = false;
-  }
-  alive_.reset();
+  if (slot_) slot_->connected = false;
+  slot_.reset();
 }
 
 void Scope::store(Connection connection) {
@@ -284,14 +292,12 @@ void Scope::clear() noexcept {
 
 template <typename... Args>
 Connection Signal<Args...>::connect(SlotType slot) {
-  auto alive = std::make_shared<bool>(true); // 槽存活标记
-  slots_.push_back(
-    Slot {
-      .fn = std::move(slot),
-      .alive = alive,
-    }
-  );
-  return Connection(std::move(alive));
+  if (!slots_) slots_ = std::make_shared<Slots>();
+  auto &entries = slots_->entries;
+  if (slots_.use_count() == 1 && entries.size() == entries.capacity()) slots_->compact();
+  auto callback = std::make_shared<Entry>(std::move(slot));
+  entries.push_back(callback);
+  return Connection(std::move(callback));
 }
 
 } // namespace yuri
