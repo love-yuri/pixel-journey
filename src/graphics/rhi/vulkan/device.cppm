@@ -77,6 +77,8 @@ struct FrameUploadRing {
   MappedBuffer mesh_buffer {};      // PathVertex 路径顶点缓冲
   MappedBuffer composite_buffer {}; // 图层合成实例，帧内按图层依次追加
   MappedBuffer image_staging {};    // 图片上传暂存缓冲
+  MappedBuffer glyph_staging {};    // 当前帧的字形上传区
+  std::vector<ImagePtr> images;     // 保留纹理所有者，直到本帧的围栏完成
   std::vector<LayerSlot> layers;    // 图层纹理池，按需创建，复用尺寸匹配且空闲的条目
 };
 
@@ -153,9 +155,14 @@ public:
    * @param image CPU 侧图像对象
    * @param cmd 当前正在录制的主命令缓冲，用于记录首次纹理上传拷贝
    * @param ring 本帧槽位的上传缓冲，图片像素经其暂存后拷贝到显存
+   * @param offset 本帧下一张图片的写入偏移
    */
-  [[nodiscard]] vk::DescriptorSet
-  ensure_image_texture(const ImagePtr &image, vk::CommandBuffer cmd, FrameUploadRing &ring);
+  [[nodiscard]] vk::DescriptorSet ensure_image_texture(
+    const ImagePtr &image,
+    vk::CommandBuffer cmd,
+    FrameUploadRing &ring,
+    std::size_t &offset
+  );
 
   /** 等待 Vulkan 逻辑设备空闲。 */
   void wait_idle() const noexcept;
@@ -232,7 +239,7 @@ private:
   [[nodiscard]] vk::ShaderModule create_shader_module(std::span<const std::uint32_t> spirv) const;
 
   /** 如有新栅格化字形，增量上传脏行带到 GPU R8 字形图集纹理。 */
-  void sync_glyph_atlas(vk::CommandBuffer cmd);
+  void sync_glyph_atlas(vk::CommandBuffer cmd, MappedBuffer &staging);
 
   /** 在纹理的全部 mipmap 层级上插入布局与访问屏障。 */
   void transition(
@@ -280,14 +287,12 @@ private:
   vk::ShaderModule mesh_frag_ {};                // Mesh 片元着色器模块
   vk::ShaderModule blur_vert_ {};                // 模糊顶点着色器模块
   vk::ShaderModule blur_frag_ {};                // 模糊片元着色器模块
-  PipelineSet layer_pipelines_;   // 离屏图层的渲染流程与管线，固定 BGRA8 与 GENERAL 布局
-  vk::Pipeline blur_pipeline_ {}; // 全屏高斯模糊管线
-  GpuTexture atlas_texture_ {};   // 2048x2048 R8 字形图集纹理
-  MappedBuffer atlas_staging_ {}; // 字形图集增量上传持久化暂存缓冲
+  PipelineSet layer_pipelines_;    // 离屏图层的渲染流程与管线，固定 BGRA8 与 GENERAL 布局
+  vk::Pipeline blur_pipeline_ {};  // 全屏高斯模糊管线
+  GpuTexture atlas_texture_ {};    // 2048x2048 R8 字形图集纹理
+  bool atlas_initialized_ = false; // 首次上传后图集处于只读布局
   std::unordered_map<std::uint64_t, PipelineSet> pipelines_; // (format, layout) -> 管线集合
   std::unordered_map<std::uint64_t, GpuTexture> images_;     // Image::id -> GPU 纹理缓存
-  std::vector<std::pair<GpuTexture, int>>
-    retired_images_; // 已失去图像对象、等待回收的纹理及剩余录制次数
 };
 
 } // namespace yuri::graphics::rhi::vulkan
@@ -301,7 +306,6 @@ constexpr std::uint32_t kLayerAlignment = 64; // 图层纹理尺寸对齐，减�
 constexpr std::size_t kMaxLayerDepth = 4;     // 离屏图层的最大嵌套深度
 constexpr float kMaxBlurSigma = 6.0f;         // 图层纹理上允许的最大模糊标准差
 constexpr float kMaxBlurRadius = 32.0f;       // 单侧最大采样数
-constexpr int kRetireFrames = 6;              // 图片纹理在图像销毁后再保留的录制次数
 
 /** 把 0xAARRGGBB 转换为预乘 Alpha 的清屏颜色。 */
 vk::ClearColorValue to_premul_clear_color(const Color color) noexcept {
@@ -482,12 +486,6 @@ VulkanDeviceCore::VulkanDeviceCore() : ctx_(yuri::vulkan::vulkan_context()) {
     vk::ImageLayout::eShaderReadOnlyOptimal,
     linear_sampler_
   );
-  ensure_mapped_buffer(
-    atlas_staging_,
-    static_cast<std::size_t>(atlas.width()) * atlas.height(),
-    vk::BufferUsageFlagBits::eTransferSrc
-  );
-  atlas.mark_all_dirty();
 }
 
 VulkanDeviceCore::~VulkanDeviceCore() {
@@ -497,16 +495,11 @@ VulkanDeviceCore::~VulkanDeviceCore() {
   auto &dev = ctx_->logic_device;
   void(dev.waitIdle());
 
-  destroy_mapped_buffer(atlas_staging_);
   destroy_texture(atlas_texture_);
   for (auto &[_, texture] : images_) {
     destroy_texture(texture);
   }
   images_.clear();
-  for (auto &[texture, _] : retired_images_) {
-    destroy_texture(texture);
-  }
-  retired_images_.clear();
 
   for (auto &[_, set] : pipelines_) {
     dev.destroyPipeline(set.quad_pipeline);
@@ -734,9 +727,9 @@ void VulkanDeviceCore::ensure_mapped_buffer(
     return;
   }
 
-  destroy_mapped_buffer(buf);
   const std::size_t new_capacity =
     std::max(min_bytes, std::max<std::size_t>(buf.capacity * 2, 65536));
+  destroy_mapped_buffer(buf);
   auto &dev = ctx_->logic_device;
 
   const vk::BufferCreateInfo create_info { {}, new_capacity, usage, vk::SharingMode::eExclusive };
@@ -804,6 +797,8 @@ void VulkanDeviceCore::destroy_upload_ring(FrameUploadRing &ring) noexcept {
   destroy_mapped_buffer(ring.mesh_buffer);
   destroy_mapped_buffer(ring.composite_buffer);
   destroy_mapped_buffer(ring.image_staging);
+  destroy_mapped_buffer(ring.glyph_staging);
+  ring.images.clear();
   for (auto &slot : ring.layers) {
     destroy_texture(slot.color.texture);
     destroy_texture(slot.temp.texture);
@@ -922,8 +917,9 @@ void VulkanDeviceCore::transition(
   cmd.pipelineBarrier(source_stage, target_stage, {}, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
-void VulkanDeviceCore::sync_glyph_atlas(const vk::CommandBuffer cmd) {
+void VulkanDeviceCore::sync_glyph_atlas(const vk::CommandBuffer cmd, MappedBuffer &staging) {
   auto &atlas = global_glyph_atlas();
+  if (!atlas_initialized_) atlas.mark_all_dirty();
   const auto dirty = atlas.take_dirty_band();
   if (!dirty.has_value()) {
     return;
@@ -932,24 +928,23 @@ void VulkanDeviceCore::sync_glyph_atlas(const vk::CommandBuffer cmd) {
   const std::uint32_t width = atlas.width();
   const std::size_t row_offset = static_cast<std::size_t>(dirty->y) * width;
   const std::size_t byte_count = static_cast<std::size_t>(dirty->height) * width;
-  std::memcpy(
-    static_cast<std::uint8_t *>(atlas_staging_.mapped) + row_offset,
-    atlas.pixels().data() + row_offset,
-    byte_count
-  );
+  ensure_mapped_buffer(staging, byte_count, vk::BufferUsageFlagBits::eTransferSrc);
+  std::memcpy(staging.mapped, atlas.pixels().data() + row_offset, byte_count);
 
   transition(
     cmd,
     atlas_texture_,
-    {},
+    atlas_initialized_ ? vk::AccessFlags(vk::AccessFlagBits::eShaderRead) : vk::AccessFlags {},
     vk::AccessFlagBits::eTransferWrite,
-    vk::ImageLayout::eUndefined,
+    atlas_initialized_ ? vk::ImageLayout::eShaderReadOnlyOptimal : vk::ImageLayout::eUndefined,
     vk::ImageLayout::eTransferDstOptimal,
-    vk::PipelineStageFlagBits::eTopOfPipe,
+    atlas_initialized_ ? vk::PipelineStageFlagBits::eFragmentShader :
+                         vk::PipelineStageFlagBits::eTopOfPipe,
     vk::PipelineStageFlagBits::eTransfer
   );
+  atlas_initialized_ = true;
   const vk::BufferImageCopy copy_region {
-    row_offset,
+    0,
     width,
     dirty->height,
     vk::ImageSubresourceLayers { vk::ImageAspectFlagBits::eColor, 0, 0, 1 },
@@ -957,11 +952,7 @@ void VulkanDeviceCore::sync_glyph_atlas(const vk::CommandBuffer cmd) {
     vk::Extent3D { width, dirty->height, 1 },
   };
   cmd.copyBufferToImage(
-    atlas_staging_.buffer,
-    atlas_texture_.image,
-    vk::ImageLayout::eTransferDstOptimal,
-    1,
-    &copy_region
+    staging.buffer, atlas_texture_.image, vk::ImageLayout::eTransferDstOptimal, 1, &copy_region
   );
   transition(
     cmd,
@@ -976,18 +967,10 @@ void VulkanDeviceCore::sync_glyph_atlas(const vk::CommandBuffer cmd) {
 }
 
 void VulkanDeviceCore::prune_image_textures() noexcept {
-  // 图像对象销毁后，引用它的帧可能仍在 GPU 上执行，延后若干次录制再回收纹理
-  for (auto it = retired_images_.begin(); it != retired_images_.end();) {
-    if (--it->second <= 0) {
-      destroy_texture(it->first);
-      it = retired_images_.erase(it);
-    } else {
-      ++it;
-    }
-  }
+  // 帧槽位持有在途图片，弱引用过期时所有使用它的提交均已完成。
   for (auto it = images_.begin(); it != images_.end();) {
     if (it->second.owner.expired()) {
-      retired_images_.emplace_back(std::move(it->second), kRetireFrames);
+      destroy_texture(it->second);
       it = images_.erase(it);
     } else {
       ++it;
@@ -998,7 +981,8 @@ void VulkanDeviceCore::prune_image_textures() noexcept {
 vk::DescriptorSet VulkanDeviceCore::ensure_image_texture(
   const ImagePtr &image,
   const vk::CommandBuffer cmd,
-  FrameUploadRing &ring
+  FrameUploadRing &ring,
+  std::size_t &offset
 ) {
   if (!image) {
     return atlas_texture_.descriptor;
@@ -1018,15 +1002,9 @@ vk::DescriptorSet VulkanDeviceCore::ensure_image_texture(
     mipmap_sampler_
   );
 
-  // 全部 mipmap 层级连续写入本帧槽位的暂存缓冲后一次拷贝
-  std::size_t total_bytes = 0;
-  for (std::uint32_t level = 0; level < levels; ++level) {
-    total_bytes += image->level(level).size();
-  }
-  ensure_mapped_buffer(ring.image_staging, total_bytes, vk::BufferUsageFlagBits::eTransferSrc);
+  // RGBA8 每级字节数为 4 的倍数，连续追加时偏移保持对齐。
   std::vector<vk::BufferImageCopy> regions;
   regions.reserve(levels);
-  vk::DeviceSize offset = 0;
   for (std::uint32_t level = 0; level < levels; ++level) {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
@@ -1260,14 +1238,36 @@ void VulkanDeviceCore::record_draw_list(
   const DrawList &draw_list,
   FrameUploadRing &ring
 ) {
+  ring.images.clear();
   prune_image_textures();
   retire_unused_layers(ring);
-  // 纹理上传必须在渲染流程之外录制，因此先于全部批次完成
-  sync_glyph_atlas(cmd);
+  sync_glyph_atlas(cmd, ring.glyph_staging);
+
+  // 命令引用缓冲后不能再扩容，提前统计未缓存的图片和图层合成实例。
   const auto batches = draw_list.batches();
+  std::size_t upload_bytes = 0;
+  std::size_t layer_count = 0;
+  std::unordered_set<std::uint64_t> pending;
   for (const auto &batch : batches) {
-    if (batch.kind == BatchKind::QuadImage && batch.image) {
-      static_cast<void>(ensure_image_texture(batch.image, cmd, ring));
+    if (batch.kind == BatchKind::BeginLayer) ++layer_count;
+    if (batch.kind != BatchKind::QuadImage || !batch.image) continue;
+    const auto &image = batch.image;
+    ring.images.push_back(image);
+    if (images_.contains(image->id()) || !pending.insert(image->id()).second) continue;
+    for (std::uint32_t level = 0; level < image->level_count(); ++level) {
+      upload_bytes += image->level(level).size();
+    }
+  }
+  ensure_mapped_buffer(
+    ring.composite_buffer,
+    layer_count * sizeof(QuadInstance),
+    vk::BufferUsageFlagBits::eVertexBuffer
+  );
+  if (upload_bytes != 0) {
+    ensure_mapped_buffer(ring.image_staging, upload_bytes, vk::BufferUsageFlagBits::eTransferSrc);
+    std::size_t offset = 0;
+    for (const auto &image : ring.images) {
+      static_cast<void>(ensure_image_texture(image, cmd, ring, offset));
     }
   }
 
@@ -1342,11 +1342,6 @@ void VulkanDeviceCore::record_draw_list(
   std::uint32_t composite_count = 0; // 本帧已写入的合成实例数量
   const auto composite_layer = [&](const ActiveLayer &layer) {
     const LayerSlot &slot = ring.layers[layer.slot_index];
-    ensure_mapped_buffer(
-      ring.composite_buffer,
-      (static_cast<std::size_t>(composite_count) + 1) * sizeof(QuadInstance),
-      vk::BufferUsageFlagBits::eVertexBuffer
-    );
     QuadInstance instance {};
     instance.bounds[0] = layer.bounds.left;
     instance.bounds[1] = layer.bounds.top;

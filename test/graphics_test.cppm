@@ -688,6 +688,88 @@ void test_scaled_text() {
   }
 }
 
+/** 验证同尺寸封面逐帧加入、滚动换位后仍使用各自的纹理。 */
+void test_image_rows() {
+  Surface surface(64, 256);
+  std::array<ImagePtr, 8> images;
+  for (unsigned i = 0; i < images.size(); ++i) {
+    const std::array<std::uint8_t, 4> color { static_cast<std::uint8_t>(20 * i), 60, 90, 255 };
+    std::vector<std::uint8_t> pixels(128 * 128 * 4);
+    for (std::size_t j = 0; j < pixels.size(); j += 4) {
+      std::ranges::copy(color, pixels.begin() + j);
+    }
+    images[i] = Image::from_rgba(128, 128, pixels, true);
+  }
+  for (unsigned frame = 0; frame < images.size(); ++frame) {
+    surface.draw([&](Canvas *canvas) {
+      for (unsigned row = 0; row <= frame; ++row) {
+        const auto rect = Rect::make_xywh(0, 32.f * row, 32, 32);
+        canvas->save();
+        canvas->clip_rrect(RRect::make_rect_xy(rect, 6, 6));
+        canvas->draw_image_rect(images[frame - row], rect);
+        canvas->restore();
+      }
+    });
+    surface.readback();
+    for (unsigned row = 0; row <= frame; ++row) {
+      require(
+        ((surface.pixel(16, 32 * row + 16) >> 16) & 255) == 20 * (frame - row), "每行显示对应图片"
+      );
+    }
+  }
+}
+
+/** 同帧混合不同尺寸的新纹理、重复引用和局部透明图层，确保扩容不会影响早先的命令。 */
+void test_multi_upload() {
+  Surface surface(128, 32);
+  std::array<ImagePtr, 3> images;
+  for (unsigned i = 0; i < images.size(); ++i) {
+    const unsigned edge = 32u << (2 * i);
+    std::vector<std::uint8_t> pixels(edge * edge * 4, 255);
+    for (std::size_t j = 0; j < pixels.size(); j += 4) pixels[j] = 20 + 80 * i;
+    images[i] = Image::from_rgba(edge, edge, pixels, true);
+  }
+  surface.draw([&](Canvas *canvas) {
+    for (unsigned i = 0; i < 4; ++i) {
+      const auto rect = Rect::make_xywh(32.f * i, 0, 32, 32);
+      canvas->draw_image_rect(images[i % 3], rect);
+      canvas->save_layer_alpha(rect, 0.5f);
+      canvas->draw_image_rect(images[i % 3], rect);
+      canvas->restore();
+    }
+  });
+  surface.readback();
+  for (unsigned i = 0; i < 4; ++i) {
+    const auto red = static_cast<int>((surface.pixel(32 * i + 16, 16) >> 16) & 255);
+    require(
+      std::abs(red - (20 + 80 * static_cast<int>(i % 3))) <= 1, "同帧纹理和合成实例各自保留上传内容"
+    );
+  }
+}
+
+/** 新字形写入图集后，已上传的字形仍保持逐像素一致。 */
+void test_glyph_updates() {
+  Surface surface(128, 64);
+  Font font = font::default_font();
+  font.set_size(24);
+  const auto fixed = TextBlob::make("A", font);
+  Paint paint;
+  std::vector<std::uint32_t> baseline;
+  for (int frame = 0; frame < 8; ++frame) {
+    font.set_size(21.f + frame);
+    surface.draw([&](Canvas *canvas) {
+      canvas->draw_text_blob(fixed, 4, 36, paint);
+      canvas->draw_text_blob(TextBlob::make(std::to_string(frame), font), 68, 36, paint);
+    });
+    surface.readback();
+    std::vector<std::uint32_t> pixels;
+    for (unsigned y = 0; y < 64; ++y)
+      for (unsigned x = 0; x < 48; ++x) pixels.push_back(surface.alpha(x, y));
+    if (frame == 0) baseline = pixels;
+    require(std::ranges::max(pixels) > 0 && pixels == baseline, "旧字形在增量上传后保持稳定");
+  }
+}
+
 /** 用例入口。 */
 using TestFn = void (*)(); // 测试函数
 
@@ -700,6 +782,9 @@ struct TestCase {
 constexpr std::array kTestCases {
   TestCase { "jpeg_decode", test_jpeg_decode },
   TestCase { "mipmap_chain", test_mipmap_chain },
+  TestCase { "image_rows", test_image_rows },
+  TestCase { "multi_upload", test_multi_upload },
+  TestCase { "glyph_updates", test_glyph_updates },
   TestCase { "scaled_text", test_scaled_text },
   TestCase { "path_fill_and_stroke", test_path_fill_and_stroke },
   TestCase { "rotate_and_oval", test_rotate_and_oval },
