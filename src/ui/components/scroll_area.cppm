@@ -5,6 +5,7 @@
 export module yuri.ui.components:scroll_area;
 
 import yuri.ui.core;
+import yuri.ui.runtime;
 import yuri.core;
 import yuri.graphics;
 import yuri.ui.animation;
@@ -179,29 +180,32 @@ private:
   /** 平滑激活滚动条（变大变亮），并重置淡出计时 */
   void activate_scrollbar() noexcept;
 
-  /** 每帧检查并调度延迟淡出 */
+  /** 取消等待中的淡出，包括已排入 UI 队列的回调。 */
+  void cancel_scrollbar_fade_out() noexcept;
+
+  /** 延迟结束后唤醒宿主，不为等待淡出而持续绘制。 */
   void schedule_scrollbar_fade_out() noexcept;
 
-  Widget *viewport_;                               // 固定视口，阻止命中滚动条槽内的内容
-  Widget *content_ = nullptr;                      // 随滚动偏移移动的内容层
-  Insets padding_;                                 // 滚动内容的内边距
-  float content_height_ = 0;                       // 包含上下内边距的内容总高度
-  float scroll_offset_ = 0;                        // 当前滚动偏移量
-  float target_scroll_offset_ = 0;                 // 滚轮动画目标偏移量
-  float scrollbar_t_ = 0;                          // 滚动条高亮强度
-  bool thumb_dragging_ = false;                    // 是否正在拖动滑块
-  bool fading_out_ = false;                        // 滚动条是否正在淡出
-  std::uint64_t last_interaction_time_ = 0;        // 最后一次交互时间（微秒）
-  float thumb_drag_start_y_ = 0;                   // 拖动起始鼠标 y（视口坐标）
-  float drag_start_scroll_ = 0;                    // 拖动起始 scroll_offset_
-  static constexpr float kBarWidth = 4;            // 滚动条宽度（激活前后一致）
-  static constexpr float kBarPadding = 4;          // 滚动条边距
-  static constexpr float kMinThumbH = 24;          // 滑块最小高度
-  static constexpr float kScrollSpeed = 40;        // 滚轮速度（像素/档）
-  static constexpr float kSmoothScrollMs = 200.0f; // 滚轮动画时长
-  static constexpr float kActivateMs = 160.0f;     // 滚动条激活动画时长
-  static constexpr float kFadeDelayMs = 360.0f;    // 停止交互后淡出延迟
-  static constexpr float kFadeMs = 420.0f;         // 滚动条淡出时长
+  Widget *viewport_;                                 // 固定视口，阻止命中滚动条槽内的内容
+  Widget *content_ = nullptr;                        // 随滚动偏移移动的内容层
+  Insets padding_;                                   // 滚动内容的内边距
+  float content_height_ = 0;                         // 包含上下内边距的内容总高度
+  float scroll_offset_ = 0;                          // 当前滚动偏移量
+  float target_scroll_offset_ = 0;                   // 滚轮动画目标偏移量
+  float scrollbar_t_ = 0;                            // 滚动条高亮强度
+  bool thumb_dragging_ = false;                      // 是否正在拖动滑块
+  std::optional<std::uint32_t> fade_timer_;          // 一次性淡出定时器
+  std::shared_ptr<bool> fade_token_;                 // 仅当前交互对应的回调有效
+  float thumb_drag_start_y_ = 0;                     // 拖动起始鼠标 y（视口坐标）
+  float drag_start_scroll_ = 0;                      // 拖动起始 scroll_offset_
+  static constexpr float kBarWidth = 4;              // 滚动条宽度（激活前后一致）
+  static constexpr float kBarPadding = 4;            // 滚动条边距
+  static constexpr float kMinThumbH = 24;            // 滑块最小高度
+  static constexpr float kScrollSpeed = 40;          // 滚轮速度（像素/档）
+  static constexpr float kSmoothScrollMs = 200.0f;   // 滚轮动画时长
+  static constexpr float kActivateMs = 160.0f;       // 滚动条激活动画时长
+  static constexpr std::uint64_t kFadeDelayMs = 360; // 停止交互后淡出延迟
+  static constexpr float kFadeMs = 420.0f;           // 滚动条淡出时长
 };
 
 /** 按约束后的期望尺寸垂直堆叠滚动内容。 */
@@ -270,6 +274,7 @@ ScrollArea::ScrollArea(Widget *parent) : MouseWidget(parent) {
 }
 
 ScrollArea::~ScrollArea() {
+  cancel_scrollbar_fade_out();
   animation_manager->cancel(this);
 }
 
@@ -344,8 +349,7 @@ bool ScrollArea::on_mouse_press(const MouseButton button, const float x, const f
   drag_start_scroll_ = scroll_offset_;
   target_scroll_offset_ = scroll_offset_;
   // 拖拽即时显示滚动条，并重置淡出计时
-  fading_out_ = false;
-  last_interaction_time_ = frame_clock.now;
+  cancel_scrollbar_fade_out();
   scrollbar_t_ = 1.0f;
   return true;
 }
@@ -356,8 +360,7 @@ bool ScrollArea::on_mouse_release(const MouseButton button, float x, float y) {
   if (button != MouseButton::Left || !thumb_dragging_) return false;
   thumb_dragging_ = false;
   // 拖拽结束，进入延迟淡出阶段
-  fading_out_ = false;
-  last_interaction_time_ = frame_clock.now;
+  schedule_scrollbar_fade_out();
   return true;
 }
 
@@ -370,9 +373,6 @@ bool ScrollArea::on_mouse_move(const float x, const float y) {
   const float dy = y - thumb_drag_start_y_;
   set_scroll_offset(drag_start_scroll_ + dy * max_scroll() / travel);
   target_scroll_offset_ = scroll_offset_;
-  // 拖拽进行中，保持滚动条高亮并重置淡出计时
-  fading_out_ = false;
-  last_interaction_time_ = frame_clock.now;
   return true;
 }
 
@@ -394,36 +394,32 @@ bool ScrollArea::on_mouse_wheel(const float delta_x, const float delta_y) {
 }
 
 void ScrollArea::activate_scrollbar() noexcept {
-  // 取消正在进行的淡出
-  fading_out_ = false;
-  // 记录最后一次交互时刻，用于延迟淡出计时
-  last_interaction_time_ = frame_clock.now;
-
+  schedule_scrollbar_fade_out();
   // 平滑过渡高亮强度到 1；无条件启动可借助去重机制取消进行中的淡出动画
   start_animation<&ScrollArea::set_scrollbar_feedback>(
     scrollbar_t_, 1.0f, kActivateMs, CubicBezier::EaseOut()
   );
 }
 
+void ScrollArea::cancel_scrollbar_fade_out() noexcept {
+  fade_token_.reset();
+  if (fade_timer_) timer::cancel(*fade_timer_);
+  fade_timer_.reset();
+}
+
 void ScrollArea::schedule_scrollbar_fade_out() noexcept {
-  // 拖拽中、已不可滚动或滚动条本就隐藏时不参与淡出调度
-  if (thumb_dragging_ || scrollbar_track().is_empty() || scrollbar_t_ <= 0.001f) {
-    return;
-  }
-
-  // 已在淡出，等待动画自行结束
-  if (fading_out_) {
-    return;
-  }
-
-  // 距离最后一次交互超过延迟阈值，启动淡出
-  const auto elapsed_us = frame_clock.now - last_interaction_time_;
-  if (elapsed_us >= static_cast<std::uint64_t>(kFadeDelayMs * 1000.0f)) {
-    fading_out_ = true;
-    start_animation<&ScrollArea::set_scrollbar_feedback>(
-      scrollbar_t_, 0.0f, kFadeMs, CubicBezier::EaseInOut()
-    );
-  }
+  cancel_scrollbar_fade_out();
+  fade_token_ = std::make_shared<bool>(true);
+  fade_timer_ = timer::timeout(kFadeDelayMs, [this, token = std::weak_ptr(fade_token_)] {
+    dispatcher.post([this, token] {
+      if (token.expired()) return;
+      fade_timer_.reset();
+      if (thumb_dragging_ || !attached_window() || scrollbar_t_ <= 0.f) return;
+      start_animation<&ScrollArea::set_scrollbar_feedback>(
+        scrollbar_t_, 0.f, kFadeMs, CubicBezier::EaseInOut()
+      );
+    });
+  });
 }
 
 void ScrollArea::paint(Canvas *canvas) {
@@ -471,9 +467,6 @@ void ScrollArea::render(Canvas *canvas) {
   }
 
   canvas->restore();
-
-  // 每帧检查是否需要启动延迟淡出
-  schedule_scrollbar_fade_out();
 
   // 滚动条绘制在裁剪区域之外（不受 scroll offset 影响）
   paint(canvas);
