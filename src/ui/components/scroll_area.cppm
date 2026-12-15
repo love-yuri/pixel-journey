@@ -223,18 +223,31 @@ public:
    * @return 不含滚动容器内边距的自然尺寸
    */
   [[nodiscard]] Size measure(const Widget &parent) const override;
+
+  /** 行的上下边界均单调时可二分定位第一条可见行。 */
+  [[nodiscard]] bool ordered() const noexcept {
+    return ordered_;
+  }
+
+private:
+  mutable bool ordered_ = false; // 由最近一次布局确定
 };
 
 void ScrollArea::ScrollLayout::apply(Widget &parent) const {
+  ordered_ = true;
   float y = 0.f;
   bool first = true;
   for (auto *const child : parent.children()) {
-    if (!child->visible()) continue;
+    if (!child->visible()) {
+      ordered_ = false;
+      continue;
+    }
     if (!first) y += spacing_;
     first = false;
 
     const auto desired = child->desired_size();
     const auto margin = child->margin();
+    if (margin.top < 0 || margin.bottom < 0) ordered_ = false;
     const auto &constraints = child->size_constraints();
     const auto height = constraints.clamp_height(desired.height);
     const auto available_width = std::max(0.f, parent.width() - margin.left - margin.right);
@@ -454,7 +467,17 @@ void ScrollArea::render(Canvas *canvas) {
   canvas->translate(viewport.left, viewport.top + content_->y());
 
   // 仅绘制可见子控件（y 区间与视口有交集）
-  for (const auto child : content_->children()) {
+  const auto &rows = content_->children();
+  const bool ordered = !content_->is_layout_dirty() && content_->layout<ScrollLayout>()->ordered();
+  auto first = rows.begin();
+  if (ordered) {
+    first = std::partition_point(first, rows.end(), [content_top](const Widget *row) {
+      return row->y() + row->height() <= content_top;
+    });
+  }
+  for (auto it = first; it != rows.end(); ++it) {
+    auto *child = *it;
+    if (ordered && child->y() >= content_bottom) break;
     if (!child->visible()) {
       continue;
     }
