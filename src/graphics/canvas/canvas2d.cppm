@@ -77,6 +77,13 @@ public:
   int save_layer_alpha(float alpha);
 
   /**
+   * 只在指定范围合成透明图层，调用方须计入阴影和动画溢出。
+   * @param bounds 当前坐标系中的绘制范围
+   * @param alpha 图层整体不透明度
+   */
+  int save_layer_alpha(const Rect &bounds, float alpha);
+
+  /**
    * 开启图层：图层内容先绘制到离屏纹理，按画笔的不透明度与模糊半径合成到当前目标。
    * 不带透明度与模糊时退化为普通的 save。
    * @param bounds 可选图层范围，超出部分的内容被裁掉
@@ -272,6 +279,12 @@ int Canvas::save_layer_alpha(const float alpha) {
   Paint paint;
   paint.set_alpha_f(alpha);
   return save_layer(nullptr, &paint);
+}
+
+int Canvas::save_layer_alpha(const Rect &bounds, const float alpha) {
+  Paint paint;
+  paint.set_alpha_f(alpha);
+  return save_layer(&bounds, &paint);
 }
 
 int Canvas::save_layer(const Rect *const bounds, const Paint *const paint) {
