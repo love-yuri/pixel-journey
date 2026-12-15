@@ -131,6 +131,14 @@ protected:
    */
   bool on_mouse_release(MouseButton button, float x, float y) override;
 
+  /** 捕获丢失时终止拖动。 */
+  void on_mouse_cancel(const MouseButton button) override {
+    if (button == MouseButton::Left && thumb_dragging_) {
+      thumb_dragging_ = false;
+      schedule_scrollbar_fade_out();
+    }
+  }
+
   /**
    * 拖动滑块时让滚动位置跟随指针。
    * @param x 本控件坐标系下的横坐标

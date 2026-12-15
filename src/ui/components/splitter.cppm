@@ -150,6 +150,14 @@ protected:
    */
   bool on_mouse_release(MouseButton button, float x, float y) override;
 
+  /** 捕获丢失时终止拖动。 */
+  void on_mouse_cancel(const MouseButton button) override {
+    if (button == MouseButton::Left) {
+      dragging_ = false;
+      set_near_handle(false);
+    }
+  }
+
 public:
   void paint(Canvas *canvas) override {
     if (!handle_visible_ || children_.size() < 2) return;

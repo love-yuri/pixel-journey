@@ -59,6 +59,9 @@ public:
    */
   explicit MouseWidget(Widget *parent = nullptr);
 
+  /** 在交互状态的生命周期结束之前摘掉路由引用。 */
+  ~MouseWidget() override;
+
   /** 指针当前是否悬停在本控件上。 */
   [[nodiscard]] inline bool is_hovered() const noexcept {
     return hovered_;
@@ -135,7 +138,7 @@ protected:
    * 指针在本控件上移动，或捕获期间在控件外移动。
    * @param x 本控件坐标系下的横坐标
    * @param y 本控件坐标系下的纵坐标
-   * @return 是否已处理；处理后外层控件不再收到这次移动
+   * @return 保留兼容，移动发给整条路径，返回值不影响分发
    */
   virtual bool on_mouse_move(float x, float y) {
     return false;
@@ -157,10 +160,17 @@ protected:
    * @param button 松开的按键
    * @param x 本控件坐标系下的横坐标
    * @param y 本控件坐标系下的纵坐标
-   * @return 是否已处理；处理后外层控件不再收到这次松开
+   * @return 保留兼容，松开总与按下配对，返回值不影响分发
    */
   virtual bool on_mouse_release(MouseButton button, float x, float y) {
     return false;
+  }
+
+  /**
+   * 系统取消按键捕获，只清理交互状态，不提交点击或拖动。
+   * @param button 被取消的按键
+   */
+  virtual void on_mouse_cancel(MouseButton button) {
   }
 
   /**
@@ -195,6 +205,12 @@ private:
   bool hovered_ = false;              // 指针是否悬停在本控件上
   bool grabbed_ = false;              // 本控件是否持有指针捕获
 };
+
+MouseWidget::~MouseWidget() {
+  if (attached_window()) {
+    attach_tree(*this, nullptr);
+  }
+}
 
 MouseWidget::MouseWidget(Widget *parent) : Widget(parent) {
   // 标记在基类构造完成之后才生效，此前不会有事件到达本控件

@@ -121,6 +121,9 @@ public:
   /** 清除全部鼠标状态并发出 leave 回调；宿主隐藏或丢弃控件树时调用。 */
   void reset() noexcept;
 
+  /** 模态层接管输入时解除下层捕获，保留指针位置用于重新命中。 */
+  void cancel_capture() noexcept;
+
   /**
    * 一棵子树即将销毁或脱离宿主：丢弃它（含后代）的悬停、按键和指针捕获状态，不产生回调。
    * @param subtree 子树的根控件
@@ -192,6 +195,9 @@ private:
   /** 清空悬停路径，由内向外发出 leave 回调。 */
   void clear_hover() noexcept;
 
+  /** 从内向外取出旧命中项，回调允许清除剩余路径。 */
+  void send_leave() noexcept;
+
   /**
    * 把移动事件由内向外发给一条路径上的可交互控件。
    * @param path 待分发的路径
@@ -244,13 +250,15 @@ private:
   Path leaving_;                                    // 正在发出 leave 回调的路径项，由内向外
   Path dispatch_;                                   // 分发事件时使用的路径副本
   Path grab_;                                       // 持有指针捕获的控件及其外层，由外向内
+  Path cancelling_;                          // 正在取消的按键捕获
   std::array<Path, platform::kMouseButtonCount> pressed_ {}; // 各按键按下时收到事件的控件，由外向内
   float last_x_ = 0.f;                                       // 最近一次事件在入口坐标系下的横坐标
   float last_y_ = 0.f;                                       // 最近一次事件在入口坐标系下的纵坐标
   std::uint32_t stamp_ = 0;                                  // 移动事件的分发序号，用于去重
   unsigned pressed_count_ = 0;                               // 处于按下状态的按键数量
-  bool state_changed_ = false; // 悬停、按下或捕获状态自上次取走后是否变化
-  bool inside_ = false;        // 指针是否位于入口控件的可见范围内
+  bool state_changed_ = false;      // 悬停、按下或捕获状态自上次取走后是否变化
+  bool cancelling_capture_ = false; // 防止取消回调重复进入
+  bool inside_ = false;             // 指针是否位于入口控件的可见范围内
 };
 
 std::size_t MouseRouter::trace(const float x, const float y, bool &changed) {
@@ -342,27 +350,16 @@ void MouseRouter::update_hover(const float x, const float y) {
   if (!changed) return;
   state_changed_ = true;
 
-  // 先把离开的控件摘出悬停路径再发回调：回调里销毁控件只会截短已经摘出的缓冲。
-  // 旧路径项上的坐标属于上一次命中，离开回调要用指针现在的位置重新换算。
-  leaving_.clear();
-  for (std::size_t index = hover_.size(); index-- > common;) {
-    leaving_.push_back(hover_[index]);
-  }
+  // 摘除旧路径再回调。回调可主动捕获或重置，此时 clear_hover 会接管剩余离开项。
+  leaving_.assign(hover_.begin() + common, hover_.end());
   hover_.resize(common);
-  for (const auto &hit : leaving_) {
-    auto *const handler = hit.handler;
-    if (handler == nullptr) continue;
-    handler->hovered_ = false;
-    const auto [local_x, local_y] = local_position(*handler, x, y);
-    handler->on_mouse_leave(local_x, local_y);
-  }
-
+  send_leave();
   // 新路径项的坐标来自刚才的命中
   for (const auto &hit : next_) {
     hover_.push_back(hit);
   }
   next_.clear();
-  for (std::size_t index = common; index < hover_.size(); ++index) {
+  for (std::size_t index = std::min(common, hover_.size()); index < hover_.size(); ++index) {
     auto *const handler = hover_[index].handler;
     if (handler == nullptr) continue;
     // 回调可能销毁内层控件而截短路径，循环条件保证不再访问它们
@@ -373,15 +370,19 @@ void MouseRouter::update_hover(const float x, const float y) {
 
 void MouseRouter::clear_hover() noexcept {
   state_changed_ = state_changed_ || !hover_.empty();
-  // 先摘后发：回调里销毁控件不会改动正在遍历以外的路径
-  leaving_.swap(hover_);
+  next_.clear();
+  leaving_.insert(leaving_.begin(), hover_.begin(), hover_.end());
   hover_.clear();
-  // 路径由外向内保存，离开由内向外发出
-  for (std::size_t index = leaving_.size(); index-- > 0;) {
-    auto *const handler = leaving_[index].handler;
-    if (handler == nullptr) continue;
+  send_leave();
+}
+
+void MouseRouter::send_leave() noexcept {
+  while (!leaving_.empty()) {
+    auto *const handler = leaving_.back().handler;
+    leaving_.pop_back();
+    if (!handler) continue;
     handler->hovered_ = false;
-    const Point local = local_position(*handler, last_x_, last_y_);
+    const auto local = local_position(*handler, last_x_, last_y_);
     handler->on_mouse_leave(local.x, local.y);
   }
 }
@@ -389,7 +390,7 @@ void MouseRouter::clear_hover() noexcept {
 inline void MouseRouter::hover(const float x, const float y) {
   last_x_ = x;
   last_y_ = y;
-  update_hover(x, y);
+  if (grab_.empty()) update_hover(x, y);
 }
 
 void MouseRouter::send_move(
@@ -400,6 +401,7 @@ void MouseRouter::send_move(
   const bool dedupe
 ) const {
   for (std::size_t index = path.size(); index-- > 0;) {
+    if (index >= path.size()) continue; // 回调可能移除祖先或主动解除捕获
     auto *const handler = path[index].handler;
     if (handler == nullptr) continue;
     if (dedupe) {
@@ -457,15 +459,15 @@ void MouseRouter::press(const float x, const float y, const MouseButton button) 
     auto *const handler = dispatch_[index].handler;
     if (handler == nullptr) continue;
     handler->pressed_ |= mask;
-    recorded.push_back(dispatch_[index]);
+    recorded.insert(recorded.begin(), dispatch_[index]);
     // 指针捕获路径项的坐标属于捕获时，按当前位置换算
     const Point local =
       fresh ? Point::make(dispatch_[index].x, dispatch_[index].y) : local_position(*handler, x, y);
     if (handler->on_mouse_press(button, local.x, local.y)) break;
+    if (recorded.empty() && dispatch_[index].handler) break; // 按下回调中取消了捕获
   }
-  // 捕获路径统一按由外向内保存
-  std::ranges::reverse(recorded);
-  if (!recorded.empty()) ++pressed_count_;
+  dispatch_.clear();
+  recount_pressed();
 }
 
 void MouseRouter::release(const float x, const float y, const MouseButton button) {
@@ -475,6 +477,7 @@ void MouseRouter::release(const float x, const float y, const MouseButton button
   if (recorded.empty()) return;
   if (grab_.empty()) update_hover(x, y);
 
+  if (recorded.empty()) return; // 同步悬停的回调可能删除捕获目标
   // 取走按下路径，重复松开不会再分发
   dispatch_.swap(recorded);
   recorded.clear();
@@ -489,6 +492,7 @@ void MouseRouter::release(const float x, const float y, const MouseButton button
     const Point local = local_position(*handler, x, y);
     handler->on_mouse_release(button, local.x, local.y);
   }
+  dispatch_.clear();
 }
 
 void MouseRouter::wheel(const float x, const float y, const float delta_x, const float delta_y) {
@@ -501,6 +505,7 @@ void MouseRouter::wheel(const float x, const float y, const float delta_x, const
     auto *const handler = dispatch_[index].handler;
     if (handler != nullptr && handler->on_mouse_wheel(delta_x, delta_y)) break;
   }
+  dispatch_.clear();
 }
 
 inline void MouseRouter::leave() noexcept {
@@ -518,15 +523,29 @@ void MouseRouter::leave(const float x, const float y) noexcept {
 void MouseRouter::reset() noexcept {
   clear_hover();
   inside_ = false;
+  cancel_capture();
+}
+
+void MouseRouter::cancel_capture() noexcept {
+  if (cancelling_capture_) return;
+  cancelling_capture_ = true;
   ungrab();
-  for (auto &path : pressed_) {
-    state_changed_ = state_changed_ || !path.empty();
-    for (const auto &hit : path) {
-      if (hit.handler != nullptr) hit.handler->pressed_ = 0;
+  for (std::size_t index = 0; index < pressed_.size(); ++index) {
+    auto &path = pressed_[index];
+    if (path.empty()) continue;
+    state_changed_ = true;
+    cancelling_.swap(path);
+    const auto button = static_cast<MouseButton>(index);
+    for (const auto &hit : std::views::reverse(cancelling_)) {
+      if (auto *handler = hit.handler) {
+        handler->pressed_ &= static_cast<std::uint8_t>(~button_mask(button));
+        handler->on_mouse_cancel(button);
+      }
     }
-    path.clear();
+    cancelling_.clear();
   }
   pressed_count_ = 0;
+  cancelling_capture_ = false;
 }
 
 void MouseRouter::drop_subtree(Path &path, const Widget &subtree) noexcept {
@@ -555,13 +574,27 @@ void MouseRouter::recount_pressed() noexcept {
 
 void MouseRouter::forget(const Widget &subtree) noexcept {
   drop_subtree(hover_, subtree);
-  drop_subtree(grab_, subtree);
+  drop_subtree(next_, subtree);
+  // 分发快照可能正在反向遍历，只置空失效项，避免迭代器失效和访问已析构控件。
+  for (auto *path : { &leaving_, &dispatch_, &cancelling_ }) {
+    for (auto &hit : *path) {
+      if (hit.widget && in_subtree(*hit.widget, subtree)) {
+        if (hit.handler) {
+          hit.handler->hovered_ = false;
+          hit.handler->pressed_ = 0;
+        }
+        hit = {};
+      }
+    }
+  }
+  // 显式捕获只有路径末端一个拥有者，失去它时不能把捕获转给祖先。
+  if (!grab_.empty() && in_subtree(*grab_.back().widget, subtree)) ungrab();
+  if (root_ == &subtree) root_ = nullptr;
   for (auto &path : pressed_) drop_subtree(path, subtree);
   recount_pressed();
 }
 
 void MouseRouter::grab(MouseWidget &widget) {
-  clear_hover();
   ungrab();
 
   // 由内向外收集入口到该控件之间的全部控件，再反转为由外向内
@@ -579,6 +612,7 @@ void MouseRouter::grab(MouseWidget &widget) {
   }
   std::ranges::reverse(grab_);
   widget.grabbed_ = true;
+  clear_hover();
   state_changed_ = true;
 }
 

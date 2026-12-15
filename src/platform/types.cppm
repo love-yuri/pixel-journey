@@ -227,6 +227,9 @@ struct PointerEnter {
 /** 指针离开内容区；已建立的按键捕获继续有效。 */
 struct PointerLeave {};
 
+/** 系统取消指针捕获，不产生松开或点击。 */
+struct PointerCancel {};
+
 /** 按键按下。 */
 struct KeyPress {
   Key key = Key::None;                   // 按键
@@ -274,6 +277,7 @@ using WindowEvent = std::variant<
   PointerAxis,
   PointerEnter,
   PointerLeave,
+  PointerCancel,
   KeyPress,
   KeyRelease,
   TextInput,

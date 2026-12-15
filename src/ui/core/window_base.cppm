@@ -278,6 +278,9 @@ inline void WindowBase::handle_event(const WindowEvent &event) {
         on_pointer_axis(current.x, current.y, current.delta_x, current.delta_y);
       } else if constexpr (std::is_same_v<Event, PointerLeave>) {
         on_pointer_leave();
+      } else if constexpr (std::is_same_v<Event, PointerCancel>) {
+        reset_mouse_state();
+        settle_mouse();
       } else if constexpr (std::is_same_v<Event, KeyPress>) {
         on_key_press(current.key, current.modifiers);
       } else if constexpr (std::is_same_v<Event, KeyRelease>) {

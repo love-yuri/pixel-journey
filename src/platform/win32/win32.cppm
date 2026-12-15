@@ -680,12 +680,8 @@ NativeWindowHandle Win32Window::native_handle() const noexcept {
                0;
     }
     case ::win32::kWmCaptureChanged:
-      // 捕获被系统或其他窗口拿走：把还按着的按键当成在原位松开
-      for (std::uint8_t index = 0; index < kMouseButtonCount; ++index) {
-        if ((buttons_down_ & (1u << index)) == 0) continue;
-        dispatch(PointerButton { 0.f, 0.f, static_cast<MouseButton>(index), false });
-      }
-      buttons_down_ = 0;
+      // 正常松开最后一个按键时已清零。被抢占的拖动不能按 (0, 0) 提交。
+      if (std::exchange(buttons_down_, 0) != 0) dispatch(PointerCancel {});
       return 0;
     case ::win32::kWmMouseWheel:
     case ::win32::kWmMouseHWheel: {
