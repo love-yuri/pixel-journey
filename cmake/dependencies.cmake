@@ -53,5 +53,6 @@ endif()
 if(WIN32)
     # dwmapi：Win32 平台后端用它协商深色标题栏和透明合成
     # d3d11 / dxgi：Direct3D 11 渲染后端；psapi：基准程序读取进程内存
-    list(APPEND THIRD_PARTY_LIBS winmm.lib dwmapi.lib d3d11.lib dxgi.lib psapi.lib)
+    # comctl32：为自绘标题栏安装和移除窗口子类过程
+    list(APPEND THIRD_PARTY_LIBS winmm.lib dwmapi.lib comctl32.lib d3d11.lib dxgi.lib psapi.lib)
 endif()

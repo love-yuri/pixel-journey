@@ -21,6 +21,7 @@ module;
 #endif
 #include <windows.h>
 #include <windowsx.h>
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <psapi.h>
 #include <d3d11.h>
@@ -43,12 +44,14 @@ using ::COLORREF;
 using ::CREATESTRUCTW;
 using ::DWM_BLURBEHIND;
 using ::DWORD;
+using ::DWORD_PTR;
 using ::FARPROC;
 using ::FILETIME;
 using ::GUID;
 using ::HANDLE;
 using ::HCURSOR;
 using ::HDC;
+using ::HIGHCONTRASTW;
 using ::HINSTANCE;
 using ::HMODULE;
 using ::HRESULT;
@@ -63,6 +66,7 @@ using ::LPCWSTR;
 using ::LPRECT;
 using ::LPWSTR;
 using ::LRESULT;
+using ::MARGINS;
 using ::MINMAXINFO;
 using ::MONITORINFO;
 using ::MSG;
@@ -72,8 +76,10 @@ using ::RECT;
 using ::RGNDATA;
 using ::RGNDATAHEADER;
 using ::SIZE_T;
+using ::TITLEBARINFOEX;
 using ::TRACKMOUSEEVENT;
 using ::UINT;
+using ::UINT_PTR;
 using ::UINT64;
 using ::ULONG;
 using ::WNDCLASSEXW;
@@ -269,6 +275,16 @@ constexpr DWORD kDwmBbBlurRegion = DWM_BB_BLURREGION;                  // DWM �
 constexpr int kXButton1 = XBUTTON1;                                    // 鼠标侧键 1
 constexpr UINT kSpiGetWorkArea = SPI_GETWORKAREA;                      // 查询主显示器工作区
 constexpr DWORD kMonitorDefaultToNearest = MONITOR_DEFAULTTONEAREST;   // 取最近的显示器
+constexpr UINT kSpiGetHighContrast = SPI_GETHIGHCONTRAST;              // 查询对比度主题
+constexpr DWORD kHcfHighContrastOn = HCF_HIGHCONTRASTON;               // 已开启高对比度
+constexpr int kColorWindow = COLOR_WINDOW;                             // 系统窗口底色
+constexpr int kColorWindowText = COLOR_WINDOWTEXT;                     // 系统窗口文字
+constexpr int kColorHighlight = COLOR_HIGHLIGHT;                       // 系统选中底色
+constexpr int kColorHighlightText = COLOR_HIGHLIGHTTEXT;               // 系统选中文字
+constexpr int kDefaultScreenDpi = USER_DEFAULT_SCREEN_DPI;             // 逻辑像素基准 DPI
+constexpr int kSmCySizeFrame = SM_CYSIZEFRAME;                         // 缩放边框高度
+constexpr int kSmCxPaddedBorder = SM_CXPADDEDBORDER;                   // 额外边框宽度
+constexpr DWORD kTmeNonClient = TME_NONCLIENT;                         // 追踪非客户区指针
 
 // 窗口消息
 constexpr UINT kWmApp = WM_APP;                       // 应用自定义消息起点
@@ -303,6 +319,17 @@ constexpr UINT kWmEraseBkgnd = WM_ERASEBKGND;         // 擦除背景
 constexpr UINT kWmNcLButtonDown = WM_NCLBUTTONDOWN;   // 非客户区左键按下
 constexpr UINT kWmQuit = WM_QUIT;                     // 退出消息循环
 
+// 自绘标题栏和系统设置消息
+constexpr UINT kWmNcLButtonDblClk = WM_NCLBUTTONDBLCLK;     // 非客户区左键双击
+constexpr UINT kWmNcCalcSize = WM_NCCALCSIZE;               // 计算客户区
+constexpr UINT kWmNcHitTest = WM_NCHITTEST;                 // 窗框命中测试
+constexpr UINT kWmNcMouseMove = WM_NCMOUSEMOVE;             // 非客户区鼠标移动
+constexpr UINT kWmNcMouseLeave = WM_NCMOUSELEAVE;           // 鼠标离开非客户区
+constexpr UINT kWmGetTitleBarInfoEx = WM_GETTITLEBARINFOEX; // 查询标题栏布局
+constexpr UINT kWmSettingChange = WM_SETTINGCHANGE;         // 系统设置变化
+constexpr UINT kWmSysColorChange = WM_SYSCOLORCHANGE;       // 系统配色变化
+constexpr UINT kWmSysCommand = WM_SYSCOMMAND;               // 系统窗口命令
+
 // 窗口样式与扩展样式
 constexpr DWORD kWsOverlappedWindow = WS_OVERLAPPEDWINDOW; // 标准带标题栏窗口
 constexpr DWORD kWsPopup = WS_POPUP;                       // 无边框弹出窗口
@@ -320,6 +347,7 @@ constexpr UINT kSwpNoSize = SWP_NOSIZE;              // 保持尺寸不变
 constexpr UINT kSwpNoMove = SWP_NOMOVE;              // 保持位置不变
 constexpr UINT kSwpNoZOrder = SWP_NOZORDER;          // 保持 Z 序不变
 constexpr UINT kSwpNoActivate = SWP_NOACTIVATE;      // 不激活窗口
+constexpr UINT kSwpFrameChanged = SWP_FRAMECHANGED;  // 重新计算窗口边框
 constexpr int kGwlpUserData = GWLP_USERDATA;         // 窗口用户指针槽位
 constexpr int kGwlStyle = GWL_STYLE;                 // 窗口样式槽位
 constexpr int kGwlExStyle = GWL_EXSTYLE;             // 扩展样式槽位
@@ -327,6 +355,9 @@ constexpr int kGwlExStyle = GWL_EXSTYLE;             // 扩展样式槽位
 // 非客户区命中测试常量
 constexpr int kHtClient = HTCLIENT;           // 客户区
 constexpr int kHtCaption = HTCAPTION;         // 标题栏
+constexpr int kHtMinButton = HTMINBUTTON;     // 最小化按钮
+constexpr int kHtMaxButton = HTMAXBUTTON;     // 最大化或还原按钮
+constexpr int kHtClose = HTCLOSE;             // 关闭按钮
 constexpr int kHtNowhere = HTNOWHERE;         // 无命中
 constexpr int kHtTop = HTTOP;                 // 上边框
 constexpr int kHtBottom = HTBOTTOM;           // 下边框
@@ -336,6 +367,12 @@ constexpr int kHtBottomLeft = HTBOTTOMLEFT;   // 左下角
 constexpr int kHtRight = HTRIGHT;             // 右边框
 constexpr int kHtTopRight = HTTOPRIGHT;       // 右上角
 constexpr int kHtBottomRight = HTBOTTOMRIGHT; // 右下角
+
+// 系统窗口命令
+constexpr WPARAM kScMinimize = SC_MINIMIZE; // 最小化
+constexpr WPARAM kScMaximize = SC_MAXIMIZE; // 最大化
+constexpr WPARAM kScRestore = SC_RESTORE;   // 还原
+constexpr WPARAM kScClose = SC_CLOSE;       // 关闭
 
 // GDI 区域
 constexpr DWORD kRdhRectangles = RDH_RECTANGLES; // 区域由 RECT 数组描述
@@ -520,11 +557,13 @@ using ::CloseHandle;
 using ::CreateEventW;
 using ::CreateRectRgn;
 using ::CreateWindowExW;
+using ::DefSubclassProc;
 using ::DefWindowProcW;
 using ::DeleteObject;
 using ::DestroyWindow;
 using ::DispatchMessageW;
 using ::DwmEnableBlurBehindWindow;
+using ::DwmExtendFrameIntoClientArea;
 using ::DwmFlush;
 using ::DwmSetWindowAttribute;
 using ::ExtCreateRegion;
@@ -546,21 +585,29 @@ using ::GetMonitorInfoW;
 using ::GetProcAddress;
 using ::GetProcessTimes;
 using ::GetStdHandle;
+using ::GetSysColor;
+using ::GetSystemMetricsForDpi;
 using ::GetWindowLongPtrW;
 using ::GetWindowRect;
+using ::GetWindowSubclass;
 using ::IsChild;
 using ::IsIconic;
 using ::IsWindowVisible;
+using ::IsZoomed;
 using ::LoadCursorW;
 using ::MapVirtualKeyW;
+using ::MapWindowPoints;
 using ::MonitorFromWindow;
 using ::MsgWaitForMultipleObjectsEx;
+using ::MulDiv;
 using ::MultiByteToWideChar;
 using ::PeekMessageW;
 using ::PostMessageW;
+using ::PtInRect;
 using ::RegisterClassExW;
 using ::ReleaseCapture;
 using ::ReleaseDC;
+using ::RemoveWindowSubclass;
 using ::ScreenToClient;
 using ::SendMessageW;
 using ::SetCapture;
@@ -573,6 +620,7 @@ using ::SetForegroundWindow;
 using ::SetWindowLongPtrW;
 using ::SetWindowPos;
 using ::SetWindowRgn;
+using ::SetWindowSubclass;
 using ::SetWindowTextW;
 using ::ShowWindow;
 using ::SystemParametersInfoW;

@@ -21,3 +21,4 @@ export import :sparkline;
 export import :divider;
 export import :keyed_repeater;
 export import :notification;
+export import :title_bar;
