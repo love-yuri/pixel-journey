@@ -228,6 +228,7 @@ public:
   void set_size_limits(std::uint32_t min_width, std::uint32_t min_height) override;
   void set_content_size(std::uint32_t width, std::uint32_t height) override;
   [[nodiscard]] std::tuple<int, int, int, int> native_bounds() const override;
+  void set_input_region(std::span<const InputRect> rects) override;
   [[nodiscard]] bool is_visible() const noexcept override;
   [[nodiscard]] bool is_focused() const noexcept override;
   [[nodiscard]] bool is_ready() const noexcept override;
@@ -699,6 +700,27 @@ void WaylandWindow::set_content_size(const std::uint32_t width, const std::uint3
 std::tuple<int, int, int, int> WaylandWindow::native_bounds() const {
   // Wayland 不向客户端透露窗口在屏幕上的位置
   return { 0, 0, static_cast<int>(width_), static_cast<int>(height_) };
+}
+
+void WaylandWindow::set_input_region(const std::span<const InputRect> rects) {
+  // 区域使用表面的逻辑坐标；空列表恢复为整个表面
+  region_t region = display_.compositor_.create_region();
+  if (rects.empty()) {
+    region.add(
+      0, 0, std::numeric_limits<std::int32_t>::max(), std::numeric_limits<std::int32_t>::max()
+    );
+  }
+  for (const auto &rect : rects) {
+    // 向外取整，边缘的抗锯齿像素也能点到
+    const auto left = static_cast<std::int32_t>(std::floor(rect.x));
+    const auto top = static_cast<std::int32_t>(std::floor(rect.y));
+    const auto width = static_cast<std::int32_t>(std::ceil(rect.x + rect.width)) - left;
+    const auto height = static_cast<std::int32_t>(std::ceil(rect.y + rect.height)) - top;
+    if (width > 0 && height > 0) region.add(left, top, width, height);
+  }
+  surface_.set_input_region(region);
+  // 区域随提交生效，立即提交，不必等到下一帧
+  surface_.commit();
 }
 
 bool WaylandWindow::is_visible() const noexcept {

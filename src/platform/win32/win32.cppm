@@ -260,6 +260,7 @@ public:
   void set_dark_title_bar(bool enabled) override;
   void set_position(int x, int y) override;
   [[nodiscard]] std::tuple<int, int, int, int> native_bounds() const override;
+  void set_input_region(std::span<const InputRect> rects) override;
   [[nodiscard]] bool is_visible() const noexcept override;
   [[nodiscard]] bool is_focused() const noexcept override;
   [[nodiscard]] bool is_ready() const noexcept override;
@@ -318,6 +319,12 @@ private:
   /** 登记指针离开通知；每收到一次离开通知后需要重新登记。 */
   void track_leave() noexcept;
 
+  /** 按当前缩放把输入区域换算成物理像素并设置到原生窗口。 */
+  void apply_input_region() const;
+
+  /** 输入区域变化后，按指针的真实位置补发进入或离开。 */
+  void sync_pointer_inside();
+
   /** 把当前指针形状应用到窗口上。 */
   void apply_cursor() noexcept;
 
@@ -344,6 +351,7 @@ private:
   float scale_ = 1.f;                       // 内容缩放
   std::uint16_t high_surrogate_ = 0;        // 等待低位代理项的 UTF-16 高位代理项
   std::uint8_t buttons_down_ = 0;           // 在本窗口上按下且尚未松开的按键位掩码
+  std::vector<InputRect> input_region_;     // 最近设置的输入区域（逻辑像素），为空表示整个窗口
   bool focus_on_show_ = true;               // 显示时是否请求焦点
   bool visible_ = false;                    // 是否请求显示
   bool inside_ = false;                     // 指针是否在客户区内
@@ -534,6 +542,101 @@ std::tuple<int, int, int, int> Win32Window::native_bounds() const {
   };
 }
 
+void Win32Window::set_input_region(const std::span<const InputRect> rects) {
+  input_region_.assign(rects.begin(), rects.end());
+  if (window_ == nullptr) return;
+  apply_input_region();
+  // 桌面合成器只在窗口画面重新登记时才读取窗口区域：按当前尺寸通知宿主，宿主重建交换链后画面才按新区域裁剪
+  dispatch(Resize { width_, height_ });
+  sync_pointer_inside();
+}
+
+void Win32Window::apply_input_region() const {
+  if (window_ == nullptr) return;
+  // 逻辑矩形向外取整到物理像素，边缘的抗锯齿像素也能点到
+  const float factor = scale();
+  std::vector<::win32::RECT> native;
+  native.reserve(input_region_.size());
+  for (const auto &rect : input_region_) {
+    if (rect.width <= 0.f || rect.height <= 0.f) continue;
+    const auto left = static_cast<::win32::LONG>(std::floor(rect.x * factor));
+    const auto top = static_cast<::win32::LONG>(std::floor(rect.y * factor));
+    const auto right = static_cast<::win32::LONG>(std::ceil((rect.x + rect.width) * factor));
+    const auto bottom = static_cast<::win32::LONG>(std::ceil((rect.y + rect.height) * factor));
+    if (right > left && bottom > top) native.push_back({ left, top, right, bottom });
+  }
+  ::win32::HRGN region = nullptr;
+  if (!native.empty()) {
+    // RGNDATA 是区域头，后面紧跟 RECT 数组；区域坐标相对整个窗口，带边框时要算上客户区原点
+    ::win32::POINT origin { 0, 0 };
+    ::win32::ClientToScreen(window_, &origin);
+    ::win32::RECT outer {};
+    ::win32::GetWindowRect(window_, &outer);
+    const ::win32::POINT shift { origin.x - outer.left, origin.y - outer.top };
+    for (auto &rect : native) {
+      rect = {
+        rect.left + shift.x,
+        rect.top + shift.y,
+        rect.right + shift.x,
+        rect.bottom + shift.y,
+      };
+    }
+    auto bound = native.front();
+    for (const auto &rect : native) {
+      bound = {
+        std::min(bound.left, rect.left),
+        std::min(bound.top, rect.top),
+        std::max(bound.right, rect.right),
+        std::max(bound.bottom, rect.bottom),
+      };
+    }
+    std::vector<std::byte> data(
+      sizeof(::win32::RGNDATAHEADER) + native.size() * sizeof(::win32::RECT)
+    );
+    auto &header = *reinterpret_cast<::win32::RGNDATAHEADER *>(data.data());
+    header.dwSize = sizeof(::win32::RGNDATAHEADER);
+    header.iType = ::win32::kRdhRectangles;
+    header.nCount = static_cast<::win32::DWORD>(native.size());
+    header.nRgnSize = static_cast<::win32::DWORD>(native.size() * sizeof(::win32::RECT));
+    header.rcBound = bound;
+    std::ranges::copy(
+      native, reinterpret_cast<::win32::RECT *>(data.data() + sizeof(::win32::RGNDATAHEADER))
+    );
+    region = ::win32::ExtCreateRegion(
+      nullptr,
+      static_cast<::win32::DWORD>(data.size()),
+      reinterpret_cast<const ::win32::RGNDATA *>(data.data())
+    );
+  }
+  // 空区域表示整个窗口；成功后区域句柄归系统所有
+  if (::win32::SetWindowRgn(window_, region, ::win32::kFalse) == 0) {
+    if (region != nullptr) ::win32::DeleteObject(region);
+  }
+}
+
+void Win32Window::sync_pointer_inside() {
+  // 按住按键期间指针事件由捕获保证，不按位置推断
+  if (buttons_down_ != 0) return;
+  ::win32::POINT point {};
+  ::win32::GetCursorPos(&point);
+  const auto under = ::win32::WindowFromPoint(point);
+  const bool inside = under == window_ || ::win32::IsChild(window_, under);
+  if (inside == inside_) return;
+  if (!inside) {
+    // 区域收缩后指针落在窗口外
+    inside_ = false;
+    dispatch(PointerLeave {});
+    return;
+  }
+  // 区域扩大后指针落进窗口，系统不会为静止的指针补发移动
+  inside_ = true;
+  track_leave();
+  ::win32::ScreenToClient(window_, &point);
+  const auto [x, y] = to_logical(point.x, point.y);
+  dispatch(PointerEnter { x, y });
+  dispatch(PointerMotion { x, y });
+}
+
 bool Win32Window::is_visible() const noexcept {
   return visible_ && window_ != nullptr && ::win32::IsWindowVisible(window_) != ::win32::kFalse;
 }
@@ -637,6 +740,8 @@ NativeWindowHandle Win32Window::native_handle() const noexcept {
           ::win32::kSwpNoZOrder | ::win32::kSwpNoActivate
         );
       }
+      // 同一组逻辑区域在新缩放下对应不同的物理像素
+      apply_input_region();
       dispatch(ScaleChanged { scale_ });
       return 0;
     case ::win32::kWmSetFocus: dispatch(FocusChanged { true }); return 0;

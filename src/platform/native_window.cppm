@@ -130,6 +130,14 @@ public:
     return { 0, 0, 0, 0 };
   }
 
+  /**
+   * 限制窗口响应指针的区域：区域外的指针事件落到下方的其他窗口，窗口的其余部分照常绘制。
+   * 空列表恢复为整个窗口；仅部分平台生效。
+   * @param rects 接收指针事件的区域，坐标为内容区逻辑像素
+   */
+  virtual void set_input_region(std::span<const InputRect> rects) {
+  }
+
   /** 窗口当前是否可见。 */
   [[nodiscard]] virtual bool is_visible() const noexcept = 0;
 

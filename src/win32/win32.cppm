@@ -64,10 +64,13 @@ using ::LPRECT;
 using ::LPWSTR;
 using ::LRESULT;
 using ::MINMAXINFO;
+using ::MONITORINFO;
 using ::MSG;
 using ::POINT;
 using ::PROCESS_MEMORY_COUNTERS;
 using ::RECT;
+using ::RGNDATA;
+using ::RGNDATAHEADER;
 using ::SIZE_T;
 using ::TRACKMOUSEEVENT;
 using ::UINT;
@@ -265,6 +268,7 @@ constexpr DWORD kDwmBbEnable = DWM_BB_ENABLE;                          // DWM �
 constexpr DWORD kDwmBbBlurRegion = DWM_BB_BLURREGION;                  // DWM 模糊背后区域标志
 constexpr int kXButton1 = XBUTTON1;                                    // 鼠标侧键 1
 constexpr UINT kSpiGetWorkArea = SPI_GETWORKAREA;                      // 查询主显示器工作区
+constexpr DWORD kMonitorDefaultToNearest = MONITOR_DEFAULTTONEAREST;   // 取最近的显示器
 
 // 窗口消息
 constexpr UINT kWmApp = WM_APP;                       // 应用自定义消息起点
@@ -332,6 +336,9 @@ constexpr int kHtBottomLeft = HTBOTTOMLEFT;   // 左下角
 constexpr int kHtRight = HTRIGHT;             // 右边框
 constexpr int kHtTopRight = HTTOPRIGHT;       // 右上角
 constexpr int kHtBottomRight = HTBOTTOMRIGHT; // 右下角
+
+// GDI 区域
+constexpr DWORD kRdhRectangles = RDH_RECTANGLES; // 区域由 RECT 数组描述
 
 // 虚拟键码
 constexpr UINT kVkShift = VK_SHIFT;          // 通用 Shift
@@ -520,11 +527,13 @@ using ::DispatchMessageW;
 using ::DwmEnableBlurBehindWindow;
 using ::DwmFlush;
 using ::DwmSetWindowAttribute;
+using ::ExtCreateRegion;
 using ::GetClientRect;
 using ::GetConsoleMode;
 using ::GetCurrentProcess;
 using ::GetCursorPos;
 using ::GetDC;
+using ::GetDoubleClickTime;
 using ::GetPixel;
 using ::GetDpiForSystem;
 using ::GetDpiForWindow;
@@ -533,15 +542,18 @@ using ::GetKeyState;
 using ::GetLastError;
 using ::GetModuleFileNameW;
 using ::GetModuleHandleW;
+using ::GetMonitorInfoW;
 using ::GetProcAddress;
 using ::GetProcessTimes;
 using ::GetStdHandle;
 using ::GetWindowLongPtrW;
+using ::GetWindowRect;
 using ::IsChild;
 using ::IsIconic;
 using ::IsWindowVisible;
 using ::LoadCursorW;
 using ::MapVirtualKeyW;
+using ::MonitorFromWindow;
 using ::MsgWaitForMultipleObjectsEx;
 using ::MultiByteToWideChar;
 using ::PeekMessageW;
@@ -560,6 +572,7 @@ using ::SetEvent;
 using ::SetForegroundWindow;
 using ::SetWindowLongPtrW;
 using ::SetWindowPos;
+using ::SetWindowRgn;
 using ::SetWindowTextW;
 using ::ShowWindow;
 using ::SystemParametersInfoW;

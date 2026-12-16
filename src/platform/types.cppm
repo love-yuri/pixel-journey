@@ -218,6 +218,17 @@ struct PointerAxis {
   float delta_y = 0.f; // 垂直滚动量
 };
 
+/** 内容区内的矩形，逻辑像素；用于圈定窗口响应指针的区域。 */
+struct InputRect {
+  float x = 0.f;      // 左边界横坐标
+  float y = 0.f;      // 上边界纵坐标
+  float width = 0.f;  // 宽度
+  float height = 0.f; // 高度
+
+  /** 判断两个区域是否相同。 */
+  [[nodiscard]] bool operator==(const InputRect &) const = default;
+};
+
 /** 指针进入内容区。 */
 struct PointerEnter {
   float x = 0.f; // 横坐标
