@@ -27,7 +27,7 @@ export class Widget;     // 控件基类，定义见下
 export class WindowBase; // 控件树宿主，定义在 :window_base
 
 /** 几何变化后通知宿主重新命中静止指针。 */
-void invalidate_hit_test(WindowBase *host) noexcept;
+export void invalidate_hit_test(WindowBase *host) noexcept;
 
 /**
  * 把控件树挂到宿主上，宿主为空指针时摘除。

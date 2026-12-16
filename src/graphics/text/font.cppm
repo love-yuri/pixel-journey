@@ -727,7 +727,7 @@ inline const std::vector<PositionedGlyph> &
 TextBlob::glyphs(const int phase, const float scale) const noexcept {
   const auto quantized = static_cast<std::uint8_t>(phase) & 0x7u;
   if (quantized != plain_phase_ || scale != plain_scale_) {
-    bake(0, quantized, plain_, scale);
+    void(bake(0, quantized, plain_, scale));
     plain_phase_ = quantized;
     plain_scale_ = scale;
   }
@@ -743,7 +743,7 @@ inline const std::vector<PositionedGlyph> &TextBlob::stroked_glyphs(
     static_cast<std::uint8_t>(std::clamp(std::lround(stroke_width * scale * 4.0f), 1l, 255l));
   const auto quantized_phase = static_cast<std::uint8_t>(phase) & 0x7u;
   if (quantized != stroke_width_ || quantized_phase != stroke_phase_ || scale != stroke_scale_) {
-    bake(quantized, quantized_phase, stroke_, scale);
+    void(bake(quantized, quantized_phase, stroke_, scale));
     stroke_scale_ = scale;
     stroke_width_ = quantized;
     stroke_phase_ = quantized_phase;
