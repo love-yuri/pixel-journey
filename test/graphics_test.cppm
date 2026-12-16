@@ -763,6 +763,27 @@ void test_multi_upload() {
   }
 }
 
+/** 圆角裁剪被外层矩形裁掉顶部时，只剩未受影响的底角保持圆角，不能把顶部切口也裁圆。 */
+void test_clipped_round_clip() {
+  Surface surface(40, 40);
+  std::vector<std::uint8_t> pixels(20 * 20 * 4);
+  for (std::size_t index = 0; index < pixels.size(); index += 4) {
+    pixels[index] = 255;
+    pixels[index + 3] = 255;
+  }
+  const auto image = Image::from_rgba(20, 20, pixels, true);
+  surface.draw([&](Canvas *canvas) {
+    canvas->clip_rect(Rect::make_xywh(0, 15, 40, 25));
+    const auto rect = Rect::make_xywh(10, 10, 20, 20);
+    canvas->clip_rrect(RRect::make_rect_xy(rect, 6, 6));
+    canvas->draw_image_rect(image, rect);
+  });
+  surface.readback();
+  require(surface.alpha(11, 15) == 255, "被裁掉的顶角不能按新切口圆角化");
+  require(surface.alpha(20, 29) == 255, "底部中间仍绘制图片");
+  require(surface.alpha(11, 29) == 0, "未受外层裁剪影响的底角仍保持圆角");
+}
+
 /** 新字形写入图集后，已上传的字形仍保持逐像素一致。 */
 void test_glyph_updates() {
   Surface surface(128, 64);
@@ -799,6 +820,7 @@ constexpr std::array kTestCases {
   TestCase { "jpeg_decode", test_jpeg_decode },
   TestCase { "mipmap_chain", test_mipmap_chain },
   TestCase { "image_rows", test_image_rows },
+  TestCase { "clipped_round_clip", test_clipped_round_clip },
   TestCase { "multi_upload", test_multi_upload },
   TestCase { "glyph_updates", test_glyph_updates },
   TestCase { "scaled_text", test_scaled_text },

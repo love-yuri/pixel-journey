@@ -48,6 +48,40 @@ constexpr std::uint32_t pack_type_clip(const PrimitiveType type, const float cli
   return static_cast<std::uint32_t>(type) | (pack_fixed16(clip_radius) << 16u);
 }
 
+/** 四角圆角裁剪半径，顺序为左上、右上、右下、左下。 */
+using ClipCornerRadii = std::array<float, 4>;
+
+/**
+ * 打包非均匀的圆角裁剪半径：四角相等时返回 0，着色器直接使用最大半径。
+ * 否则以最大半径对应的 12.4 定点值为基准，把其余圆角按比例量化为每角 8 位。
+ * @param radii 四角圆角半径（像素）
+ * @param max_radius 四角中的最大半径（像素）
+ * @return 每角 8 位的相对半径标志
+ */
+constexpr std::uint32_t
+pack_clip_corner_radii(const ClipCornerRadii &radii, const float max_radius) noexcept {
+  if (max_radius <= 0.0f) {
+    return 0u;
+  }
+  bool uniform = true;
+  for (const float radius : radii) {
+    if (std::abs(radius - max_radius) > 1.0e-4f) {
+      uniform = false;
+      break;
+    }
+  }
+  if (uniform) {
+    return 0u;
+  }
+  std::uint32_t flags = 0u;
+  for (std::size_t index = 0; index < radii.size(); ++index) {
+    const float ratio = std::clamp(radii[index] / max_radius, 0.0f, 1.0f);
+    const auto byte = static_cast<std::uint32_t>(ratio * 255.0f + 0.5f);
+    flags |= byte << (index * 8u);
+  }
+  return flags;
+}
+
 /**
  * GPU 实例化 2D 图元结构（精确 64 字节 = 1 个 CPU 缓存行 = 4 个 vec4）。
  * 与 Vulkan VK_VERTEX_INPUT_RATE_INSTANCE 和 DX11 D3D11_INPUT_PER_INSTANCE_DATA 完全对应。
@@ -60,7 +94,7 @@ struct alignas(16) QuadInstance {
   std::uint32_t color = 0; // location 3.x: 打包 0xAARRGGBB 颜色
   std::uint32_t radius_stroke = 0; // location 3.y: low16=radius*16, high16=stroke_width*16
   std::uint32_t type_clip = 0;     // location 3.z: low8=PrimitiveType, high16=clip_radius*16
-  std::uint32_t flags = 0;         // location 3.w: 保留标志位
+  std::uint32_t flags = 0;         // location 3.w: 非均匀圆角裁剪的四角相对半径
 };
 
 static_assert(sizeof(QuadInstance) == 64, "QuadInstance 必须精确为 64 字节以对齐单缓存行");
@@ -97,7 +131,8 @@ struct DrawBatch {
   Rect clip {};                          // 图层合成时的裁剪矩形（设备像素），仅 BeginLayer 使用
   float sigma = 0.0f;                    // 图层高斯模糊半径（像素），0 表示不模糊
   float alpha = 1.0f;                    // 图层整体不透明度
-  float clip_radius = 0.0f;              // 图层合成时的圆角裁剪半径（像素）
+  float clip_radius = 0.0f;              // 图层合成时的最大圆角裁剪半径（像素）
+  std::uint32_t clip_flags = 0;          // 图层合成时的四角相对圆角半径
   ImagePtr image {};                     // QuadImage 批次引用的图片对象
 };
 
@@ -221,22 +256,27 @@ public:
    * @param clip 图层合成时的裁剪矩形（设备像素）
    * @param sigma 高斯模糊半径（像素），0 表示不模糊
    * @param alpha 图层整体不透明度
-   * @param clip_radius 图层合成时的圆角裁剪半径（像素）
+   * @param clip_radius 图层合成时的最大圆角裁剪半径（像素）
+   * @param clip_flags 图层合成时的四角相对圆角半径
    */
   void push_begin_layer(
     const Rect &bounds,
     const Rect &clip,
     const float sigma,
     const float alpha,
-    const float clip_radius
+    const float clip_radius,
+    const std::uint32_t clip_flags
   ) {
     batches_.push_back(
-      DrawBatch { .kind = BatchKind::BeginLayer,
-                  .bounds = bounds,
-                  .clip = clip,
-                  .sigma = sigma,
-                  .alpha = alpha,
-                  .clip_radius = clip_radius }
+      DrawBatch {
+        .kind = BatchKind::BeginLayer,
+        .bounds = bounds,
+        .clip = clip,
+        .sigma = sigma,
+        .alpha = alpha,
+        .clip_radius = clip_radius,
+        .clip_flags = clip_flags,
+      }
     );
   }
 

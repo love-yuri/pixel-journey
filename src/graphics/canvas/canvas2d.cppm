@@ -118,7 +118,7 @@ public:
   /** 与当前裁剪矩形求交。 */
   void clip_rect(const Rect &rect) noexcept;
 
-  /** 使用圆角矩形裁剪后续绘制内容。 */
+  /** 使用圆角矩形裁剪后续绘制内容，与已有裁剪区域求交并按角保留圆角。 */
   void clip_rrect(const RRect &rrect) noexcept;
 
   /** 绘制矩形（填充或描边）。 */
@@ -177,15 +177,20 @@ public:
 private:
   /** 画布状态栈帧。 */
   struct State {
-    Matrix matrix = Matrix::identity(); // 局部到设备像素变换矩阵
-    Rect clip_rect {};                  // 设备像素空间裁剪矩形
-    float clip_radius = 0.0f;           // 设备像素空间圆角裁剪半径（0 表示直角裁剪）
-    float opacity = 1.0f;               // 累计图层不透明度
-    bool layer_open = false;            // 本层是否打开了需要合成回去的离屏图层
+    Matrix matrix = Matrix::identity();  // 局部到设备像素变换矩阵
+    Rect clip_rect {};                   // 设备像素空间裁剪矩形
+    ClipCornerRadii clip_radii {};       // 设备像素空间四角圆角裁剪半径（0 表示直角）
+    float opacity = 1.0f;                // 累计图层不透明度
+    bool layer_open = false;             // 本层是否打开了需要合成回去的离屏图层
   };
 
   /** 写入一个图元实例的公共裁剪信息。 */
   void fill_clip(QuadInstance &quad) const noexcept;
+
+  /** 当前四角裁剪半径中的最大值。 */
+  [[nodiscard]] float max_clip_radius() const noexcept {
+    return std::ranges::max(current_.clip_radii);
+  }
 
   /**
    * 写入一个旋转矩形或椭圆实例：bounds 存中心与半轴，uv 存由当前矩阵得到的局部坐标轴。
@@ -230,6 +235,51 @@ private:
 
 namespace yuri::graphics {
 
+/**
+ * 求交两个裁剪区域的四角圆角半径。
+ * 只有当结果角仍落在原裁剪区域的对应角上时才保留圆角，被切出的直边不继承圆角。
+ * @param old_rect 原裁剪矩形
+ * @param old_radii 原裁剪四角半径
+ * @param new_rect 新裁剪矩形
+ * @param new_radii 新裁剪四角半径
+ * @param result 两个矩形的交集
+ * @return 交集矩形的四角半径
+ */
+ClipCornerRadii intersect_clip_radii(
+  const Rect &old_rect,
+  const ClipCornerRadii &old_radii,
+  const Rect &new_rect,
+  const ClipCornerRadii &new_radii,
+  const Rect &result
+) noexcept {
+  ClipCornerRadii radii {};
+  if (result.is_empty()) {
+    return radii;
+  }
+  for (std::size_t index = 0; index < radii.size(); ++index) {
+    const bool at_left = index == 0 || index == 3;
+    const bool at_top = index == 0 || index == 1;
+    const auto keeps_corner = [&](const Rect &rect) {
+      const bool x_match = at_left ? result.left == rect.left : result.right == rect.right;
+      const bool y_match = at_top ? result.top == rect.top : result.bottom == rect.bottom;
+      return x_match && y_match;
+    };
+    const bool old_corner = keeps_corner(old_rect);
+    const bool new_corner = keeps_corner(new_rect);
+    if (old_corner && new_corner) {
+      const float old_radius = old_radii[index];
+      const float new_radius = new_radii[index];
+      radii[index] = old_radius > 0.0f && new_radius > 0.0f
+        ? std::min(old_radius, new_radius) : std::max(old_radius, new_radius);
+    } else if (old_corner) {
+      radii[index] = old_radii[index];
+    } else if (new_corner) {
+      radii[index] = new_radii[index];
+    }
+  }
+  return radii;
+}
+
 Canvas::Canvas() {
   state_stack_.reserve(32);
   tmp_fill_.reserve(256);
@@ -242,7 +292,7 @@ void Canvas::begin(const float width, const float height) {
   current_ = State {
     .matrix = Matrix::identity(),
     .clip_rect = Rect::make_wh(width, height),
-    .clip_radius = 0.0f,
+    .clip_radii = {},
     .opacity = 1.0f,
     .layer_open = false,
   };
@@ -306,8 +356,14 @@ int Canvas::save_layer(const Rect *const bounds, const Paint *const paint) {
     return count;
   }
   // 图层范围与合成裁剪都取当前裁剪矩形，其内容已被裁剪到这个范围内
+  const float clip_radius = max_clip_radius();
   draw_list_.push_begin_layer(
-    current_.clip_rect, current_.clip_rect, sigma, alpha, current_.clip_radius
+    current_.clip_rect,
+    current_.clip_rect,
+    sigma,
+    alpha,
+    clip_radius,
+    pack_clip_corner_radii(current_.clip_radii, clip_radius)
   );
   current_.layer_open = true;
   return count;
@@ -331,14 +387,22 @@ void Canvas::concat(const Matrix &matrix) noexcept {
 
 inline void Canvas::clip_rect(const Rect &rect) noexcept {
   const Rect mapped = current_.matrix.map_rect(rect);
-  current_.clip_rect = current_.clip_rect.intersect(mapped);
-  current_.clip_radius = 0.0f;
+  const Rect next = current_.clip_rect.intersect(mapped);
+  current_.clip_radii = intersect_clip_radii(
+    current_.clip_rect, current_.clip_radii, mapped, ClipCornerRadii {}, next
+  );
+  current_.clip_rect = next;
 }
 
 inline void Canvas::clip_rrect(const RRect &rrect) noexcept {
   const Rect mapped = current_.matrix.map_rect(rrect.rect);
-  current_.clip_rect = current_.clip_rect.intersect(mapped);
-  current_.clip_radius = std::max(rrect.rx, rrect.ry) * current_scale();
+  const Rect next = current_.clip_rect.intersect(mapped);
+  const float radius = std::max(rrect.rx, rrect.ry) * current_scale();
+  const ClipCornerRadii radii { radius, radius, radius, radius };
+  current_.clip_radii = intersect_clip_radii(
+    current_.clip_rect, current_.clip_radii, mapped, radii, next
+  );
+  current_.clip_rect = next;
 }
 
 void Canvas::fill_clip(QuadInstance &quad) const noexcept {
@@ -346,6 +410,7 @@ void Canvas::fill_clip(QuadInstance &quad) const noexcept {
   quad.clip_rect[1] = current_.clip_rect.top;
   quad.clip_rect[2] = current_.clip_rect.right;
   quad.clip_rect[3] = current_.clip_rect.bottom;
+  quad.flags = pack_clip_corner_radii(current_.clip_radii, max_clip_radius());
 }
 
 void Canvas::push_rotated(
@@ -391,7 +456,7 @@ void Canvas::push_rotated(
   quad.uv_rect[3] = axis1_y;
   quad.color = color;
   quad.radius_stroke = pack_radius_stroke(radius, stroke);
-  quad.type_clip = pack_type_clip(type, current_.clip_radius);
+  quad.type_clip = pack_type_clip(type, max_clip_radius());
   draw_list_.push_quad(quad);
 }
 
@@ -446,11 +511,11 @@ void Canvas::draw_round_rect(const Rect &rect, const float rx, const float ry, c
 
   const auto rs_packed = pack_radius_stroke(radius, stroke_w);
   const auto tc_packed = pack_type_clip(
-    is_stroke ? PrimitiveType::StrokedRect : PrimitiveType::FilledRect, current_.clip_radius
+    is_stroke ? PrimitiveType::StrokedRect : PrimitiveType::FilledRect, max_clip_radius()
   );
 
   // 大面积空心描边边框（无圆角裁剪时）拆成 4 条互不重叠的边带，跳过中心空洞的光栅化
-  if (is_stroke && current_.clip_radius <= 0.0f) {
+  if (is_stroke && max_clip_radius() <= 0.0f) {
     const float half_s = stroke_w * 0.5f + 1.0f;
     const float hole_pad = std::ceil(0.30f * radius + half_s + 1.0f);
     const float hx0 = mapped.left + hole_pad;
@@ -553,7 +618,7 @@ void Canvas::draw_circle(const float cx, const float cy, const float radius, con
   fill_clip(quad);
   quad.color = color;
   quad.radius_stroke = pack_radius_stroke(0.0f, stroke_w);
-  quad.type_clip = pack_type_clip(PrimitiveType::Circle, current_.clip_radius);
+  quad.type_clip = pack_type_clip(PrimitiveType::Circle, max_clip_radius());
   draw_list_.push_quad(quad);
 }
 
@@ -620,7 +685,7 @@ void Canvas::draw_line(
   quad.uv_rect[3] = p1.y;
   quad.color = color;
   quad.radius_stroke = pack_radius_stroke(0.0f, stroke_w);
-  quad.type_clip = pack_type_clip(PrimitiveType::Line, current_.clip_radius);
+  quad.type_clip = pack_type_clip(PrimitiveType::Line, max_clip_radius());
   draw_list_.push_quad(quad);
 }
 
@@ -727,7 +792,7 @@ void Canvas::draw_text_blob(
     return;
   }
 
-  const auto tc_packed = pack_type_clip(PrimitiveType::Glyph, current_.clip_radius);
+  const auto tc_packed = pack_type_clip(PrimitiveType::Glyph, max_clip_radius());
   const float sx = upright ? 1.f : m.scale_x;
   const float sy = upright ? 1.f : m.scale_y;
 
@@ -772,7 +837,7 @@ void Canvas::draw_image_rect(const ImagePtr &image, const Rect &dst, const float
   quad.uv_rect[2] = 1.0f;
   quad.uv_rect[3] = 1.0f;
   quad.color = with_alpha_f(colors::white, final_opacity);
-  quad.type_clip = pack_type_clip(PrimitiveType::Image, current_.clip_radius);
+  quad.type_clip = pack_type_clip(PrimitiveType::Image, max_clip_radius());
   draw_list_.push_image_quad(quad, image);
 }
 

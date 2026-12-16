@@ -279,7 +279,8 @@ private:
     Rect clip {};               // 合成时的裁剪矩形
     float sigma = 0.0f;         // 模糊半径（设备像素）
     float alpha = 1.0f;         // 整体不透明度
-    float clip_radius = 0.0f;   // 合成时的圆角裁剪半径
+    float clip_radius = 0.0f;   // 合成时的最大圆角裁剪半径
+    std::uint32_t clip_flags = 0; // 合成时的四角相对圆角半径
     float uv_width = 1.0f;      // 实际使用区域占纹理宽度的比例
     float uv_height = 1.0f;     // 实际使用区域占纹理高度的比例
     std::uint32_t width = 0;    // 实际使用区域的宽度
@@ -1203,6 +1204,7 @@ void Dx11DeviceCore::record_draw_list(
     instance.uv_rect[3] = layer.uv_height;
     instance.color = with_alpha_f(colors::white, layer.alpha);
     instance.type_clip = pack_type_clip(PrimitiveType::Image, layer.clip_radius);
+    instance.flags = layer.clip_flags;
 
     // 本帧首个合成实例使用 WRITE_DISCARD 换新底层块，后续合成实例使用 WRITE_NO_OVERWRITE 追加
     const auto map_mode =
@@ -1284,6 +1286,7 @@ void Dx11DeviceCore::record_draw_list(
             .sigma = batch.sigma,
             .alpha = batch.alpha,
             .clip_radius = batch.clip_radius,
+            .clip_flags = batch.clip_flags,
             .uv_width = static_cast<float>(layer_w) / static_cast<float>(slot.width),
             .uv_height = static_cast<float>(layer_h) / static_cast<float>(slot.height),
             .width = layer_w,

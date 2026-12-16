@@ -125,7 +125,7 @@ GPU                       Quad 管线（8 种 SDF 图元）· Mesh 管线（解�
 struct Canvas::State {
   Matrix matrix;     // 局部坐标到设备像素
   Rect clip_rect;    // 设备像素空间的裁剪矩形
-  float clip_radius; // 圆角裁剪半径，0 表示直角
+  ClipCornerRadii clip_radii; // 四角圆角裁剪半径，0 表示直角
   float opacity;     // 绘制内容的图层不透明度；图层的不透明度在合成时才应用，所以它恒为 1
   bool layer_open;   // 本层是否打开了需要合成的离屏图层
 };
@@ -133,8 +133,8 @@ struct Canvas::State {
 
 - **保存与恢复**：`save()` 压栈，`restore()` 弹栈并自动闭合其间打开的图层。
 - **变换**：`translate()`、`scale()`、`rotate()`、`concat()` 都是右乘到当前矩阵上。
-- **裁剪**：`clip_rect()` 与当前裁剪矩形求交；`clip_rrect()` 额外记录圆角半径。裁剪矩形写进每个实例，
-  所以裁剪不会打断合批。
+- **裁剪**：`clip_rect()` 与 `clip_rrect()` 都与当前裁剪区域求交，只为仍落在原角上的结果角保留圆角；
+  被矩形切出的直边不会按新切口重新裁圆。裁剪矩形写进每个实例，所以裁剪不会打断合批。
 - **图层**：`save_layer(bounds, paint)` 不带透明度和模糊时退化为 `save()`，否则往绘制列表里写一对
   `BeginLayer` / `EndLayer`，中间的内容画进离屏纹理，再按透明度、圆角裁剪和模糊合成回来。
   图层完全不透明度接近 0 或范围是空时，直接清空裁剪，跳过其后的全部绘制。
@@ -159,8 +159,8 @@ struct alignas(16) QuadInstance {   // 64 字节 = 1 条缓存行
   float uv_rect[4];       // 纹理坐标、线段端点，或旋转矩形和椭圆的两条局部坐标轴
   std::uint32_t color;    // 0xAARRGGBB
   std::uint32_t radius_stroke; // 低 16 位圆角半径、高 16 位描边宽度，12.4 定点
-  std::uint32_t type_clip;     // 低 8 位图元类型、高 16 位圆角裁剪半径
-  std::uint32_t flags;         // 保留，着色器不读
+  std::uint32_t type_clip;     // 低 8 位图元类型、高 16 位最大圆角裁剪半径
+  std::uint32_t flags;         // 四角非均匀时的圆角相对半径（每角 8 位），0 表示四角相等
 };
 
 struct PathVertex {                // 48 字节
