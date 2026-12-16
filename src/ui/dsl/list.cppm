@@ -120,7 +120,7 @@ private:
     const bool reached = size && height > 0 && last == size;
     if (reached && !at_end_ && options_->reach_end) {
       // 分页可能立即写回数据，避开当前布局和滚动分发。
-      auto token = std::make_shared<bool>(true);
+      const auto token = std::make_shared<bool>(true);
       pending_ = token;
       dispatcher.post([weak = std::weak_ptr(token), options = options_] {
         if (weak.lock()) options->reach_end();
