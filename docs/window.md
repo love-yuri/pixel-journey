@@ -161,6 +161,32 @@ yuri::ui::dispatcher.post_delayed(std::chrono::milliseconds(300), [&] { /* 延�
 定时任务（`yuri::timer::timeout`）的回调在后台线程执行，访问控件前照旧用 `dispatcher.post` 回到 UI 线程，
 见[动画](animation.md)。
 
+### 控件成员协程
+
+导入 `yuri.ui`，让控件公开继承 `yuri::ui::runtime::AsyncLifetime`。在 UI 线程调用
+返回 `Task<>` 的成员函数，函数会立即执行到第一个挂起点。下面的 `decode` 是不依赖控件的解码函数。
+
+```cpp
+namespace rt = yuri::ui::runtime;
+
+rt::Task<> Thumbnail::load(const std::string path) {
+  co_await rt::background();
+  auto image = decode(path);
+  co_await rt::ui_thread();
+  set_image(std::move(image));
+}
+```
+
+也可以写成 `auto image = co_await rt::async([path] { return decode(path); });`。
+后台操作完成后，协程会在 UI 线程取得返回值或重新抛出异常。
+
+- 跨挂起点使用的数据应按值传入。后台只读写独立数据，不访问控件、指向控件的引用或借用其内存的视图。
+- 框架在每次调度和恢复前检查控件的弱引用。销毁控件不会中断正在执行的工作，
+  但会阻止下次恢复。取消时帧内对象可能在后台析构。
+- 丢弃 `Task<T>` 不会取消任务。需要结果时用 `co_return` 返回，调用方在完成后通过
+  `task.result.get()` 取值或接收异常。取消对应 `std::future_errc::broken_promise`。
+  UI 线程不能阻塞等待需要它来恢复的协程。
+
 ## 从 `glfw::Window` 迁移
 
 | 旧写法 | 新写法 |

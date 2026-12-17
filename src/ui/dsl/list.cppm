@@ -123,7 +123,9 @@ private:
       const auto token = std::make_shared<bool>(true);
       pending_ = token;
       dispatcher.post([weak = std::weak_ptr(token), options = options_] {
-        if (weak.lock()) options->reach_end();
+        if (weak.lock()) {
+          options->reach_end();
+        }
       });
     }
     if (!reached) pending_.reset();

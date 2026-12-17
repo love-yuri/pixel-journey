@@ -2923,6 +2923,173 @@ void test_dispatcher_wakes_from_other_thread() {
   require(!yuri::ui::dispatcher.process_pending(), "没有任务时返回假");
 }
 
+/** 验证后台只使用参数快照，控件销毁后跳过运行中和已投递任务的 UI 回调。 */
+void test_async_lifetime() {
+  struct Row final : Widget, ui::runtime::AsyncLifetime {};
+
+  auto row = std::make_unique<Row>();
+  int result = 0;
+  bool on_ui_thread = false;
+  auto task = row->run_async_then(
+    [](std::unique_ptr<int> value, const int delta) {
+      if (dispatcher.on_ui_thread()) throw std::runtime_error("后台工作在 UI 线程执行");
+      *value += delta;
+      return value;
+    },
+    [&](std::unique_ptr<int> value) {
+      on_ui_thread = dispatcher.on_ui_thread();
+      result = *value;
+    },
+    std::make_unique<int>(40),
+    2
+  );
+  task.get();
+  require(result == 0, "后台任务完成后等待 UI 线程处理结果");
+  dispatcher.process_pending();
+  require(on_ui_thread && result == 42, "支持多个参数和只能移动的结果");
+
+  // 已进入 UI 队列的任务也必须在实际执行时检查存活标记。
+  row->post_ui([&] {
+    ++result;
+  });
+  row
+    ->run_async_then(
+      [] {},
+      [&] {
+        ++result;
+      }
+    )
+    .get();
+  row.reset();
+  dispatcher.process_pending();
+  require(result == 42, "行销毁后跳过已排队的两种 UI 回调");
+
+  // 确保任务已经开始，再销毁行并允许后台工作结束。
+  row = std::make_unique<Row>();
+  std::latch started(1);
+  std::latch resume(1);
+  auto pending = row->run_async_then(
+    [&] {
+      started.count_down();
+      resume.wait();
+      return 1;
+    },
+    [&](const int value) {
+      result += value;
+    }
+  );
+  started.wait();
+  row.reset();
+  resume.count_down();
+  pending.get();
+  dispatcher.process_pending();
+  require(result == 42, "后台工作不会延长控件的存活时间");
+}
+
+/** 用控件成员协程验证调度和销毁时的行为。 */
+struct CoroutineRow final : Widget, ui::runtime::AsyncLifetime {
+  int value = 0; // 仅在 UI 线程更新
+
+  /**
+   * 连续切换线程并传递只能移动的结果。
+   * @param input 独立于控件的输入
+   */
+  ui::runtime::Task<int> load(const int input) {
+    co_await ui::runtime::background();
+    if (dispatcher.on_ui_thread()) throw std::runtime_error("未切换到后台");
+    const int next = input + 1;
+    co_await ui::runtime::ui_thread();
+    if (!dispatcher.on_ui_thread()) throw std::runtime_error("未回到 UI 线程");
+    auto result = co_await ui::runtime::async([next] {
+      if (dispatcher.on_ui_thread()) throw std::runtime_error("异步工作在 UI 线程执行");
+      return std::make_unique<int>(next + 1);
+    });
+    if (!dispatcher.on_ui_thread()) throw std::runtime_error("异步工作未返回 UI 线程");
+    value = *result;
+    co_return value;
+  }
+
+  /** 通过 co_await 传递无返回值任务的异常。 */
+  ui::runtime::Task<> fail() {
+    co_await ui::runtime::async([] {
+      throw std::runtime_error("后台异常");
+    });
+  }
+
+  /**
+   * 让协程在控件销毁时持有一个可观察的资源。
+   * @param token 用来检查帧是否释放的标记
+   * @param resumed 记录是否错误地恢复了已取消的协程
+   */
+  ui::runtime::Task<> wait_for_ui(std::shared_ptr<int> token, bool &resumed) {
+    co_await ui::runtime::ui_thread();
+    resumed = *token != 0;
+  }
+
+  /**
+   * 模拟下载进行中时用户滚走当前行。
+   * @param started 通知测试线程后台工作已经开始
+   * @param finish 允许后台工作结束
+   */
+  ui::runtime::Task<> download(std::latch &started, std::latch &finish) {
+    co_await ui::runtime::background();
+    started.count_down();
+    finish.wait();
+    co_await ui::runtime::ui_thread();
+  }
+};
+
+/** 等待协程完成时持续处理 UI 队列，避免在 UI 线程阻塞等待自身。 */
+void test_coroutine_task() {
+  using namespace std::chrono_literals;
+  auto row = std::make_unique<CoroutineRow>();
+  auto loaded = row->load(40);
+  auto failed = row->fail();
+  require(row->value == 0, "挂起后等待 UI 事件循环恢复");
+  const auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (loaded.result.wait_for(0s) != std::future_status::ready
+         || failed.result.wait_for(0s) != std::future_status::ready) {
+    if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("协程调度超时");
+    if (!dispatcher.process_pending()) std::this_thread::yield();
+  }
+  require(loaded.result.get() == 42 && row->value == 42, "线程切换、自动返回及 co_return");
+  bool propagated = false;
+  try {
+    failed.result.get();
+  } catch (const std::runtime_error &error) {
+    propagated = std::string_view(error.what()) == "后台异常";
+  }
+  require(propagated, "后台异常随任务结果返回");
+
+  bool resumed = false;
+  auto token = std::make_shared<int>(1);
+  auto cancelled = row->wait_for_ui(token, resumed);
+  row.reset();
+  require(token.use_count() == 2, "挂起的协程持有参数副本");
+  dispatcher.process_pending();
+  require(!resumed && token.use_count() == 1, "控件销毁后跳过恢复并释放协程帧");
+  require(cancelled.result.wait_for(0s) == std::future_status::ready, "取消后结果不再等待");
+  bool broken = false;
+  try {
+    cancelled.result.get();
+  } catch (const std::future_error &error) {
+    broken = error.code() == std::future_errc::broken_promise;
+  }
+  require(broken, "结果接收方能区分取消与正常完成");
+
+  std::latch started(1);
+  std::latch finish(1);
+  row = std::make_unique<CoroutineRow>();
+  auto download = row->download(started, finish);
+  started.wait();
+  row.reset();
+  finish.count_down();
+  require(
+    download.result.wait_for(5s) == std::future_status::ready,
+    "控件在后台工作期间销毁时，无需等待 UI 队列即可释放帧"
+  );
+}
+
 /** 验证控件发起的动画每推进一帧都向所属宿主请求重绘，结束后不再请求。 */
 void test_animation_requests_redraw_for_host() {
   float value = 0.f; // 先于动画作用域构造，晚于它销毁
@@ -3626,6 +3793,8 @@ constexpr std::array kTestCases {
   TestCase { "dispatcher_wakes",
              "其他线程投递任务唤醒事件循环",
              test_dispatcher_wakes_from_other_thread },
+  TestCase { "async_lifetime", "控件异步任务的生命周期", test_async_lifetime },
+  TestCase { "coroutine_task", "控件协程调度和取消", test_coroutine_task },
   TestCase { "animation_redraw",
              "动画向所属宿主请求重绘",
              test_animation_requests_redraw_for_host },

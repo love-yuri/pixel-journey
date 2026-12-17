@@ -5,3 +5,5 @@
 export module yuri.ui.runtime;
 
 export import :dispatcher;
+export import :async_lifetime;
+export import :task;
