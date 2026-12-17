@@ -8,6 +8,7 @@ export module yuri.test.graphics;
 
 import std;
 import yuri.graphics;
+import yuri.ui.components;
 import yuri.ui.render;
 import yuri.core;
 
@@ -763,7 +764,60 @@ void test_multi_upload() {
   }
 }
 
-/** 圆角裁剪被外层矩形裁掉顶部时，只剩未受影响的底角保持圆角，不能把顶部切口也裁圆。 */
+/** 圆角图片在小数坐标下仍要保留轮廓外侧的部分覆盖，圆弧也要覆盖擦过的像素。 */
+void test_rounded_image_coverage() {
+  Surface surface(64, 32);
+  const std::array<std::uint8_t, 4> white { 255, 255, 255, 255 };
+  const auto image = Image::from_rgba(1, 1, white, true);
+  surface.draw([&](Canvas *canvas) {
+    const auto draw_image = [&](const Rect &rect, const float radius) {
+      canvas->save();
+      canvas->clip_rrect(RRect::make_rect_xy(rect, radius, radius));
+      canvas->draw_image_rect(image, rect);
+      canvas->restore();
+    };
+    draw_image(Rect::make_xywh(3.75f, 3.75f, 24.5f, 24.5f), 12.25f);
+    draw_image(Rect::make_xywh(36, 4, 24, 24), 6.0f);
+  });
+  surface.readback();
+  for (const auto edge : { 3u, 28u }) {
+    const auto alpha = surface.alpha(15, edge);
+    require(alpha >= 58 && alpha <= 65, "圆形头像的上下边缘保留约四分之一像素的覆盖");
+    require(surface.alpha(edge, 15) == alpha, "圆形头像的四边覆盖一致");
+  }
+  require(surface.alpha(15, 2) == 0 && surface.alpha(15, 4) == 255, "仅轮廓边缘部分透明");
+  // 半径 6 的左上圆弧在局部像素 (2, 0) 内占约 3.18% 的面积。
+  const auto corner = surface.alpha(38, 4);
+  require(corner >= 6 && corner <= 10, "圆弧擦过像素角时仍有覆盖");
+}
+
+/** 头像加载后，白色图片边缘应直接与黑色外环混合，不应透出红色占位底。 */
+void test_avatar_edge() {
+  Surface surface(28, 28);
+  ui::components::Avatar avatar(28, 2);
+  avatar.set_geometry(0, 0, 28, 28);
+  avatar.set_colors(colors::black, 0xFFFF0000, colors::white);
+  const auto draw = [&] {
+    avatar.update_layout();
+    surface.draw([&](Canvas *canvas) {
+      avatar.render(canvas);
+    });
+    surface.readback();
+  };
+  const std::array<std::uint8_t, 4> white { 255, 255, 255, 255 };
+  avatar.set_image(Image::from_rgba(1, 1, white, true));
+  draw();
+  const auto edge = surface.pixel(6, 4);
+  require(
+    color_red(edge) == color_green(edge) && color_red(edge) > 0 && color_red(edge) < 255,
+    "头像轮廓没有占位色残留"
+  );
+  avatar.set_image(nullptr);
+  draw();
+  require(surface.pixel(14, 14) == 0xFFFF0000, "清空头像后恢复占位底");
+}
+
+/** 外层矩形裁掉的边保持直线，未受影响的角仍保持圆角。 */
 void test_clipped_round_clip() {
   Surface surface(40, 40);
   std::vector<std::uint8_t> pixels(20 * 20 * 4);
@@ -782,6 +836,16 @@ void test_clipped_round_clip() {
   require(surface.alpha(11, 15) == 255, "被裁掉的顶角不能按新切口圆角化");
   require(surface.alpha(20, 29) == 255, "底部中间仍绘制图片");
   require(surface.alpha(11, 29) == 0, "未受外层裁剪影响的底角仍保持圆角");
+
+  surface.draw([&](Canvas *canvas) {
+    canvas->clip_rect(Rect::make_xywh(15.75f, 0, 24, 40));
+    const auto rect = Rect::make_xywh(10, 10, 20, 20);
+    canvas->clip_rrect(RRect::make_rect_xy(rect, 6, 6));
+    canvas->draw_image_rect(image, rect);
+  });
+  surface.readback();
+  require(surface.alpha(15, 20) == 0, "抗锯齿不能越过外层矩形的硬切口");
+  require(surface.alpha(16, 29) == 255 && surface.alpha(29, 29) == 0, "只保留右下圆角");
 }
 
 /** 新字形写入图集后，已上传的字形仍保持逐像素一致。 */
@@ -820,6 +884,8 @@ constexpr std::array kTestCases {
   TestCase { "jpeg_decode", test_jpeg_decode },
   TestCase { "mipmap_chain", test_mipmap_chain },
   TestCase { "image_rows", test_image_rows },
+  TestCase { "rounded_image_coverage", test_rounded_image_coverage },
+  TestCase { "avatar_edge", test_avatar_edge },
   TestCase { "clipped_round_clip", test_clipped_round_clip },
   TestCase { "multi_upload", test_multi_upload },
   TestCase { "glyph_updates", test_glyph_updates },

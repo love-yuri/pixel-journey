@@ -92,6 +92,8 @@ Avatar::Avatar(const float diameter, const float ring_width, Widget *parent) :
 }
 
 void Avatar::set_image(ImagePtr image) const {
+  // 图片与占位底使用同一圆弧，叠画会让边缘混入占位色。
+  surface_->set_visible(!image);
   image_->set_visible(static_cast<bool>(image));
   image_->set_image(std::move(image));
 }
