@@ -164,12 +164,12 @@ yuri::ui::dispatcher.post_delayed(std::chrono::milliseconds(300), [&] { /* 延�
 ### 控件成员协程
 
 导入 `yuri.ui`，让控件公开继承 `yuri::ui::runtime::AsyncLifetime`。在 UI 线程调用
-返回 `Task<>` 的成员函数，函数会立即执行到第一个挂起点。下面的 `decode` 是不依赖控件的解码函数。
+返回 `DetachedTask` 或 `Task<T>` 的成员函数，函数会立即执行到第一个挂起点。下面的 `decode` 是不依赖控件的解码函数。
 
 ```cpp
 namespace rt = yuri::ui::runtime;
 
-rt::Task<> Thumbnail::load(const std::string path) {
+rt::DetachedTask Thumbnail::load(const std::string path) {
   co_await rt::background();
   auto image = decode(path);
   co_await rt::ui_thread();
@@ -177,8 +177,9 @@ rt::Task<> Thumbnail::load(const std::string path) {
 }
 ```
 
-也可以写成 `auto image = co_await rt::async([path] { return decode(path); });`。
-后台操作完成后，协程会在 UI 线程取得返回值或重新抛出异常。
+无需等待结果时用 `DetachedTask`，它省去结果共享状态，未捕获异常会写入日志。
+每次挂起时由可移动的 `PendingTask` 独占帧，恢复前移交所有权，取消时自动释放。
+工作线程通过 `thread_manager->post()` 接收无返回值任务。
 
 - 跨挂起点使用的数据应按值传入。后台只读写独立数据，不访问控件、指向控件的引用或借用其内存的视图。
 - 框架在每次调度和恢复前检查控件的弱引用。销毁控件不会中断正在执行的工作，

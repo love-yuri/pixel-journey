@@ -6,8 +6,7 @@ import yuri.utils;
 
 export namespace yuri::ui::runtime {
 
-template <typename T>
-struct Task;
+struct TaskPromise;
 
 /**
  * 为控件提供随实例销毁而失效的异步任务。
@@ -45,8 +44,7 @@ protected:
   ~AsyncLifetime() = default;
 
 private:
-  template <typename T>
-  friend struct Task;
+  friend struct TaskPromise;
 
   std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(true); // 仅控件持有强引用
 };
