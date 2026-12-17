@@ -230,7 +230,7 @@ void Timer::core_task() {
       }
       lock.unlock();
       // 直接丢给线程池 本代码不处理堆积情况
-      thread_manager->addTask([function = std::move(function)] {
+      thread_manager->post([function = std::move(function)] {
         (*function)();
       });
     } else {
