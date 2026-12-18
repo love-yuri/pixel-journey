@@ -1,7 +1,9 @@
 module;
 #define VULKAN_HPP_NO_EXCEPTIONS
 // 按操作系统启用对应的窗口系统集成接口：Linux 只有 Wayland，Windows 是 Win32
-#ifdef __linux__
+#ifdef __ANDROID__
+#define VK_USE_PLATFORM_ANDROID_KHR
+#elifdef __linux__
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #elifdef _WIN32
 #define NOMINMAX
@@ -47,6 +49,11 @@ using ::wl_display;
 using ::wl_surface;
 using vk::KHRWaylandSurfaceExtensionName;
 using vk::WaylandSurfaceCreateInfoKHR;
+#endif
+#ifdef VK_USE_PLATFORM_ANDROID_KHR
+using ::ANativeWindow;
+using vk::KHRAndroidSurfaceExtensionName;
+using vk::AndroidSurfaceCreateInfoKHR;
 #endif
 #if defined(VK_USE_PLATFORM_WIN32_KHR)
 using ::HINSTANCE;

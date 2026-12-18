@@ -8,8 +8,12 @@ import :core;
 
 export namespace vk::defaults {
 
-// 使用的vulkan版本/
+// 使用的vulkan版本；Android 设备可能只支持到 1.3
+#ifdef __ANDROID__
+constexpr auto vulkan_api_version = makeVersion(1, 3, 0);
+#else
 constexpr auto vulkan_api_version = makeVersion(1, 4, 0);
+#endif
 
 // debug 扩展名称
 constexpr auto vulkan_debug_extension_name = EXTDebugUtilsExtensionName;
@@ -30,10 +34,13 @@ constexpr auto default_surface_color_space = ColorSpaceKHR::eSrgbNonlinear; // �
  * 这里不能判断 VK_USE_PLATFORM_* 宏：它们只在 :core 的全局模块片段里存在。
  */
 constexpr std::array surface_instance_extensions = {
-#if defined(__linux__)
+#ifdef __ANDROID__
+  KHRSurfaceExtensionName,
+  KHRAndroidSurfaceExtensionName,
+#elifdef __linux__
   KHRSurfaceExtensionName,
   KHRWaylandSurfaceExtensionName,
-#elif defined(_WIN32)
+#elifdef _WIN32
   KHRSurfaceExtensionName,
   KHRWin32SurfaceExtensionName,
 #else

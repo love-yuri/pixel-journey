@@ -1,6 +1,7 @@
 export module yuri.ui.dsl:component;
 
 import std;
+import yuri.compat;
 import :base;
 import yuri.ui.core;
 

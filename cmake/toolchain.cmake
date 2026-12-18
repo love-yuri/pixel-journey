@@ -25,6 +25,6 @@ if (WIN32)
   set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
 
   message(STATUS "Windows 工具链已配置")
-else ()
+elseif (NOT ANDROID)
   set(CMAKE_CXX_COMPILER "clang++" CACHE STRING "C++ 编译器")
 endif()

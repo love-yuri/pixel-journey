@@ -5,6 +5,7 @@
 export module yuri.utils:timer;
 
 import std;
+import yuri.compat;
 import :thread_pool;
 import yuri.log;
 

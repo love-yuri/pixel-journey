@@ -4,6 +4,7 @@
 export module yuri.core;
 
 export import :signal;
+export import yuri.compat;
 export import :type_traits;
 export import :service_collection;
 export import yuri.profiling;

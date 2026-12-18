@@ -5,6 +5,7 @@
 export module yuri.core:signal;
 
 import std;
+import yuri.compat;
 
 namespace yuri {
 

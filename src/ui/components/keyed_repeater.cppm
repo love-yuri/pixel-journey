@@ -5,6 +5,7 @@
 export module yuri.ui.components:keyed_repeater;
 
 import std;
+import yuri.compat;
 import yuri.ui.core;
 import yuri.graphics.types;
 import yuri.ui.layout.core;

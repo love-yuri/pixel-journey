@@ -6,7 +6,7 @@ module;
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
 #include FT_STROKER_H
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
 #include <fontconfig/fontconfig.h>
 #endif
 export module yuri.graphics.text:freetype;
@@ -69,7 +69,28 @@ constexpr auto kStrokerJoinRound = FT_STROKER_LINEJOIN_ROUND;            // ÊèèË
 namespace yuri::graphics::ft {
 
 std::string find_system_font_path(const bool prefer_bold) {
-#ifdef __linux__
+#ifdef __ANDROID__
+  const std::array<const char *, 5> bold_candidates = {
+    "/system/fonts/NotoSansSC-Bold.otf",
+    "/system/fonts/NotoSansCJK-Bold.ttc",
+    "/system/fonts/NotoSansCJKsc-Bold.otf",
+    "/system/fonts/NotoSansCJK-Regular.ttc",
+    "/system/fonts/Roboto-Bold.ttf"
+  };
+  const std::array<const char *, 5> regular_candidates = {
+    "/system/fonts/NotoSansSC-Regular.otf",
+    "/system/fonts/NotoSansCJK-Regular.ttc",
+    "/system/fonts/NotoSansCJKsc-Regular.otf",
+    "/system/fonts/Roboto-Regular.ttf",
+    "/system/fonts/NotoSansCJK-Regular.ttc"
+  };
+  for (const auto *const candidate : prefer_bold ? bold_candidates : regular_candidates) {
+    if (std::filesystem::exists(candidate)) {
+      return candidate;
+    }
+  }
+  return {};
+#elifdef __linux__
   FcConfig *const config = FcInitLoadConfigAndFonts();
   if (config == nullptr) {
     return {};

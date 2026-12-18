@@ -369,6 +369,9 @@ constexpr std::string_view kDefaultFontPath =
   R"(C:\Users\love-yuri\AppData\Local\Microsoft\Windows\Fonts\MapleMono-NF-CN-Medium.ttf)";
 constexpr std::string_view kBoldFontPath =
   R"(C:\Users\love-yuri\AppData\Local\Microsoft\Windows\Fonts\MapleMono-NF-CN-SemiBold.ttf)";
+#elifdef __ANDROID__
+constexpr std::string_view kDefaultFontPath = "/system/fonts/NotoSansSC-Regular.otf";
+constexpr std::string_view kBoldFontPath = "/system/fonts/NotoSansSC-Bold.otf";
 #else
 constexpr std::string_view kDefaultFontPath = "/usr/share/fonts/maple/MapleMonoNL-NF-CN-Medium.ttf";
 constexpr std::string_view kBoldFontPath = "/usr/share/fonts/maple/MapleMonoNL-NF-CN-SemiBold.ttf";

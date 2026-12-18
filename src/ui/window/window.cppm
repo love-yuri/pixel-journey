@@ -25,6 +25,12 @@ using platform::WindowHints; // 窗口样式
 
 class Window;
 
+/** 当前平台是否支持同时打开多个顶层窗口。 */
+[[nodiscard]] bool supports_multiple_windows() noexcept {
+  const auto *const display = platform::default_display();
+  return display != nullptr && display->supports_multiple_windows();
+}
+
 /**
  * 获取全部尚未释放的窗口，按创建顺序排列。
  * @return 窗口列表
@@ -187,7 +193,7 @@ protected:
 
 private:
   /**
-   * 构造函数里建立原生窗口、交换链和性能统计。
+   * 构造函数里建立原生窗口、交换链和性能统计；Android 等待原生表面就绪。
    * @param width 初始内容宽度
    * @param height 初始内容高度
    * @param title 窗口标题
@@ -200,9 +206,13 @@ private:
     const WindowHints &hints
   );
 
+  /** 为当前原生窗口表面创建交换链。 */
+  void create_swapchain();
+
   std::unique_ptr<platform::NativeWindow> native_;           // 原生窗口
   std::unique_ptr<rhi::Swapchain> swapchain_;                // 后端无关的 RHI 交换链
   Color background_ = colors::white;                         // 背景色
+  bool transparent_ = false;                                 // 是否创建透明交换链
   std::chrono::steady_clock::time_point frame_requested_at_; // 请求帧回调的时刻
   std::chrono::steady_clock::time_point retry_at_;           // 可以重试取帧缓冲的最早时刻
   bool swapchain_outdated_ = true;                           // 帧缓冲尺寸或缩放变化后需要重建交换链
@@ -296,6 +306,7 @@ void Window::create_resources(
     throw std::runtime_error("创建窗口需要平台连接，请先调用 Application::init()");
   }
   background_ = hints.transparent ? colors::transparent : colors::white;
+  transparent_ = hints.transparent;
   const platform::WindowDesc desc {
     .title = title,
     .width = width,
@@ -306,18 +317,24 @@ void Window::create_resources(
   // 内容缩放的初值取自原生窗口。Wayland 的缩放随后由合成器告知；Win32 在窗口创建时没有缩放事件，
   // 不在这里读取的话，缩放不为 1 的显示器上内容不会随帧缓冲一起放大
   on_scale_changed(native_->scale());
+  if (native_->native_handle().kind != platform::NativeWindowHandle::Kind::None) {
+    create_swapchain();
+  }
+  profiling::render_stats->add_window(this, title);
+  window_registry.push_back(this);
+}
+
+void Window::create_swapchain() {
   const auto [pixel_width, pixel_height] = native_->pixel_size();
   swapchain_ = rhi::default_device().create_swapchain(
     {
       native_->native_handle(),
       pixel_width,
       pixel_height,
-      hints.transparent,
+      transparent_,
       rhi::PresentMode::Fifo,
     }
   );
-  profiling::render_stats->add_window(this, title);
-  window_registry.push_back(this);
 }
 
 void Window::show() {
@@ -409,10 +426,14 @@ bool Window::render_frame(const bool pace) {
   const auto frame_started = yuri::profiling::now_microseconds();
   const bool had_layout_work = content().is_layout_dirty();
 
-  // 内容尺寸或缩放变化后先让交换链跟上帧缓冲
+  // 原生窗口就绪后按当前帧缓冲尺寸创建交换链；窗口表面更换时也会走到这里
+  if (native_ == nullptr || !native_->is_ready()) return false;
   const auto [pixel_width, pixel_height] = native_->pixel_size();
   if (pixel_width == 0 || pixel_height == 0) return false;
-  if (
+  if (swapchain_ == nullptr) {
+    create_swapchain();
+    swapchain_outdated_ = false;
+  } else if (
     swapchain_outdated_ || pixel_width != swapchain_->width()
     || pixel_height != swapchain_->height()
   ) {
@@ -456,6 +477,10 @@ bool Window::render_frame(const bool pace) {
   canvas->clear(background_);
   // 控件树和覆盖层使用逻辑像素，缩放不为 1 时整体映射到帧缓冲像素
   canvas->save();
+  if (const auto rect = native_->content_rect()) {
+    canvas->translate(rect->x, rect->y);
+    canvas->clip_rect(Rect::make_wh(rect->width, rect->height));
+  }
   if (const float content_scale = scale(); content_scale != 1.f) {
     canvas->scale(content_scale, content_scale);
   }
@@ -520,6 +545,10 @@ void Window::on_resize(const std::uint32_t width, const std::uint32_t height) {
   swapchain_outdated_ = true;
   // 尺寸变化后立即重画，不等上一次帧回调，避免合成器拉伸旧画面
   frame_pending_ = false;
+  // 零尺寸表示原生表面暂时不可用（例如 Android 进入后台），释放依赖表面资源的交换链
+  if (native_ && native_->native_handle().kind == platform::NativeWindowHandle::Kind::None) {
+    swapchain_.reset();
+  }
 }
 
 void Window::on_scale_changed(const float scale) {

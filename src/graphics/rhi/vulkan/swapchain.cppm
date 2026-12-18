@@ -120,13 +120,15 @@ namespace yuri::graphics::rhi::vulkan {
 vk::SurfaceKHR create_surface(const vk::Instance &instance, const NativeWindowHandle &handle) {
   switch (handle.kind) {
     case NativeWindowHandle::Kind::Wayland: {
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
       if (handle.display == nullptr || handle.surface == nullptr) {
         throw std::runtime_error("创建 Vulkan Surface 失败: Wayland 句柄不完整");
       }
-      const vk::WaylandSurfaceCreateInfoKHR info { {},
-                                                   static_cast<vk::wl_display *>(handle.display),
-                                                   static_cast<vk::wl_surface *>(handle.surface) };
+      const vk::WaylandSurfaceCreateInfoKHR info {
+        {},
+        static_cast<vk::wl_display *>(handle.display),
+        static_cast<vk::wl_surface *>(handle.surface),
+      };
       return vk::check_vk_result(
         instance.createWaylandSurfaceKHR(info), "创建 Wayland Vulkan Surface"
       );
@@ -134,8 +136,23 @@ vk::SurfaceKHR create_surface(const vk::Instance &instance, const NativeWindowHa
       break;
 #endif
     }
+    case NativeWindowHandle::Kind::Android: {
+#ifdef __ANDROID__
+      if (handle.window == nullptr) {
+        throw std::runtime_error("创建 Vulkan Surface 失败: Android 句柄不完整");
+      }
+      const vk::AndroidSurfaceCreateInfoKHR info {
+        {}, static_cast<vk::ANativeWindow *>(handle.window)
+      };
+      return vk::check_vk_result(
+        instance.createAndroidSurfaceKHR(info), "创建 Android Vulkan Surface"
+      );
+#else
+      break;
+#endif
+    }
     case NativeWindowHandle::Kind::Win32: {
-#if defined(_WIN32)
+#ifdef _WIN32
       if (handle.instance == nullptr || handle.window == nullptr) {
         throw std::runtime_error("创建 Vulkan Surface 失败: Win32 句柄不完整");
       }
@@ -200,6 +217,13 @@ void VulkanSwapchain::create_resources() {
   auto &dev = ctx.logic_device;
 
   const auto caps = ctx.get_surface_capabilities(surface_);
+  auto pre_transform = caps.currentTransform;
+#ifdef __ANDROID__
+  // Android 横屏窗口由合成器处理屏幕旋转。
+  if (caps.supportedTransforms & vk::SurfaceTransformFlagBitsKHR::eIdentity) {
+    pre_transform = vk::SurfaceTransformFlagBitsKHR::eIdentity;
+  }
+#endif
   constexpr auto kUint32Max = std::numeric_limits<std::uint32_t>::max();
   if (caps.currentExtent.width != kUint32Max && caps.currentExtent.height != kUint32Max) {
     extent_ = caps.currentExtent;
@@ -231,8 +255,8 @@ void VulkanSwapchain::create_resources() {
 
   const auto vk_present = select_present_mode();
   const vk::detail::swapchain_create_info create_info {
-    surface_,        img_count,  format_, chosen.colorSpace, extent_, caps.currentTransform,
-    composite_alpha, vk_present,
+    surface_, img_count,     format_,         chosen.colorSpace,
+    extent_,  pre_transform, composite_alpha, vk_present,
   };
   swapchain_ = vk::check_vk_result(dev.createSwapchainKHR(create_info), "创建 Swapchain");
 
@@ -499,6 +523,11 @@ bool VulkanSwapchain::end_frame(const bool enable_gpu_timing) {
   const auto started = profiling::now_microseconds();
   const auto present_res = ctx.queue.presentKHR(&present_info);
   counters_.present_us = static_cast<std::uint32_t>(profiling::now_microseconds() - started);
+#ifdef __ANDROID__
+  // 合成器自行旋转时可能每帧返回 Suboptimal，画面仍然有效。
+  if (present_res == vk::Result::eSuboptimalKHR) return false;
+  suboptimal_ = false;
+#endif
   if (present_res == vk::Result::eErrorOutOfDateKHR || present_res == vk::Result::eSuboptimalKHR) {
     return true;
   }

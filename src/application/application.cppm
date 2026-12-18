@@ -12,7 +12,9 @@ import yuri.ui.animation;
 import yuri.ui.runtime;
 import yuri.profiling;
 import yuri.platform;
-#ifdef __linux__
+#ifdef __ANDROID__
+import yuri.platform.android;
+#elifdef __linux__
 import yuri.platform.wayland;
 #elifdef _WIN32
 import yuri.platform.win32;
@@ -22,13 +24,22 @@ using namespace yuri::profiling;
 
 namespace yuri {
 
+/** 应用启动选项，平台不支持的选项会被忽略。 */
+export struct ApplicationOptions {
+  bool hide_status_bar = false; // 是否隐藏系统状态栏
+};
+
 /**
  * 创建当前平台的事件循环后端。
+ * @param options 应用启动选项
  * @return 平台连接
  * @throws std::runtime_error 当前平台没有后端，或无法连接显示服务
  */
-std::unique_ptr<platform::Display> create_display_backend() {
-#ifdef __linux__
+std::unique_ptr<platform::Display>
+create_display_backend([[maybe_unused]] const ApplicationOptions &options) {
+#ifdef __ANDROID__
+  return platform::android::connect(options.hide_status_bar);
+#elifdef __linux__
   return platform::wayland::connect();
 #elifdef _WIN32
   return platform::win32::connect();
@@ -42,9 +53,10 @@ public:
   /**
    * 连接平台显示服务，并让 UI 任务能够唤醒事件循环。
    * 必须在创建窗口之前、在运行事件循环的线程上调用。
+   * @param options 应用启动选项
    * @throws std::runtime_error 无法连接显示服务
    */
-  static void init();
+  static void init(const ApplicationOptions &options = {});
 
   /**
    * 运行事件循环，直到全部窗口关闭或调用 quit()。
@@ -60,6 +72,11 @@ public:
 
   /** 请求事件循环退出。 */
   static void quit();
+
+  /**
+   * 窗口销毁后，桌面端等待后台任务退出，Android 释放平台连接供 Activity 重建。
+   */
+  static void shutdown();
 
   /** 获取平台连接；init() 之前为空。 */
   [[nodiscard]] platform::Display *display() const noexcept {
@@ -89,13 +106,13 @@ Application *Application::instance() {
   return instance;
 }
 
-void Application::init() {
+void Application::init(const ApplicationOptions &options) {
   auto *const app = instance();
   if (app->display_ != nullptr) {
     return;
   }
   frame_clock.update();
-  app->display_ = create_display_backend();
+  app->display_ = create_display_backend(options);
   platform::set_default_display(app->display_.get());
   // UI 任务可能来自任何线程，投递后要能唤醒阻塞中的事件循环
   ui::dispatcher.set_wake(app->display_.get());
@@ -111,6 +128,18 @@ void Application::quit() {
   if (app->display_ != nullptr) {
     app->display_->wake();
   }
+}
+
+void Application::shutdown() {
+#ifdef __ANDROID__
+  auto *const app = instance();
+  ui::dispatcher.set_wake(nullptr);
+  platform::set_default_display(nullptr);
+  app->display_.reset();
+  app->quit_requested_ = false;
+#else
+  thread_manager->shutdown();
+#endif
 }
 
 std::optional<std::chrono::milliseconds> Application::next_wakeup() noexcept {

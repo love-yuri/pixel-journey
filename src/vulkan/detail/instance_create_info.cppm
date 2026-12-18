@@ -67,11 +67,13 @@ struct instance_create_info : InstanceCreateInfo {
    */
   instance_create_info() {
     if constexpr (yuri::is_debug_mode) {
-      /// 启用 validation layer 数量
+#ifndef __ANDROID__
+      // Android 设备通常不提供 Khronos validation layer，Debug 构建也不启用
       enabledLayerCount = 1;
 
       /// 添加调试扩展（如 VK_EXT_debug_utils）
       extensions.push_back(defaults::vulkan_debug_extension_name);
+#endif
 
       /// 输出当前环境所需的 Instance extensions（调试用）
       yuri::info("窗口系统所需的 Instance extensions: {}", extensions.size());

@@ -44,6 +44,11 @@ public:
   /** 连接是否仍然可用；显示服务断开后为假，事件循环应随之退出。 */
   [[nodiscard]] virtual bool is_alive() const noexcept = 0;
 
+  /** 当前平台是否支持同时创建多个顶层窗口。 */
+  [[nodiscard]] virtual bool supports_multiple_windows() const noexcept {
+    return true;
+  }
+
   /**
    * 创建原生窗口。
    * @param desc 窗口描述

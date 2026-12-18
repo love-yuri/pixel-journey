@@ -32,7 +32,7 @@ message(STATUS "expat version: ${expat_VERSION}")
 # ----------------------------------------------------------------------------
 # Fontconfig (Linux 系统字体回退)
 # ----------------------------------------------------------------------------
-if(UNIX)
+if(UNIX AND NOT ANDROID)
     find_package(Fontconfig REQUIRED)
     list(APPEND THIRD_PARTY_LIBS Fontconfig::Fontconfig)
     message(STATUS "Fontconfig version: ${Fontconfig_VERSION}")

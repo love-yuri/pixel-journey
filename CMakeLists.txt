@@ -33,6 +33,10 @@ target_sources(yuri_lib
     ${CPPM_MODULES}
 )
 set_property(TARGET yuri_lib PROPERTY CXX_SCAN_FOR_MODULES ON)
+if(ANDROID)
+  target_include_directories(yuri_lib PRIVATE "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue")
+  target_link_libraries(yuri_lib PUBLIC android log)
+endif()
 
 # 包含编译器选项
 include(cmake/compiler_options.cmake)

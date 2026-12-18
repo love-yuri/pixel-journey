@@ -2,8 +2,12 @@
 file(GLOB_RECURSE CPPM_MODULES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cppm
 )
+
 # 平台与渲染后端只在对应的系统上编译
-if(NOT LINUX)
+if(NOT ANDROID)
+    list(FILTER CPPM_MODULES EXCLUDE REGEX ".*/src/platform/android/.*\\.cppm$")
+endif()
+if(NOT LINUX OR ANDROID)
     list(REMOVE_ITEM CPPM_MODULES "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/wayland/wayland.cppm")
 endif()
 if(NOT WIN32)

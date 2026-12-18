@@ -60,13 +60,22 @@ struct NativeWindowHandle {
     None,    // 未设置
     Wayland, // Wayland 表面
     Win32,   // Win32 窗口
+    Android, // Android ANativeWindow
   };
 
   Kind kind = Kind::None;   // 句柄类型
   void *display = nullptr;  // Wayland：wl_display 指针
   void *surface = nullptr;  // Wayland：wl_surface 指针
   void *instance = nullptr; // Win32：HINSTANCE
-  void *window = nullptr;   // Win32：HWND
+  void *window = nullptr;   // Win32：HWND / Android：ANativeWindow 指针
+};
+
+/** 帧缓冲中可供应用绘制的内容区域，单位为物理像素。 */
+struct ContentRect {
+  int x = 0;      // 左边界
+  int y = 0;      // 上边界
+  int width = 0;  // 可用宽度
+  int height = 0; // 可用高度
 };
 
 /** 原生窗口；由 Display 创建，销毁时释放系统窗口。 */
@@ -154,8 +163,13 @@ public:
   /** 获取内容区的逻辑尺寸。 */
   [[nodiscard]] virtual std::pair<std::uint32_t, std::uint32_t> content_size() const noexcept = 0;
 
-  /** 获取帧缓冲的像素尺寸，等于内容尺寸乘以缩放。 */
+  /** 获取整个帧缓冲的像素尺寸，包括系统栏占用的区域。 */
   [[nodiscard]] virtual std::pair<std::uint32_t, std::uint32_t> pixel_size() const noexcept = 0;
+
+  /** 系统栏等占用部分帧缓冲时返回可用区域，默认使用整个帧缓冲。 */
+  [[nodiscard]] virtual std::optional<ContentRect> content_rect() const noexcept {
+    return std::nullopt;
+  }
 
   /** 获取内容缩放，即每个逻辑像素占用的帧缓冲像素数。 */
   [[nodiscard]] virtual float scale() const noexcept = 0;

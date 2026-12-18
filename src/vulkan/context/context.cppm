@@ -163,6 +163,7 @@ void VulkanContext::init_instance() {
     throw std::runtime_error(std::format("创建 vulkan_instance 失败, 错误码: {}", to_string(res)));
   }
 
+#ifndef __ANDROID__
   if constexpr (is_debug_mode) {
     instance_dynamic_dispatch = DispatchLoaderDynamic(instance, vkGetInstanceProcAddr);
     const DebugUtilsMessengerCreateInfoEXT create_info {
@@ -179,6 +180,7 @@ void VulkanContext::init_instance() {
       "Debug 附加消息"
     );
   }
+#endif
 }
 
 /** 获取全局唯一 VulkanContext 实例（按需延迟初始化）。 */

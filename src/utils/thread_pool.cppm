@@ -5,6 +5,7 @@
 export module yuri.utils:thread_pool;
 
 import std;
+import yuri.compat;
 import yuri.log;
 
 namespace yuri {
