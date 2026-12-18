@@ -50,33 +50,15 @@ create_display_backend([[maybe_unused]] const ApplicationOptions &options) {
 
 export class Application final {
 public:
+  /** 处理事件并按需绘制各窗口，直到全部窗口关闭或请求退出。 */
+  void run() const;
+
   /**
-   * 连接平台显示服务，并让 UI 任务能够唤醒事件循环。
-   * 必须在创建窗口之前、在运行事件循环的线程上调用。
+   * 创建app并建立循环
    * @param options 应用启动选项
-   * @throws std::runtime_error 无法连接显示服务
+   * @param main 主要进程
    */
-  static void init(const ApplicationOptions &options = {});
-
-  /**
-   * 运行事件循环，直到全部窗口关闭或调用 quit()。
-   * 必须在调用 init() 的线程上执行。
-   */
-  static void exec();
-
-  /**
-   * 全局单例
-   * @return 应用实例
-   */
-  static Application *instance();
-
-  /** 请求事件循环退出。 */
-  static void quit();
-
-  /**
-   * 窗口销毁后，桌面端等待后台任务退出，Android 释放平台连接供 Activity 重建。
-   */
-  static void shutdown();
+  static void create(std::move_only_function<void(const Application& app)> main, const ApplicationOptions &options = {});
 
   /** 获取平台连接；init() 之前为空。 */
   [[nodiscard]] platform::Display *display() const noexcept {
@@ -88,8 +70,21 @@ private:
   Application(const Application &) = delete;
   Application &operator=(const Application &) = delete;
 
-  /** 处理事件并按需绘制各窗口，直到全部窗口关闭或请求退出。 */
-  void run() const;
+  /**
+   * 连接平台显示服务，并让 UI 任务能够唤醒事件循环。
+   * 必须在创建窗口之前、在运行事件循环的线程上调用。
+   * @param options 应用启动选项
+   * @throws std::runtime_error 无法连接显示服务
+   */
+  void init(const ApplicationOptions &options = {});
+
+  /** 请求事件循环退出。 */
+  void quit();
+
+  /**
+   * 窗口销毁后，桌面端等待后台任务退出，Android 释放平台连接供 Activity 重建。
+   */
+  void shutdown();
 
   /**
    * 计算下一次必须唤醒事件循环的最长等待时间。
@@ -101,32 +96,21 @@ private:
   bool quit_requested_ = false;                // 是否请求退出事件循环
 };
 
-Application *Application::instance() {
-  static auto instance = new Application();
-  return instance;
-}
-
 void Application::init(const ApplicationOptions &options) {
-  auto *const app = instance();
-  if (app->display_ != nullptr) {
+  if (display_ != nullptr) {
     return;
   }
   frame_clock.update();
-  app->display_ = create_display_backend(options);
-  platform::set_default_display(app->display_.get());
+  display_ = create_display_backend(options);
+  platform::set_default_display(display_.get());
   // UI 任务可能来自任何线程，投递后要能唤醒阻塞中的事件循环
-  ui::dispatcher.set_wake(app->display_.get());
-}
-
-void Application::exec() {
-  instance()->run();
+  ui::dispatcher.set_wake(display_.get());
 }
 
 void Application::quit() {
-  auto *const app = instance();
-  app->quit_requested_ = true;
-  if (app->display_ != nullptr) {
-    app->display_->wake();
+  quit_requested_ = true;
+  if (display_ != nullptr) {
+    display_->wake();
   }
 }
 
@@ -155,6 +139,16 @@ std::optional<std::chrono::milliseconds> Application::next_wakeup() noexcept {
     }
   }
   return delay;
+}
+
+void Application::create(
+  std::move_only_function<void(const Application &app)> main,
+  const ApplicationOptions &options
+) {
+  Application app;
+  app.init(options);
+  main(app);
+  app.shutdown();
 }
 
 void Application::run() const {
