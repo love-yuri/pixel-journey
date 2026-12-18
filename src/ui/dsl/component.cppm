@@ -134,8 +134,8 @@ ComponentNode<W> Component(Args &&...args) {
   return ComponentNode<W>([values =
                              std::make_tuple(std::forward<Args>(args)...)](Widget &parent) mutable {
     return std::apply(
-      [&parent](auto &...args) {
-        return new W(args..., &parent);
+      [&parent](auto &...args1) {
+        return new W(args1..., &parent);
       },
       values
     );
