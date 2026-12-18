@@ -5,6 +5,7 @@ file(GLOB_RECURSE CPPM_MODULES CONFIGURE_DEPENDS
 
 # 平台与渲染后端只在对应的系统上编译
 if(NOT ANDROID)
+    list(FILTER CPPM_MODULES EXCLUDE REGEX ".*/src/graphics/rhi/gles/.*\\.cppm$")
     list(FILTER CPPM_MODULES EXCLUDE REGEX ".*/src/platform/android/.*\\.cppm$")
 endif()
 if(NOT LINUX OR ANDROID)

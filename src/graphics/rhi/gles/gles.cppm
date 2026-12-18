@@ -1,0 +1,766 @@
+module;
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+#include <android/log.h>
+#include <android/native_window.h>
+
+export module yuri.graphics.rhi.gles;
+
+import std;
+export import :shaders;
+import yuri.graphics.rhi.core;
+import yuri.graphics.types;
+import yuri.graphics.text;
+import yuri.graphics.canvas;
+import yuri.profiling;
+
+namespace yuri::graphics::rhi::gles {
+
+/**
+ * 编译并链接着色器，失败时把驱动诊断写入 Android 日志。
+ * @param vertex 顶点源代码
+ * @param fragment 片元源代码
+ */
+GLuint link_program(const char *vertex, const char *fragment) {
+  const auto program = glCreateProgram();
+  char log[2048] {};
+  GLint ok = 0;
+  for (const GLenum stage : { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER }) {
+    const auto shader = glCreateShader(stage);
+    const char *source = stage == GL_VERTEX_SHADER ? vertex : fragment;
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+      glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+      glDeleteShader(shader);
+      glDeleteProgram(program);
+      __android_log_print(ANDROID_LOG_ERROR, "YuriGLES", "Shader: %s", log);
+      throw std::runtime_error(log);
+    }
+    glAttachShader(program, shader);
+    glDeleteShader(shader);
+  }
+  glLinkProgram(program);
+  glGetProgramiv(program, GL_LINK_STATUS, &ok);
+  if (!ok) {
+    glGetProgramInfoLog(program, sizeof(log), nullptr, log);
+    glDeleteProgram(program);
+    __android_log_print(ANDROID_LOG_ERROR, "YuriGLES", "Link: %s", log);
+    throw std::runtime_error(log);
+  }
+  return program;
+}
+
+/** 创建边缘钳制的线性采样纹理。 */
+GLuint texture_2d() {
+  GLuint id = 0;
+  glGenTextures(1, &id);
+  glBindTexture(GL_TEXTURE_2D, id);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  return id;
+}
+
+/** 纹理和帧缓冲成对复用，句柄只属于创建它的上下文。 */
+struct Buffer {
+  GLuint fbo = 0;     // 帧缓冲
+  GLuint texture = 0; // 颜色附件
+  int width = 0;      // 宽度
+  int height = 0;     // 高度
+
+  /** 在所属上下文中回收资源。 */
+  void release() {
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &texture);
+    *this = {};
+  }
+
+  /**
+   * 按需调整颜色附件。
+   * @param w 宽度
+   * @param h 高度
+   */
+  void resize(const int w, const int h) {
+    if (width == w && height == h && fbo) return;
+    release();
+    texture = texture_2d();
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+      release();
+      throw std::runtime_error("GLES 离屏帧缓冲不完整");
+    }
+    width = w;
+    height = h;
+  }
+};
+
+/** 窗口的 Y 轴向上，纹理第 0 行则直接对应画布顶部。 */
+struct Target {
+  GLuint fbo;        // 目标帧缓冲
+  int width, height; // 物理尺寸
+  Rect bounds;       // 对应的画布区域
+};
+
+/** 每个 EGL 上下文独占一组 GL 对象，销毁上下文时由驱动统一回收。 */
+class Renderer {
+public:
+  /** 初始化管线与固定顶点布局。 */
+  Renderer();
+
+  /**
+   * 提交按画家顺序排列的批次。
+   * @param target 目标表面
+   * @param list 本帧绘制列表
+   * @param stats 帧统计
+   */
+  void draw(const Target &target, const DrawList &list, profiling::FrameCounters &stats);
+
+private:
+  struct ImageEntry {
+    std::weak_ptr<Image> owner; // 由画布决定图像寿命
+    GLuint texture;             // 缓存的纹理
+  };
+
+  struct Layer {
+    Buffer color;           // 图层
+    Buffer scratch;         // 模糊中间纹理
+    Target parent;          // 父目标
+    const DrawBatch *batch; // 合成属性
+    Rect bounds;            // 裁剪后的图层边界
+  };
+
+  GLuint quad_ = 0, mesh_ = 0, blur_ = 0;                // 绘制管线
+  GLint quad_view_ = -1, mesh_view_ = -1, pixel_ = -1;   // 坐标变换
+  GLint step_ = -1, params_ = -1;                        // 模糊参数
+  GLuint buffers_[3] {};                                 // 四边形、路径、合成实例
+  GLuint vaos_[2] {};                                    // 四边形与路径顶点布局
+  GLuint atlas_ = 0;                                     // 字形图集
+  std::unordered_map<std::uint64_t, ImageEntry> images_; // 图片纹理缓存
+  std::vector<Layer> layers_;                            // 按嵌套深度复用的图层
+  profiling::FrameCounters counters_ {};                 // 当前帧统计
+
+  /** 同步字形脏区并回收过期图片。 */
+  void sync_textures();
+
+  /**
+   * 首次使用图片时上传各级 mipmap。
+   * @param image 预乘 RGBA 图片
+   */
+  GLuint image_texture(const ImagePtr &image);
+
+  /**
+   * 更新两条管线的画布变换。
+   * @param target 当前渲染目标
+   */
+  void bind(const Target &target);
+
+  /**
+   * 使用实例偏移重定位属性，兼容没有 baseInstance 的 ES 3.0。
+   * @param buffer 实例缓冲
+   * @param first 首个实例
+   * @param count 实例数量
+   * @param texture 采样纹理
+   */
+  void quads(GLuint buffer, GLuint first, GLsizei count, GLuint texture);
+
+  /**
+   * 两次可分离高斯滤波。
+   * @param layer 已绘制的图层
+   * @param sigma 降采样后的标准差
+   */
+  void blur(Layer &layer, float sigma);
+};
+
+Renderer::Renderer() {
+  using namespace shaders;
+  quad_ = link_program(kQuadVertGlsl, kQuadFragGlsl);
+  mesh_ = link_program(kMeshVertGlsl, kMeshFragGlsl);
+  blur_ = link_program(kBlurVertGlsl, kBlurFragGlsl);
+  quad_view_ = glGetUniformLocation(quad_, "scale_offset");
+  mesh_view_ = glGetUniformLocation(mesh_, "scale_offset");
+  pixel_ = glGetUniformLocation(mesh_, "pixel_transform");
+  step_ = glGetUniformLocation(blur_, "texel_step");
+  params_ = glGetUniformLocation(blur_, "params");
+  glGenBuffers(3, buffers_);
+  glGenVertexArrays(2, vaos_);
+  glBindVertexArray(vaos_[0]);
+  for (GLuint i = 0; i < 4; ++i) {
+    glEnableVertexAttribArray(i);
+    glVertexAttribDivisor(i, 1);
+  }
+  glBindVertexArray(vaos_[1]);
+  glBindBuffer(GL_ARRAY_BUFFER, buffers_[1]);
+  for (GLuint i = 0; i < 5; ++i) glEnableVertexAttribArray(i);
+  constexpr GLsizei kStride = sizeof(PathVertex);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, kStride, nullptr);
+  glVertexAttribIPointer(1, 1, GL_UNSIGNED_INT, kStride, reinterpret_cast<void *>(8));
+  glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, kStride, reinterpret_cast<void *>(12));
+  glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, kStride, reinterpret_cast<void *>(28));
+  glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, kStride, reinterpret_cast<void *>(44));
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+void Renderer::sync_textures() {
+  std::erase_if(images_, [](const auto &item) {
+    if (!item.second.owner.expired()) return false;
+    glDeleteTextures(1, &item.second.texture);
+    return true;
+  });
+  auto &atlas = global_glyph_atlas();
+  const auto dirty = atlas.take_dirty_band();
+  const auto width = atlas.width();
+  if (!atlas_) {
+    atlas_ = texture_2d();
+    glTexImage2D(
+      GL_TEXTURE_2D,
+      0,
+      GL_R8,
+      width,
+      atlas.height(),
+      0,
+      GL_RED,
+      GL_UNSIGNED_BYTE,
+      atlas.pixels().data()
+    );
+    counters_.upload_bytes += atlas.pixels().size();
+  } else if (dirty) {
+    glBindTexture(GL_TEXTURE_2D, atlas_);
+    glTexSubImage2D(
+      GL_TEXTURE_2D,
+      0,
+      0,
+      dirty->y,
+      width,
+      dirty->height,
+      GL_RED,
+      GL_UNSIGNED_BYTE,
+      atlas.pixels().data() + dirty->y * width
+    );
+    counters_.upload_bytes += dirty->height * width;
+  }
+}
+
+GLuint Renderer::image_texture(const ImagePtr &image) {
+  const auto id = image->id();
+  if (auto it = images_.find(id); it != images_.end()) return it->second.texture;
+  const auto texture = texture_2d();
+  const auto levels = std::max(1u, image->level_count());
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
+  if (levels > 1) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  for (unsigned i = 0; i < levels; ++i) {
+    std::uint32_t w = 0, h = 0;
+    const auto bytes = image->level(i, &w, &h);
+    glTexImage2D(GL_TEXTURE_2D, i, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, bytes.data());
+    counters_.upload_bytes += bytes.size();
+  }
+  images_.emplace(id, ImageEntry { image, texture });
+  return texture;
+}
+
+void Renderer::bind(const Target &t) {
+  glBindFramebuffer(GL_FRAMEBUFFER, t.fbo);
+  glViewport(0, 0, t.width, t.height);
+  const float sx = 2.f / t.bounds.width(), sy = (t.fbo ? 2.f : -2.f) / t.bounds.height();
+  const float ox = -1.f - t.bounds.left * sx, oy = (t.fbo ? -1.f : 1.f) - t.bounds.top * sy;
+  glUseProgram(mesh_);
+  glUniform4f(mesh_view_, sx, sy, ox, oy);
+  glUniform4f(
+    pixel_,
+    t.bounds.width() / t.width,
+    (t.fbo ? 1.f : -1.f) * t.bounds.height() / t.height,
+    t.bounds.left,
+    t.fbo ? t.bounds.top : t.bounds.bottom
+  );
+  glUseProgram(quad_);
+  glUniform4f(quad_view_, sx, sy, ox, oy);
+}
+
+void Renderer::quads(
+  const GLuint buffer,
+  const GLuint first,
+  const GLsizei count,
+  const GLuint texture
+) {
+  glUseProgram(quad_);
+  glBindVertexArray(vaos_[0]);
+  glBindBuffer(GL_ARRAY_BUFFER, buffer);
+  constexpr GLsizei kStride = sizeof(QuadInstance);
+  const std::uintptr_t base = first * kStride;
+  for (GLuint i = 0; i < 3; ++i)
+    glVertexAttribPointer(
+      i, 4, GL_FLOAT, GL_FALSE, kStride, reinterpret_cast<void *>(base + i * 16)
+    );
+  glVertexAttribIPointer(3, 4, GL_UNSIGNED_INT, kStride, reinterpret_cast<void *>(base + 48));
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count);
+  ++counters_.texture_switches;
+  ++counters_.draw_calls;
+}
+
+void Renderer::blur(Layer &layer, const float sigma) {
+  const auto &a = layer.color;
+  auto &b = layer.scratch;
+  b.resize(a.width, a.height);
+  glDisable(GL_BLEND);
+  glUseProgram(blur_);
+  glBindVertexArray(0);
+  glUniform4f(params_, std::min(36.f, std::ceil(3.f * sigma)), sigma, 0, 0);
+  for (int pass = 0; pass < 2; ++pass) {
+    glBindFramebuffer(GL_FRAMEBUFFER, pass ? a.fbo : b.fbo);
+    glBindTexture(GL_TEXTURE_2D, pass ? b.texture : a.texture);
+    glUniform4f(step_, 1.f / a.width, 1.f / a.height, pass ? 0.f : 1.f, pass ? 1.f : 0.f);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    ++counters_.draw_calls;
+  }
+  glEnable(GL_BLEND);
+}
+
+void Renderer::draw(const Target &target, const DrawList &list, profiling::FrameCounters &stats) {
+  counters_ = {};
+  sync_textures();
+  const auto instances = list.quads();
+  const auto vertices = list.mesh_vertices();
+  counters_.quad_count = instances.size();
+  counters_.mesh_vertices = vertices.size();
+  counters_.upload_bytes += instances.size_bytes() + vertices.size_bytes();
+  const auto upload = [](const GLuint buffer, const auto data) {
+    if (data.empty()) return;
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glBufferData(GL_ARRAY_BUFFER, data.size_bytes(), data.data(), GL_STREAM_DRAW);
+  };
+  upload(buffers_[0], instances);
+  upload(buffers_[1], vertices);
+  auto current = target;
+  bind(current);
+  const auto color = list.clear_color();
+  const float alpha = color_alpha(color) / 255.f;
+  glClearColor(
+    color_red(color) * alpha / 255.f,
+    color_green(color) * alpha / 255.f,
+    color_blue(color) * alpha / 255.f,
+    alpha
+  );
+  glClear(GL_COLOR_BUFFER_BIT);
+  std::size_t depth = 0;
+  unsigned skip = 0;
+  const auto finish = [&] {
+    auto &layer = layers_[--depth];
+    const auto &batch = *layer.batch;
+    const auto &bounds = layer.bounds;
+    const float sigma = batch.sigma * layer.color.width / bounds.width();
+    if (sigma >= 0.25f) blur(layer, sigma);
+    current = layer.parent;
+    bind(current);
+    const auto clip = batch.clip.intersect(target.bounds);
+    const QuadInstance q { .bounds = { bounds.left, bounds.top, bounds.right, bounds.bottom },
+                           .clip_rect = { clip.left, clip.top, clip.right, clip.bottom },
+                           .uv_rect = { 0, 0, 1, 1 },
+                           .color = with_alpha_f(colors::white, batch.alpha),
+                           .type_clip = pack_type_clip(PrimitiveType::Image, batch.clip_radius),
+                           .flags = batch.clip_flags };
+    upload(buffers_[2], std::span { &q, 1 });
+    counters_.upload_bytes += sizeof(q);
+    quads(buffers_[2], 0, 1, layer.color.texture);
+  };
+  for (const auto &batch : list.batches()) {
+    if (skip) {
+      if (batch.kind == BatchKind::BeginLayer) ++skip;
+      if (batch.kind == BatchKind::EndLayer) --skip;
+      continue;
+    }
+    switch (batch.kind) {
+      case BatchKind::BeginLayer: {
+        const auto bounds = batch.bounds.intersect(target.bounds);
+        if (bounds.is_empty() || batch.alpha <= 0 || batch.clip.is_empty()) {
+          skip = 1;
+          break;
+        }
+        float scale = 1;
+        while (scale < 8 && batch.sigma / scale > 12) scale *= 2;
+        const int w = std::max(1, int(std::ceil(bounds.width() / scale)));
+        const int h = std::max(1, int(std::ceil(bounds.height() / scale)));
+        if (layers_.size() == depth) layers_.emplace_back();
+        auto &layer = layers_[depth++];
+        layer.color.resize(w, h);
+        layer.parent = current;
+        layer.batch = &batch;
+        layer.bounds = bounds;
+        current = { layer.color.fbo, w, h, bounds };
+        bind(current);
+        glClearColor(0, 0, 0, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+        ++counters_.layer_count;
+        counters_.layer_pixels += std::uint64_t(w) * h;
+        break;
+      }
+      case BatchKind::EndLayer:
+        if (depth) finish();
+        break;
+      case BatchKind::Mesh:
+        glBindVertexArray(vaos_[1]);
+        glUseProgram(mesh_);
+        glDrawArrays(GL_TRIANGLES, batch.first, batch.count);
+        ++counters_.draw_calls;
+        break;
+      default:
+        quads(
+          buffers_[0], batch.first, batch.count, batch.image ? image_texture(batch.image) : atlas_
+        );
+        break;
+    }
+  }
+  while (depth) finish();
+  stats = counters_;
+}
+
+/** 在窗口与离屏表面之间共享上下文，窗口重建时保留纹理缓存。 */
+struct Context {
+  EGLDisplay display = EGL_NO_DISPLAY; // EGL 显示连接
+  EGLConfig config {};                 // RGBA8 表面格式
+  EGLContext context = EGL_NO_CONTEXT; // ES 3.0 上下文
+  EGLSurface pbuffer = EGL_NO_SURFACE; // 无窗口时的离屏表面
+  std::unique_ptr<Renderer> renderer;  // GPU 资源
+  std::string adapter;                 // 驱动名称
+  unsigned generation = 0;             // 上下文代数
+
+  /** 初始化支持窗口和离屏渲染的 EGL 配置。 */
+  void init() {
+    display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (!eglInitialize(display, nullptr, nullptr)) throw std::runtime_error("无法初始化 EGL");
+    constexpr EGLint kConfig[] = {
+      EGL_SURFACE_TYPE,
+      EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+      EGL_RENDERABLE_TYPE,
+      EGL_OPENGL_ES3_BIT_KHR,
+      EGL_RED_SIZE,
+      8,
+      EGL_GREEN_SIZE,
+      8,
+      EGL_BLUE_SIZE,
+      8,
+      EGL_ALPHA_SIZE,
+      8,
+      EGL_NONE
+    };
+    EGLint count = 0;
+    if (!eglChooseConfig(display, kConfig, &config, 1, &count) || !count)
+      throw std::runtime_error("未找到 GLES 3.0 RGBA8 配置");
+    constexpr EGLint kSize[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+    pbuffer = eglCreatePbufferSurface(display, config, kSize);
+    if (!pbuffer || !activate(pbuffer)) throw std::runtime_error("无法创建 GLES 3.0 上下文");
+    detach();
+  }
+
+  /** 解除当前线程对表面的占用。 */
+  void detach() {
+    if (context && eglGetCurrentContext() == context)
+      eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+  }
+
+  /** 释放上下文及其全部 GL 对象。 */
+  void reset() {
+    detach();
+    renderer.reset();
+    if (context) eglDestroyContext(display, context);
+    context = EGL_NO_CONTEXT;
+  }
+
+  /**
+   * 激活目标表面，上下文丢失后按需重建。
+   * @param surface 窗口或离屏 EGL 表面
+   */
+  bool activate(EGLSurface surface) {
+    if (!context) {
+      constexpr EGLint kAttrs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+      context = eglCreateContext(display, config, EGL_NO_CONTEXT, kAttrs);
+      if (!context) return false;
+      ++generation;
+    }
+    if (eglGetCurrentContext() != context || eglGetCurrentSurface(EGL_DRAW) != surface) {
+      if (!eglMakeCurrent(display, surface, surface, context)) {
+        const auto error = eglGetError();
+        __android_log_print(ANDROID_LOG_ERROR, "YuriGLES", "eglMakeCurrent: 0x%x", error);
+        if (error == EGL_CONTEXT_LOST) reset();
+        return false;
+      }
+    }
+    if (!renderer) {
+      adapter = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+      __android_log_print(
+        ANDROID_LOG_INFO,
+        "YuriGLES",
+        "%s / %s / %s",
+        glGetString(GL_VENDOR),
+        adapter.c_str(),
+        glGetString(GL_VERSION)
+      );
+      renderer = std::make_unique<Renderer>();
+    }
+    return true;
+  }
+
+  /** 释放独占的上下文与离屏表面。 */
+  ~Context() {
+    reset();
+    if (pbuffer) eglDestroySurface(display, pbuffer);
+    if (display) eglTerminate(display);
+  }
+};
+
+/** Android 原生窗口呈现。 */
+class WindowSurface final : public Swapchain {
+public:
+  /**
+   * 保存独立的窗口引用，防止原生窗口在 EGL 表面之前释放。
+   * @param ctx 设备上下文
+   * @param desc 交换链描述
+   */
+  WindowSurface(std::shared_ptr<Context> ctx, const SwapchainDesc &desc) :
+    ctx_(std::move(ctx)), window_(static_cast<ANativeWindow *>(desc.window.window)),
+    mode_(desc.present_mode) {
+    if (desc.window.kind != NativeWindowHandle::Kind::Android || !window_)
+      throw std::invalid_argument("缺少 Android 原生窗口");
+    ANativeWindow_acquire(window_);
+    recreate(desc.width, desc.height);
+  }
+
+  /** 先断开 EGL，再释放原生窗口。 */
+  ~WindowSurface() override {
+    release();
+    ANativeWindow_release(window_);
+  }
+
+  /** ???????????????????? */
+  void recreate(const std::uint32_t w, const std::uint32_t h) override {
+    width_ = w ? w : ANativeWindow_getWidth(window_);
+    height_ = h ? h : ANativeWindow_getHeight(window_);
+    if (!surface_) {
+      surface_ = eglCreateWindowSurface(ctx_->display, ctx_->config, window_, nullptr);
+      if (!surface_)
+        __android_log_print(
+          ANDROID_LOG_ERROR, "YuriGLES", "eglCreateWindowSurface: 0x%x", eglGetError()
+        );
+    }
+    pending_interval_ = true;
+  }
+
+  /** ???????????? */
+  Canvas *begin_frame(bool) override {
+    if (!surface_ || !ctx_->activate(surface_)) {
+      release();
+      return nullptr;
+    }
+    if (pending_interval_) {
+      eglSwapInterval(ctx_->display, mode_ == PresentMode::Immediate ? 0 : 1);
+      pending_interval_ = false;
+    }
+    canvas_.begin(float(width_), float(height_));
+    return &canvas_;
+  }
+
+  /** ?????????????????? */
+  bool end_frame(bool) override {
+    if (!surface_ || !ctx_->activate(surface_)) {
+      release();
+      return true;
+    }
+    ctx_->renderer->draw(
+      { 0, int(width_), int(height_), Rect::make_wh(float(width_), float(height_)) },
+      canvas_.draw_list(),
+      counters_
+    );
+    if (eglSwapBuffers(ctx_->display, surface_)) {
+      if (first_) {
+        __android_log_print(
+          ANDROID_LOG_INFO,
+          "YuriGLES",
+          "First frame %ux%u, draws=%u, GL error=0x%x",
+          width_,
+          height_,
+          counters_.draw_calls,
+          glGetError()
+        );
+        first_ = false;
+      }
+      return false;
+    }
+    const auto error = eglGetError();
+    __android_log_print(ANDROID_LOG_ERROR, "YuriGLES", "eglSwapBuffers: 0x%x", error);
+    if (error == EGL_CONTEXT_LOST) ctx_->reset();
+    release();
+    return true;
+  }
+
+  std::uint32_t width() const noexcept override {
+    return width_;
+  }
+
+  std::uint32_t height() const noexcept override {
+    return height_;
+  }
+
+  void set_present_mode(const PresentMode mode) override {
+    mode_ = mode;
+    pending_interval_ = true;
+  }
+
+  float take_gpu_frame_ms() noexcept override {
+    return -1.f;
+  }
+
+private:
+  /** 解除渲染线程绑定并销毁表面。 */
+  void release() {
+    if (!surface_) return;
+    if (eglGetCurrentSurface(EGL_DRAW) == surface_) ctx_->detach();
+    eglDestroySurface(ctx_->display, surface_);
+    surface_ = EGL_NO_SURFACE;
+  }
+
+  std::shared_ptr<Context> ctx_;                // 设备上下文
+  Canvas canvas_;                               // 窗口复用的画布
+  ANativeWindow *window_;                       // 原生窗口
+  EGLSurface surface_ = EGL_NO_SURFACE;         // 窗口表面
+  PresentMode mode_;                            // 呈现策略
+  std::uint32_t width_ = 0, height_ = 0;        // 画布尺寸
+  bool pending_interval_ = true, first_ = true; // 需更新交换间隔、记录首帧
+};
+
+/** 预乘 RGBA8 离屏目标，纹理首行对应画布顶部。 */
+class Offscreen final : public OffscreenTarget {
+public:
+  /**
+   * 延迟到首帧分配附件。
+   * @param ctx 渲染上下文
+   * @param w 宽度
+   * @param h 高度
+   */
+  Offscreen(std::shared_ptr<Context> ctx, const std::uint32_t w, const std::uint32_t h) :
+    ctx_(std::move(ctx)), w_(w), h_(h) {
+    if (!w || !h) throw std::invalid_argument("离屏尺寸必须大于 0");
+  }
+
+  ~Offscreen() override {
+    if (ctx_->context && generation_ == ctx_->generation && ctx_->activate(ctx_->pbuffer))
+      buffer_.release();
+  }
+
+  Canvas *begin_frame() override {
+    canvas_.begin(float(w_), float(h_));
+    return &canvas_;
+  }
+
+  void submit(bool) override {
+    if (!ctx_->activate(ctx_->pbuffer)) throw std::runtime_error("GLES 离屏上下文不可用");
+    if (generation_ != ctx_->generation) {
+      buffer_ = {};
+      generation_ = ctx_->generation;
+    }
+    buffer_.resize(w_, h_);
+    profiling::FrameCounters stats {};
+    ctx_->renderer->draw(
+      { buffer_.fbo, int(w_), int(h_), Rect::make_wh(float(w_), float(h_)) },
+      canvas_.draw_list(),
+      stats
+    );
+    glFlush();
+  }
+
+  void wait_idle() override {
+    if (ctx_->activate(ctx_->pbuffer)) glFinish();
+  }
+
+  bool readback_rgba(void *dst, const std::size_t stride) override {
+    if (!dst || stride < w_ * 4ull || !buffer_.fbo || !ctx_->activate(ctx_->pbuffer)
+        || generation_ != ctx_->generation)
+      return false;
+    glBindFramebuffer(GL_FRAMEBUFFER, buffer_.fbo);
+    const auto row = std::size_t(w_) * 4;
+    if (stride == row) {
+      glReadPixels(0, 0, w_, h_, GL_RGBA, GL_UNSIGNED_BYTE, dst);
+    } else {
+      std::vector<std::uint8_t> pixels(row * h_);
+      glReadPixels(0, 0, w_, h_, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+      for (unsigned y = 0; y < h_; ++y)
+        std::memcpy(static_cast<std::uint8_t *>(dst) + y * stride, pixels.data() + y * row, row);
+    }
+    return glGetError() == GL_NO_ERROR;
+  }
+
+  bool readback_bgra(void *dst, const std::size_t stride) override {
+    if (!readback_rgba(dst, stride)) return false;
+    for (unsigned y = 0; y < h_; ++y) {
+      auto *row = static_cast<std::uint8_t *>(dst) + y * stride;
+      for (unsigned x = 0; x < w_; ++x) std::swap(row[4 * x], row[4 * x + 2]);
+    }
+    return true;
+  }
+
+  std::uint32_t width() const noexcept override {
+    return w_;
+  }
+
+  std::uint32_t height() const noexcept override {
+    return h_;
+  }
+
+  float take_gpu_frame_ms() noexcept override {
+    return -1.f;
+  }
+
+private:
+  std::shared_ptr<Context> ctx_; // 设备上下文
+  std::uint32_t w_, h_;          // 目标尺寸
+  unsigned generation_ = 0;      // 附件所属的上下文
+  Buffer buffer_;                // 颜色附件
+  Canvas canvas_;                // 复用的画布
+};
+
+/** Android OpenGL ES 3.0 渲染设备。 */
+class Device final : public RenderDevice {
+public:
+  Device() {
+    ctx_->init();
+  }
+
+  BackendType backend_type() const noexcept override {
+    return BackendType::OpenGLES3;
+  }
+
+  std::string_view adapter_name() const noexcept override {
+    return ctx_->adapter;
+  }
+
+  std::unique_ptr<Swapchain> create_swapchain(const SwapchainDesc &desc) override {
+    return std::make_unique<WindowSurface>(ctx_, desc);
+  }
+
+  std::unique_ptr<OffscreenTarget>
+  create_offscreen_target(const std::uint32_t w, const std::uint32_t h, std::uint32_t) override {
+    return std::make_unique<Offscreen>(ctx_, w, h);
+  }
+
+  void wait_idle() override {
+    if (ctx_->activate(ctx_->pbuffer)) glFinish();
+  }
+
+private:
+  std::shared_ptr<Context> ctx_ = std::make_shared<Context>(); // 窗口和离屏目标共享同一个上下文
+};
+
+/** 创建 Android OpenGL ES 3.0 渲染设备。 */
+export std::unique_ptr<RenderDevice> create_gles_device() {
+  return std::make_unique<Device>();
+}
+
+} // namespace yuri::graphics::rhi::gles

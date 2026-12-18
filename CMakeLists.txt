@@ -35,7 +35,7 @@ target_sources(yuri_lib
 set_property(TARGET yuri_lib PROPERTY CXX_SCAN_FOR_MODULES ON)
 if(ANDROID)
   target_include_directories(yuri_lib PRIVATE "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue")
-  target_link_libraries(yuri_lib PUBLIC android log)
+  target_link_libraries(yuri_lib PUBLIC android log EGL GLESv3)
 endif()
 
 # 包含编译器选项

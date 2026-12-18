@@ -14,10 +14,11 @@ export namespace yuri::graphics::rhi {
 // 原生窗口句柄由平台抽象层定义，各渲染后端按句柄类型创建自己的渲染表面
 using platform::NativeWindowHandle;
 
-/** 图形后端类型（当前实现 Vulkan，预留 Direct3D11）。 */
+/** 图形后端类型。 */
 enum class BackendType : std::uint8_t {
   Vulkan,     // Vulkan 1.3/1.4 图形后端
-  Direct3D11, // Direct3D 11 图形后端（预留扩展）
+  Direct3D11, // Direct3D 11 图形后端
+  OpenGLES3,  // Android EGL / OpenGL ES 3.0
 };
 
 /** 交换链呈现模式（映射 Vulkan PresentModeKHR 与 DXGI SyncInterval/Tearing）。 */

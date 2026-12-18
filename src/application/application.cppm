@@ -116,11 +116,10 @@ void Application::quit() {
 
 void Application::shutdown() {
 #ifdef __ANDROID__
-  auto *const app = instance();
   ui::dispatcher.set_wake(nullptr);
   platform::set_default_display(nullptr);
-  app->display_.reset();
-  app->quit_requested_ = false;
+  display_.reset();
+  quit_requested_ = false;
 #else
   thread_manager->shutdown();
 #endif

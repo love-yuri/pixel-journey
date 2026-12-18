@@ -1,5 +1,5 @@
-//
-// RHI 渲染硬件抽象层聚合导出与后端工厂（支持 Vulkan 与 Windows 下的 Direct3D 11）
+  //
+// RHI 渲染硬件抽象层聚合导出与后端工厂
 //
 
 export module yuri.graphics.rhi;
@@ -7,6 +7,9 @@ export module yuri.graphics.rhi;
 export import yuri.graphics.rhi.core;
 
 import yuri.graphics.rhi.vulkan;
+#ifdef __ANDROID__
+import yuri.graphics.rhi.gles;
+#endif
 #ifdef _WIN32
 import yuri.graphics.rhi.dx11;
 #endif
@@ -14,9 +17,11 @@ import std;
 
 export namespace yuri::graphics::rhi {
 
-/** 当前平台默认使用的图形后端：Windows 默认 Direct3D 11，其余平台默认 Vulkan。 */
+/** 当前平台默认使用的图形后端：Android 使用 OpenGL ES，Windows 使用 Direct3D 11，其余使用 Vulkan。 */
 #ifdef _WIN32
 constexpr auto kDefaultBackend = BackendType::Direct3D11;
+#elif defined(__ANDROID__)
+constexpr auto kDefaultBackend = BackendType::OpenGLES3;
 #else
 constexpr auto kDefaultBackend = BackendType::Vulkan;
 #endif
@@ -54,6 +59,12 @@ void set_default_backend(const BackendType backend) noexcept {
 std::unique_ptr<RenderDevice> create_device(const BackendType backend) {
   switch (backend) {
     case BackendType::Vulkan: return vulkan::create_vulkan_device();
+    case BackendType::OpenGLES3:
+#ifdef __ANDROID__
+      return gles::create_gles_device();
+#else
+      throw std::runtime_error("OpenGL ES 3 后端仅支持 Android");
+#endif
     case BackendType::Direct3D11:
 #ifdef _WIN32
       return dx11::create_dx11_device();
