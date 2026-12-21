@@ -9,7 +9,7 @@ export namespace yuri::ui {
 enum class OverlayLayer : std::uint8_t { Decoration, Notification, Popup, Menu, Modal, Tooltip };
 
 /** 手动放置或相对锚点放置。 */
-enum class Placement : std::uint8_t { Manual, Top, Bottom, Left, Right };
+enum class Placement : std::uint8_t { Manual, Top, Bottom, Left, Right, Center, Cover };
 
 /** 窗口覆盖层的定位和交互策略。 */
 struct OverlayOptions {
@@ -126,6 +126,10 @@ void OverlayManager::position(Widget &overlay, const Widget &root) {
     return;
   }
   if (opts.placement == Placement::Manual) return;
+  if (opts.placement == Placement::Cover) {
+    overlay.set_geometry(*anchor);
+    return;
+  }
   const auto size = overlay.desired_size();
   const auto w = size.width, h = size.height;
   float x = anchor->left + (anchor->width() - w) * 0.5f;
@@ -142,7 +146,7 @@ void OverlayManager::position(Widget &overlay, const Widget &root) {
     };
   if (opts.placement == Placement::Top || opts.placement == Placement::Bottom)
     y = place(opts.placement == Placement::Top, anchor->top, anchor->bottom, h, root.height());
-  else
+  else if (opts.placement == Placement::Left || opts.placement == Placement::Right)
     x = place(opts.placement == Placement::Left, anchor->left, anchor->right, w, root.width());
   if (opts.keep_in_window) {
     x = std::clamp(x, 0.f, std::max(0.f, root.width() - w));

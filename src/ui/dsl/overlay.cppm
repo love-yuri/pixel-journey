@@ -53,6 +53,12 @@ public:
     return std::move(*this);
   }
 
+  /** 阻止弹层外的触摸继续到达下层控件。 */
+  Popup &&modal() && {
+    options_.modal = true;
+    return std::move(*this);
+  }
+
   /** 窗口失焦时关闭。 */
   Popup &&dismiss_on_focus_lost() && {
     options_.dismiss_on_focus_lost = true;
@@ -78,7 +84,7 @@ public:
     auto update = [&anchor, options = options_, content = content_](const bool visible) mutable {
       auto *host = anchor.attached_window();
       if (!host) return;
-      auto *popup = host->overlay_for(anchor, OverlayLayer::Popup);
+      auto *popup = host->overlay_for(anchor, options.modal ? OverlayLayer::Modal : OverlayLayer::Popup);
       if (!visible) {
         if (popup) host->hide_overlay(popup);
         return;

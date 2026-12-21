@@ -206,6 +206,24 @@ dsl::Component<SongItem>(index, song, false)
 `Popup` 接收可写的 `Property<bool>`，窗口关闭弹窗时会写回 `false`。
 弹窗、菜单和提示由锚点所属的窗口按需创建。锚点离开窗口时，关联浮层随之移除。
 
+```cpp
+// 模态蒙层：与锚点几何一致，下层控件收不到输入，Esc 关闭
+dsl::Popup(menu_open)
+  .placement(yuri::ui::Placement::Cover).modal().dismiss_on_escape()
+  .content(dsl::Border().background(0x99000000))
+  .install(window.content()); // 挂在根控件上就是整个窗口
+
+// 相对锚点居中的对话框，保持内容期望尺寸
+dsl::Button("删除").popup(dsl::Popup(confirm_open)
+  .placement(yuri::ui::Placement::Center).modal().dismiss_on_escape()
+  .content(dsl::Component<ConfirmDialog>()));
+```
+
+`placement` 默认 `Bottom`：`Top` / `Bottom` / `Left` / `Right` 贴锚点一侧并按 `gap` 留空，空间不足时翻转；
+`Center` 相对锚点居中，`Cover` 与锚点几何完全一致。除 `Cover` 外，自动定位的浮层都会被限制在窗口内。
+`modal()` 把浮层放进模态层：外部按下被拦截，到不了下层控件（锚点自己也算外部），也不会关闭它；
+需要点击外部关闭时再加 `dismiss_on_outside_press()`。
+
 ## ref
 
 ```cpp
