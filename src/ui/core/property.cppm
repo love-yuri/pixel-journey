@@ -286,17 +286,17 @@ auto combine(const L &left, const R &right, F fn) {
         dependencies.push_back(dependency);
       }
     }
-    return Expression<bool>(
-      [lhs = std::move(lhs).reader(), rhs = std::move(rhs).reader(), fn] {
-        if constexpr (std::same_as<F, std::logical_and<>>)
-          return lhs() && rhs();
-        else if constexpr (std::same_as<F, std::logical_or<>>)
-          return lhs() || rhs();
-        else
-          return fn(lhs(), rhs());
-      },
-      std::move(dependencies)
-    );
+    auto read = [lhs = std::move(lhs).reader(), rhs = std::move(rhs).reader(), fn = std::move(fn)]() mutable {
+      if constexpr (std::same_as<F, std::logical_and<>>) {
+        return lhs() && rhs();
+      } else if constexpr (std::same_as<F, std::logical_or<>>) {
+        return lhs() || rhs();
+      } else {
+        return std::invoke(fn, lhs(), rhs());
+      }
+    };
+    using Result = std::decay_t<std::invoke_result_t<decltype(read) &>>;
+    return Expression<Result>(std::move(read), std::move(dependencies));
   } else {
     return left.map([right, fn](const auto &value) {
       return fn(value, right);
