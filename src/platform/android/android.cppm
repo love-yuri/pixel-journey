@@ -29,6 +29,9 @@ export namespace yuri::platform::android {
  */
 void set_application(void *application) noexcept;
 
+/** 在手势转为鼠标或滚轮之前允许宿主接管触摸，偏移量为内容区域的物理像素原点。 */
+inline std::function<bool(const AInputEvent *, int, int)> touch_filter;
+
 /**
  * 连接 Android 平台。
  * @param hide_status_bar 是否隐藏系统状态栏
@@ -630,6 +633,7 @@ bool AndroidWindow::handle_motion_event(const AInputEvent *const event) {
 }
 
 bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
+  if (touch_filter && touch_filter(event, content_rect_.x, content_rect_.y)) return true;
   const std::int32_t action = AMotionEvent_getAction(event);
   const std::int32_t masked = action & AMOTION_EVENT_ACTION_MASK;
   const std::size_t pointer_index = static_cast<std::size_t>(
