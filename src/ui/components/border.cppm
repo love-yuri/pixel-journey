@@ -3,6 +3,7 @@ export module yuri.ui.components:border;
 import std;
 import yuri.ui.core;
 import yuri.ui.layout.core;
+import yuri.ui.layout;
 import yuri.ui.render;
 import yuri.ui.theme;
 import yuri.graphics;
@@ -16,7 +17,7 @@ using namespace yuri::ui::theme;
 class BorderLayout final : public Layout<yuri::ui::Widget> {
 public:
   /**
-   * 从内容区域左上角排列子控件，扣除外边距后应用尺寸约束。
+   * 在内边距区域中按子控件的约束和对齐方式排列。
    * @param parent 拥有此布局的 Border 控件
    */
   void apply(yuri::ui::Widget &parent) const override;
@@ -275,14 +276,7 @@ void BorderLayout::apply(yuri::ui::Widget &parent) const {
   auto *const child = border.child();
   if (child == nullptr || !child->visible()) return;
 
-  const auto area = border.content_bounds();
-  const auto margin = child->margin();
-  const auto &constraints = child->size_constraints();
-  const auto x = area.x() + margin.left;
-  const auto y = area.y() + margin.top;
-  const auto width = constraints.clamp_width(area.width() - margin.left - margin.right);
-  const auto height = constraints.clamp_height(area.height() - margin.top - margin.bottom);
-  child->apply_layout_geometry(Rect::make_xywh(x, y, width, height));
+  LayersLayout::arrange(border.content_bounds(), child);
 }
 
 Size BorderLayout::measure(const yuri::ui::Widget &parent) const {

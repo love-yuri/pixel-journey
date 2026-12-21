@@ -111,6 +111,20 @@ dsl::Component<SongItem>(index, song, false)
   `on_double_click<&Receiver::method>(object)` 忽略双击参数，调用无参成员函数。
   接收对象须在连接期间保持有效。需要捕获额外状态时仍可用 `on<&W::signal>(lambda)`。
 
+## 叠层
+
+`Layers()` 与 `Stack()` 返回同一个 `StackNode`，区别是一次只显示一页，还是把可见子节点全部叠放：
+
+| | `Stack()` | `Layers()` |
+|---|---|---|
+| 布局 | `StackLayout` | `LayersLayout` |
+| 显示 | 一次一个，`show(index)` 切换 | 可见的全部显示，后声明的在上 |
+| 可见性 | 布局接管，不要对子节点用 `hidden()` / `visible` | 不接管，用 `hidden()` / `visible(prop)` 控制每一层 |
+| 期望尺寸 | 全部子节点占用尺寸的最大值 | 可见子节点占用尺寸的最大值 |
+
+- 每一层按 `Stack` 当前页的规则排布：`Stretch` 填满扣除外边距的区域，其它对齐取期望尺寸，再套最小最大约束。
+- `index(n)` 只对 `Stack` 有意义，`Layers` 不要设置。
+
 ## 列表
 
 ```cpp
@@ -222,7 +236,7 @@ std::print("{}", dsl::dump(*root)); // 类型、层级、margin、size、preferr
 | 节点 | 工厂 | 控件 |
 |---|---|---|
 | [盒布局](box.md) | `VBox`、`HBox` | `Widget` + `VBoxLayout` / `HBoxLayout` |
-| [堆叠](stack.md) | `Stack` | `Widget` + `StackLayout` |
+| [堆叠](stack.md) | `Stack`、`Layers` | `Widget` + `StackLayout` / `LayersLayout` |
 | [等分网格](grid.md) | `Grid` | `Widget` + `UniformGridLayout` |
 | [滚动区域](scroll_area.md) | `ScrollArea` | `ScrollArea` |
 | [文字](label.md) | `Label` | `Label` |

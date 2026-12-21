@@ -9,6 +9,23 @@ using namespace yuri::graphics;
 
 export namespace yuri::ui::layout {
 
+/** 按声明顺序叠放所有可见子项，使用与单页堆叠布局相同的约束和对齐规则。 */
+class LayersLayout final : public Layout<Widget> {
+public:
+  /**
+   * 在指定内容区域内按外边距、约束和对齐方式放置子项。
+   * @param area 内容区域
+   * @param current 子项
+   */
+  static void arrange(Rect area, Widget *current);
+
+  /**
+   * 排列可见图层，不接管子项的可见性。
+   * @param parent 图层容器
+   */
+  void apply(Widget &parent) const override;
+};
+
 /**
  * 同一时间只显示一个子控件的堆叠布局。
  * 子控件的可见性由布局接管，未选中的子控件不绘制、不参与命中，切换子控件应使用 show。
@@ -94,21 +111,12 @@ bool StackLayout::show(const Widget &child) const {
   return select(static_cast<std::size_t>(it - children.begin()), *it);
 }
 
-void StackLayout::apply(Widget &parent) const {
-  auto &children = parent.children();
-  auto *const current = resolve(children);
-
-  // 可见性由布局接管：未选中的子控件不绘制、不参与命中。
-  for (auto *const child : children) {
-    child->set_visible(child == current);
-  }
-  if (current == nullptr) return;
-
+void LayersLayout::arrange(const Rect area, Widget *const current) {
   const auto margin = current->margin();
   const auto desired = current->desired_size();
   const auto &constraints = current->size_constraints();
-  const auto available_width = std::max(0.f, parent.width() - margin.left - margin.right);
-  const auto available_height = std::max(0.f, parent.height() - margin.top - margin.bottom);
+  const auto available_width = std::max(0.f, area.width() - margin.left - margin.right);
+  const auto available_height = std::max(0.f, area.height() - margin.top - margin.bottom);
   const auto horizontal = current->horizontal_alignment();
   const auto vertical = current->vertical_alignment();
   // 拉伸的子控件填满扣除外边距的区域，其余对齐方式使用不超过可用区域的期望尺寸。
@@ -120,9 +128,22 @@ void StackLayout::apply(Widget &parent) const {
                         std::min(desired.height, available_height);
   const auto child_width = constraints.clamp_width(width);
   const auto child_height = constraints.clamp_height(height);
-  const auto x = margin.left + calc_aligned_offset(horizontal, available_width, child_width);
-  const auto y = margin.top + calc_aligned_offset(vertical, available_height, child_height);
+  const auto x = area.x() + margin.left + calc_aligned_offset(horizontal, available_width, child_width);
+  const auto y = area.y() + margin.top + calc_aligned_offset(vertical, available_height, child_height);
   current->apply_layout_geometry(Rect::make_xywh(x, y, child_width, child_height));
+}
+
+void LayersLayout::apply(Widget &parent) const {
+  for (auto *const child : parent.children()) {
+    if (child->visible()) arrange(parent.local_bounds(), child);
+  }
+}
+
+void StackLayout::apply(Widget &parent) const {
+  auto &children = parent.children();
+  auto *const current = resolve(children);
+  for (auto *const child : children) child->set_visible(child == current);
+  if (current) LayersLayout::arrange(parent.local_bounds(), current);
 }
 
 Size StackLayout::measure(const Widget &parent) const {

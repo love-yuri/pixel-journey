@@ -10,6 +10,9 @@ export namespace yuri::ui::dsl {
 /** 为通用控件配置堆叠布局的节点，同一时间只显示一个子节点。 */
 class StackNode final : public NodeBase {
 public:
+  /** 创建单页或多层容器。 */
+  explicit StackNode(const bool layers = false) : layers_(layers) {}
+
   /**
    * 设置初始显示的子节点。
    * @param value 子节点在全部子节点中的位置，从 0 开始
@@ -54,6 +57,7 @@ public:
   void mount(Widget *target) &&;
 
 private:
+  bool layers_ = false;          // 是否同时显示多层
   std::size_t index_ = 0;        // 初始显示的子节点位置
   std::vector<Create> children_; // 子控件创建函数
   detail::RefSlot<Widget> ref_;  // 控件指针回写槽位
@@ -61,6 +65,9 @@ private:
 
 /** 创建堆叠布局节点。 */
 StackNode Stack();
+
+/** 创建可同时显示多个子项的叠层，后声明的子项位于上方。 */
+StackNode Layers() { return StackNode(true); }
 
 } // namespace yuri::ui::dsl
 
@@ -91,8 +98,9 @@ void StackNode::mount(Widget *target) && {
   auto &children = children_;
   auto &ref = ref_;
 
-  auto *const stack_layout = new layout::StackLayout();
-  target->set_layout(stack_layout);
+  auto *const stack_layout = layers_ ? nullptr : new layout::StackLayout();
+  if (layers_) target->set_layout(new layout::LayersLayout());
+  else target->set_layout(stack_layout);
   props.apply(*target);
   for (auto &child : children) {
     child(*target);
@@ -100,7 +108,7 @@ void StackNode::mount(Widget *target) && {
   if (const auto count = target->children().size(); count > 0 && index >= count) {
     throw std::logic_error("Stack 初始显示的子节点越界");
   }
-  void(stack_layout->show(index));
+  if (stack_layout) void(stack_layout->show(index));
   ref.assign(target);
 }
 
