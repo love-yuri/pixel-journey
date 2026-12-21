@@ -6,10 +6,23 @@ export module yuri.ui.dsl:progress_bar;
 
 import std;
 import :base;
+import :component;
 import yuri.graphics.types;
 import yuri.ui.components;
 
 export namespace yuri::ui::dsl {
+
+/**
+ * 创建可拖动滑杆，数值由属性驱动，回调仅响应用户操作。
+ * @param progress 进度属性或表达式
+ * @param changed 处理归一化位置变化的回调
+ */
+template <Observable Source, std::invocable<float> Callback>
+auto Slider(const Source &progress, Callback changed) {
+  return Component<components::Slider>()
+    .property<&components::Slider::set_value>(progress)
+    .template on<&components::Slider::changed>(std::move(changed));
+}
 
 /** 进度条节点。 */
 class ProgressBarNode final : public NodeBase {

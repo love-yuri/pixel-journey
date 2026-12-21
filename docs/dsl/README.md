@@ -81,6 +81,7 @@ dsl::mount_into(parent, dsl::VBox(12).padding(20)(
 | Image / Avatar | `source`，以及图片的 `radius` 和头像的 `fallback` |
 | Border | `background`、`radius` |
 | ProgressBar / Sparkline | `progress`、`fill` / `samples`、`reference`、`min_scale` |
+| Slider | 经 `property` 绑定 `set_value`、`set_track`、`set_fill` |
 
 ## 条件与自定义组件
 
@@ -163,6 +164,13 @@ dsl::Label("128").font(yuri::graphics::Font(digits, 48)).color(0xff171834);
 
 ```cpp
 using yuri::ui::components::DragHandle;
+using yuri::ui::components::Slider;
+yuri::ui::Property<float> volume{.5f};
+
+dsl::Slider(volume, [&](const float next) { volume = next; })
+  .property<&Slider::set_fill>(accent) // 外观用 property 绑定，或用 configure 直接设置
+  .configure([](Slider &control) { control.set_metrics(8, 22); });
+
 dsl::Component<DragHandle>(10.f).fixed_size(60, 256) // 构造参数是区分点击与拖动的水平阈值
   .configure([](DragHandle &grip) {                  // 拖柄自身不绘制，外观在 configure 里挂载
     dsl::Layers()(
@@ -175,6 +183,9 @@ dsl::Component<DragHandle>(10.f).fixed_size(60, 256) // 构造参数是区分点
   .on<&DragHandle::finished>([this](const bool cancelled) { settle(cancelled); });
 ```
 
+- `Slider(progress, changed)` 等价于 `Component<Slider>().property<&Slider::set_value>(progress).on<&Slider::changed>(changed)`，
+  后面照常链式 `property` / `configure` / `ref` 和通用属性。数值归一化到 `0 ~ 1`，位置由属性或表达式单向驱动；
+  `changed` 只在用户操作时发出：按下跳到触点，拖动持续更新，系统中断回滚到按下时的值，写回数据由回调负责。默认触摸高度 `44`。
 - `DragHandle` 没有专用节点，用 `Component` 创建。`clicked`：未超过阈值并在控件内释放；`dragged`：相对按下点的水平位移，
   按窗口坐标计算，拖柄自身跟手移动不改变增量；`finished`：手势结束，参数表示是否被系统中断；`active`：悬停或按住期间为 `true`。
 
@@ -351,6 +362,6 @@ std::print("{}", dsl::dump(*root)); // 类型、层级、margin、size、preferr
 | [图片](image.md) | `Image` | `Image` |
 | [头像](avatar.md) | `Avatar` | `Avatar` |
 | [分隔线](divider.md) | `Divider` | `Divider` |
-| [进度条](progress_bar.md) | `ProgressBar` | `ProgressBar` |
+| [进度条](progress_bar.md) | `ProgressBar`、`Slider` | `ProgressBar` / `Slider` |
 | 拖柄 | `Component<DragHandle>` | `DragHandle` |
 | [折线趋势](sparkline.md) | `Sparkline` | `Sparkline` |

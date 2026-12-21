@@ -3813,6 +3813,111 @@ void test_view_box() {
   require(root.children().back()->x() == 150, "兄弟控件不受设计坐标影响");
 }
 
+/** 同时验证按宽度缩放、图层布局、嵌套按钮、滑杆、拖柄和模态浮层。 */
+void test_dsl_touch_controls() {
+  Widget root;
+  TestHost host(root);
+  host.on_resize(400, 200);
+  Widget *design = nullptr;
+  Property<float> value { .25f };
+  Property<bool> open;
+  int clicks = 0;
+  bool cancelled = false;
+  float distance = 0;
+  dsl::ViewBox()
+    .design_size(800, 300)
+    .stretch(Stretch::FitWidth)(dsl::Layers().ref(design)(
+      dsl::Border()
+        .clip_content()
+        .radius(20)
+        .background(0xff123456)
+        .padding(12)(dsl::Image()
+                       .image(vertical_gradient(0xff123456, 0xff654321))
+                       .opacity(.34f)
+                       .fixed_size(40, 60)
+                       .center()),
+      dsl::Button("")
+        .content(dsl::Label("点击").center())
+        .fixed_size(120, 80)
+        .align(layout::Alignment::TopRight)
+        .on_click([&] {
+          ++clicks;
+        }),
+      dsl::Slider(
+        value,
+        [&](const float next) {
+          value = next;
+        }
+      )
+        .fixed_size(400, 60)
+        .center(),
+      dsl::Component<DragHandle>(10.f)
+        .fixed_size(100, 100)
+        .configure([](DragHandle &handle) {
+          handle.set_activation_height(50);
+        })
+        .on<&DragHandle::dragged>([&](const float offset) {
+          distance = offset;
+        })
+        .on<&DragHandle::finished>([&](const bool cancel) {
+          cancelled = cancel;
+        })
+    ))
+    .mount(&root);
+  root.update_layout();
+  require(root.width() == 400 && root.height() == 200, "窗口根控件保持逻辑尺寸");
+  require(design->width() == 800 && design->height() == 400, "设计宽度按纵横比换算高度");
+  require(design->children()[1]->x() == 680, "上层按钮按设计坐标居右");
+  const auto *const picture = design->children()[0]->children().front();
+  require(picture->x() == 380 && picture->y() == 170, "图片在卡片内边距区域居中");
+  const auto button = [&](const float left, const float top, const bool pressed) {
+    host.handle_event(platform::PointerButton { left, top, platform::MouseButton::Left, pressed });
+  };
+  button(365, 20, true);
+  button(365, 20, false);
+  require(clicks == 1, "缩放后的复合按钮只触发一次");
+  button(200, 100, true);
+  host.handle_event(platform::PointerMotion { 250, 100 });
+  require(value.get() == .75f, "滑杆按本地坐标更新");
+  host.handle_event(platform::PointerCancel {});
+  require(value.get() == .25f, "取消后滑杆回滚到初始值");
+  button(10, 10, true);
+  host.handle_event(platform::PointerMotion { 13, 10 });
+  require(distance == 0, "小于拖柄阈值的位移不产生拖动");
+  host.handle_event(platform::PointerMotion { 90, 10 });
+  host.handle_event(platform::PointerCancel {});
+  require(distance == 160 && cancelled, "拖柄跨越边界仍能跟踪与取消");
+  distance = 0;
+  cancelled = false;
+  button(10, 40, true);
+  host.handle_event(platform::PointerMotion { 90, 10 });
+  button(90, 10, false);
+  require(distance == 0, "从拖柄指定区域外开始的移动不激活拖动");
+  button(10, 10, true);
+  host.handle_event(platform::PointerMotion { 90, 10 });
+  host.on_focus_changed(false);
+  require(distance == 160 && cancelled, "窗口失焦时取消正在进行的拖动");
+  host.on_focus_changed(true);
+  const auto amount = combine(value, open, [](const float progress, const bool active) {
+    return active ? 0.f : progress * 100.f;
+  });
+  require(amount.get() == 25.f, "组合表达式保留非布尔返回值");
+  dsl::Popup(open)
+    .placement(Placement::Cover)
+    .modal()
+    .dismiss_on_escape()
+    .content(dsl::Label("浮层"))
+    .install(root);
+  open = true;
+  auto *const dialog = host.overlay_for(root, OverlayLayer::Modal);
+  require(dialog && dialog->width() == 400 && dialog->height() == 200, "模态浮层覆盖窗口内容区");
+  open = false;
+  require(!dialog->visible(), "属性可关闭模态浮层");
+  open = true;
+  host.on_key_press(platform::Key::Escape, {});
+  require(host.overlays().size() == 1 && !open.get(), "复用弹层并响应 Esc");
+}
+
 /** 通过窗口实际路由验证浮层的打开、关闭与销毁。 */
 void test_dsl_overlays() {
   std::vector<Event> events;
@@ -3885,6 +3990,7 @@ public:
 
 constexpr std::array kTestCases {
   TestCase { "view_box", "嵌套缩放与浮层坐标", test_view_box },
+  TestCase { "dsl_touch_controls", "设计坐标与触摸组件", test_dsl_touch_controls },
   TestCase { "dsl_expressions", "属性表达式", test_dsl_expressions },
   TestCase { "dsl_member_slots", "组件成员槽", test_dsl_member_slots },
   TestCase { "dsl_branches", "条件分支", test_dsl_branches },
