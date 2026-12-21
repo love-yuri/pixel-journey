@@ -197,6 +197,8 @@ float clip_coverage() {
     p_rel = v_local + v_clip_info.xy;
   }
   float radius = v_extra.z;
+  // 裁剪框内侧的像素完全覆盖，只有靠近边缘时才需要求圆角距离。
+  if (all(lessThanEqual(abs(p_rel), v_clip_info.zw - (radius + 0.71)))) return 1.0;
   if (v_clip_flags != 0u) {
     // 左上、右上、右下、左下依次对应字节 0~3，底边从右向左。
     uint shift = p_rel.y > 0.0 ? (p_rel.x > 0.0 ? 16u : 24u) : (p_rel.x > 0.0 ? 8u : 0u);
@@ -270,6 +272,7 @@ void main() {
   float d;
   if (v_type == 1u) {
     // 描边矩形：轮廓内外各扩展半个线宽
+    if (all(lessThan(abs(v_local), v_shape.xy - (v_shape.z + v_shape.w + 0.5)))) discard;
     d = abs(sd_rounded_box(v_local, v_shape.xy, v_shape.z)) - v_shape.w;
   } else if (v_type == 4u) {
     d = length(v_local) - v_shape.x;
