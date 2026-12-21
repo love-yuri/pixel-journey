@@ -2,7 +2,7 @@ export module yuri.ui.dsl:label;
 
 import std;
 import :base;
-import yuri.graphics.types;
+import yuri.graphics;
 import yuri.ui.layout.core;
 import yuri.ui.components;
 
@@ -58,6 +58,15 @@ public:
    * @param text 标签文字
    */
   explicit TextNode(std::string_view text);
+
+  /**
+   * 指定测量和绘制所用的字体，显式 size 优先于字体中的字号。
+   * @param font 字体
+   */
+  TextNode &&font(const graphics::Font &font) && {
+    font_ = font;
+    return std::move(*this);
+  }
 
   /**
    * 设置字号。
@@ -124,6 +133,7 @@ private:
   std::string text_;                               // 初始文字
   std::optional<LabelRole> role_;                  // label 角色
   std::optional<float> font_size_;                 // 字号
+  std::optional<graphics::Font> font_;             // 自定义字体
   std::optional<graphics::Color> color_;           // 文字颜色
   std::optional<layout::Alignment> content_align_; // 内容对齐
   detail::RefSlot<Label> ref_;                     // 控件指针回写槽位
@@ -177,6 +187,7 @@ TextNode &&TextNode::role(const LabelRole role) && noexcept {
 Create TextNode::take() && {
   return [props = take_props(),
           text = std::move(text_),
+          font = std::move(font_),
           font_size = font_size_,
           color = color_,
           content_align = content_align_,
@@ -184,6 +195,7 @@ Create TextNode::take() && {
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new components::Label(text, &parent);
     if (role) self->set_role(*role);
+    if (font) self->set_font(*font);
     if (font_size) self->set_font_size(*font_size);
     if (color) self->set_color(*color);
     if (content_align) self->set_context_alignment(*content_align);

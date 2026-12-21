@@ -64,6 +64,12 @@ public:
   void set_font_size(float size);
 
   /**
+   * 同时设置字体面和字号。
+   * @param font 用于测量和绘制的字体
+   */
+  void set_font(const Font &font);
+
+  /**
    * 设置文字颜色；样式来源切换为 Custom。
    * @param color 文字颜色
    */
@@ -125,6 +131,12 @@ void Label::layout_children() {
 
 void Label::set_context_alignment(const Alignment alignment) {
   render_text_.set_alignment(alignment);
+}
+
+void Label::set_font(const Font &font) {
+  mark_custom();
+  render_text_.set_font(font);
+  mark_layout_dirty();
 }
 
 void Label::set_font_size(const float size) {

@@ -135,6 +135,16 @@ dsl::Border().radius(42).clip_content().background(0xff1b1f2a)( // 圆角裁掉�
 - `index(n)` 只对 `Stack` 有意义，`Layers` 不要设置。
 - `Border` 的 `radius` 默认只作用于背景和边框；`clip_content()` 才按圆角裁剪整棵子树，此时描边改画在子控件之上。
 
+## 复合按钮与字体
+
+```cpp
+static const auto digits = yuri::graphics::font::load_from_file("fonts/DIN-Medium.ttf");
+dsl::Label("128").font(yuri::graphics::Font(digits, 48)).color(0xff171834);
+```
+
+- `Label::font(Font)` 同时指定字体面和字号，显式 `size` 优先；和 `size` / `color` 一样把样式切成 Custom，不再跟随主题。
+  `font::load_from_file(path, prefer_bold_fallback = false)` 失败时回退系统字体，字体面加载一次后共享。
+
 ## 列表
 
 ```cpp
