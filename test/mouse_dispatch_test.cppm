@@ -2545,6 +2545,54 @@ void test_grab_mouse() {
   require(!child->is_hovered() && child->is_pressed(), "悬停恢复后按键捕获仍然有效");
 }
 
+/** 验证拖柄按下后独占指针：拖动途中忽略其它控件的悬停、滚轮和按键，松开后恢复。 */
+void test_drag_handle_capture() {
+  std::vector<Event> events;
+  Widget root;
+  TestHost host(root);
+  host.on_resize(400, 200);
+  auto *const handle = new DragHandle(10.f, &root);
+  handle->set_geometry(0, 0, 100, 100);
+  auto *const sibling = new Probe("sibling", events, &root);
+  sibling->set_geometry(150, 0, 250, 100);
+  float distance = 0;
+  int finished = 0;
+  bool cancelled = false;
+  int clicks = 0;
+  const auto dragged = handle->dragged.connect([&](const float offset) { distance = offset; });
+  const auto done = handle->finished.connect([&](const bool cancel) {
+    ++finished;
+    cancelled = cancel;
+  });
+  const auto clicked = handle->clicked.connect([&] { ++clicks; });
+
+  host.handle_event(platform::PointerMotion { 20, 20 });
+  require(handle->active.get(), "悬停时显示拖柄反馈");
+  events.clear();
+  host.handle_event(platform::PointerButton { 20, 20, platform::MouseButton::Left, true });
+  require(handle->has_mouse_grab() && host.pointer_captured(), "按下拖柄后独占指针并同步平台");
+  require(handle->active.get(), "按下期间保持反馈");
+  host.handle_event(platform::PointerMotion { 300, 20 });
+  require(distance == 280, "拖柄在指针移出自身范围后仍跟踪同一手势");
+  require(events.empty(), "手势期间其它控件不收到悬停");
+  host.handle_event(platform::PointerAxis { 300, 20, 0, 1 });
+  host.handle_event(platform::PointerButton { 300, 20, platform::MouseButton::Right, true });
+  host.handle_event(platform::PointerButton { 300, 20, platform::MouseButton::Right, false });
+  require(events.empty(), "手势期间忽略滚轮和其他按键");
+  host.handle_event(platform::PointerButton { 300, 20, platform::MouseButton::Left, false });
+  require(finished == 1 && !cancelled, "松开左键提交一次拖动");
+  require(!handle->has_mouse_grab() && !host.pointer_captured(), "松开后释放捕获");
+  require(!handle->active.get(), "松开后清除反馈");
+  host.handle_event(platform::PointerMotion { 300, 21 });
+  require(sibling->hovered() && !events.empty(), "松开后悬停恢复");
+
+  events.clear();
+  host.handle_event(platform::PointerMotion { 20, 20 });
+  host.handle_event(platform::PointerButton { 20, 20, platform::MouseButton::Left, true });
+  host.handle_event(platform::PointerButton { 22, 22, platform::MouseButton::Left, false });
+  require(clicks == 1 && finished == 1, "未超过阈值的按压仍触发单击");
+}
+
 /** 验证嵌套滚动区域的滚轮衔接：内层消费不了的滚动交给外层。 */
 void test_wheel_chains_to_outer_scroll_area() {
   AnimationScope animation;
@@ -3938,6 +3986,7 @@ constexpr std::array kTestCases {
              test_handled_press_stops_propagation },
   TestCase { "extra_buttons", "中键与侧键的独立按下状态", test_extra_buttons },
   TestCase { "grab_mouse", "显式捕获指针", test_grab_mouse },
+  TestCase { "drag_handle_capture", "拖柄按下后独占指针直到松开", test_drag_handle_capture },
   TestCase { "wheel_chains", "嵌套滚动区域的滚轮衔接", test_wheel_chains_to_outer_scroll_area },
   TestCase { "cursor_follows_hover", "指针形状由悬停路径决定", test_cursor_follows_hover },
   TestCase { "cursor_updates_without_path_change",

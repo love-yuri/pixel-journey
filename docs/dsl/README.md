@@ -110,6 +110,7 @@ dsl::Component<SongItem>(index, song, false)
 - `on<&W::signal, &Receiver::method>(object)` 把信号参数原样传给成员函数。
   `on_double_click<&Receiver::method>(object)` 忽略双击参数，调用无参成员函数。
   接收对象须在连接期间保持有效。需要捕获额外状态时仍可用 `on<&W::signal>(lambda)`。
+- 没有专用节点的控件（如 `DragHandle`）直接用 `Component<W>`，设置函数通过 `property` 绑定属性。
 
 ## 叠层
 
@@ -157,6 +158,25 @@ dsl::Label("128").font(yuri::graphics::Font(digits, 48)).color(0xff171834);
 - `Image().opacity(0.34f)` 支持常量和属性。`components::vertical_gradient(start, end)` 返回可复用的单列渐变图片，可直接交给 `Image().source(...)` 拉伸显示。
 - `combine(left, right, fn)` 支持组合两个可观察输入，结果按函数返回值推导，可用于同时依赖主题和选中状态的颜色绑定。
   `font::load_from_file(path, prefer_bold_fallback = false)` 失败时回退系统字体，字体面加载一次后共享。
+
+## 滑杆与拖柄
+
+```cpp
+using yuri::ui::components::DragHandle;
+dsl::Component<DragHandle>(10.f).fixed_size(60, 256) // 构造参数是区分点击与拖动的水平阈值
+  .configure([](DragHandle &grip) {                  // 拖柄自身不绘制，外观在 configure 里挂载
+    dsl::Layers()(
+      dsl::Border().background(0xff7f81a9).radius(4).fixed_size(8, 120).center(),
+      dsl::Border().background(0xff2173ed).radius(4).fixed_size(8, 160).center().visible(grip.active)
+    ).mount(&grip);
+  })
+  .on<&DragHandle::clicked>([this] { show_menu(); })
+  .on<&DragHandle::dragged>([this](const float delta) { drag(delta); })
+  .on<&DragHandle::finished>([this](const bool cancelled) { settle(cancelled); });
+```
+
+- `DragHandle` 没有专用节点，用 `Component` 创建。`clicked`：未超过阈值并在控件内释放；`dragged`：相对按下点的水平位移，
+  按窗口坐标计算，拖柄自身跟手移动不改变增量；`finished`：手势结束，参数表示是否被系统中断；`active`：悬停或按住期间为 `true`。
 
 ## 列表
 
@@ -332,4 +352,5 @@ std::print("{}", dsl::dump(*root)); // 类型、层级、margin、size、preferr
 | [头像](avatar.md) | `Avatar` | `Avatar` |
 | [分隔线](divider.md) | `Divider` | `Divider` |
 | [进度条](progress_bar.md) | `ProgressBar` | `ProgressBar` |
+| 拖柄 | `Component<DragHandle>` | `DragHandle` |
 | [折线趋势](sparkline.md) | `Sparkline` | `Sparkline` |

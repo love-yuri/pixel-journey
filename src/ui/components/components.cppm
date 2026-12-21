@@ -11,6 +11,7 @@ export import :view_box;
 export import :border;
 export import :text;
 export import :splitter;
+export import :drag_handle;
 export import :scroll_area;
 export import :context_menu;
 export import :page_view;
