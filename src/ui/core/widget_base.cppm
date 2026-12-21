@@ -101,14 +101,20 @@ public:
 
   /** 父坐标中的点是否能命中此分支，穿透分支允许继续查找其下方的兄弟。 */
   [[nodiscard]] inline bool accepts_hit(const float x, const float y) const noexcept {
-    if (!visible() || !enabled_ || hit_mode_ == HitTestMode::Ignore || !contains(x, y))
+    if (!visible() || !enabled_ || hit_mode_ == HitTestMode::Ignore || !contains(x, y)) {
       return false;
-    if (hit_mode_ != HitTestMode::ChildrenOnly) return true;
-    for (const auto *child : std::views::reverse(children_)) {
-      if (child->accepts_hit(x - x_, y - y_)) return true;
     }
-    return false;
+    Point local { x - x_, y - y_ };
+    return hit_mode_ != HitTestMode::ChildrenOnly || hit_child(local) != nullptr;
   }
+
+  /**
+   * 按当前布局将祖先坐标换算到本地。捕获期间允许指针移出视口。
+   * @param ancestor 事件入口，覆盖层以窗口内容区为参照
+   * @param point 入口坐标
+   * @return 本地坐标
+   */
+  [[nodiscard]] Point map_from_ancestor(const Widget *ancestor, Point point) const noexcept;
 
   /** 获取控件的实际运行时类型。 */
   [[nodiscard]] const std::type_info &dynamic_type() const noexcept;
@@ -643,6 +649,27 @@ public:
   }
 
 protected:
+  /** 子控件的布局坐标系，仅允许正向缩放与平移。 */
+  struct ChildViewport {
+    Matrix transform; // 子布局坐标到容器本地坐标
+    Rect bounds;      // 子布局坐标中的裁剪范围
+
+    /**
+     * 把容器本地坐标换算到子布局坐标系。
+     * @param point 容器本地坐标
+     * @return 子布局坐标
+     */
+    [[nodiscard]] Point unmap(const Point point) const noexcept {
+      return { (point.x - transform.trans_x) / transform.scale_x,
+               (point.y - transform.trans_y) / transform.scale_y };
+    }
+  };
+
+  /** 普通容器的子布局直接使用本地坐标。 */
+  [[nodiscard]] virtual const ChildViewport *child_viewport() const noexcept {
+    return nullptr;
+  }
+
   /**
    * 在已建立的本地坐标系中绘制自身和可见子控件。
    * @param canvas 当前画布
@@ -729,7 +756,43 @@ private:
    * @param host 新的宿主
    */
   void set_host(WindowBase *host) noexcept;
+
+  /**
+   * 在子布局坐标系中从上到下查找命中项。
+   * @param point 输入本地坐标，输出子布局坐标
+   * @return 命中的直接子控件，未命中时为空
+   */
+  [[nodiscard]] Widget *hit_child(Point &point) const noexcept;
 };
+
+Widget *Widget::hit_child(Point &point) const noexcept {
+  if (const auto *viewport = child_viewport()) {
+    point = viewport->unmap(point);
+    if (!viewport->bounds.contains(point.x, point.y)) {
+      return nullptr;
+    }
+  }
+  for (auto *child : std::views::reverse(children_)) {
+    if (child->accepts_hit(point.x, point.y)) {
+      return child;
+    }
+  }
+  return nullptr;
+}
+
+Point Widget::map_from_ancestor(const Widget *ancestor, Point point) const noexcept {
+  if (this == ancestor) {
+    return point;
+  }
+  // 覆盖层没有父控件，直接使用窗口坐标，跳过内容树中的变换。
+  if (parent_) {
+    point = parent_->map_from_ancestor(ancestor, point);
+    if (const auto *viewport = parent_->child_viewport()) {
+      point = viewport->unmap(point);
+    }
+  }
+  return { point.x - x_, point.y - y_ };
+}
 
 void Widget::set_hit_test_mode(const HitTestMode mode) noexcept {
   if (hit_mode_ == mode) return;

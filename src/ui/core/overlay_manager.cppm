@@ -112,6 +112,16 @@ OverlayManager::anchor_bounds(const Widget &anchor, const Widget &root) {
     visible = visible.intersect(node->local_bounds()).make_offset(node->x(), node->y());
     if (visible.is_empty()) return std::nullopt;
     rect = rect.make_offset(node->x(), node->y());
+    if (node->parent_) {
+      if (const auto *viewport = node->parent_->child_viewport()) {
+        visible = visible.intersect(viewport->bounds);
+        if (visible.is_empty()) {
+          return std::nullopt;
+        }
+        visible = viewport->transform.map_rect(visible);
+        rect = viewport->transform.map_rect(rect);
+      }
+    }
   }
   if (visible.intersect(root.local_bounds()).is_empty()) return std::nullopt;
   return rect;

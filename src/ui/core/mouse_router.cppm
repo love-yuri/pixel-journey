@@ -328,13 +328,9 @@ std::size_t MouseRouter::trace(const float x, const float y, bool &changed) {
 
     // 覆盖层绘制在最上面，优先于入口控件的子控件命中；其余子控件按绘制顺序从上到下
     Widget *child = widget == root_ ? top : nullptr;
-    if (!child && widget->hit_mode_ != HitTestMode::SelfOnly) {
-      for (auto *const candidate : std::views::reverse(widget->children_)) {
-        if (candidate->accepts_hit(local_x, local_y)) {
-          child = candidate;
-          break;
-        }
-      }
+    Point position { local_x, local_y };
+    if (!child && !widget->children_.empty() && widget->hit_mode_ != HitTestMode::SelfOnly) {
+      child = widget->hit_child(position);
     }
     if (child == nullptr) break;
 
@@ -346,8 +342,8 @@ std::size_t MouseRouter::trace(const float x, const float y, bool &changed) {
       break;
     }
     // 进入子控件后，坐标换算到子控件的坐标系
-    local_x -= child->x_;
-    local_y -= child->y_;
+    local_x = position.x - child->x_;
+    local_y = position.y - child->y_;
     widget = child;
   }
 
@@ -670,14 +666,7 @@ Point MouseRouter::local_position(
   const float x,
   const float y
 ) const noexcept {
-  // 入口自身的坐标就是事件坐标系，所以累加到入口之前为止
-  float local_x = x;
-  float local_y = y;
-  for (const auto *node = &widget; node != nullptr && node != root_; node = node->parent_) {
-    local_x -= node->x();
-    local_y -= node->y();
-  }
-  return Point::make(local_x, local_y);
+  return widget.map_from_ancestor(root_, { x, y });
 }
 
 bool MouseRouter::effectively_visible(const Widget &widget) const noexcept {

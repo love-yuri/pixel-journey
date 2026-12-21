@@ -7,6 +7,7 @@ export module yuri.ui.components;
 export import :button;
 export import :icon_button;
 export import :box;
+export import :view_box;
 export import :border;
 export import :text;
 export import :splitter;

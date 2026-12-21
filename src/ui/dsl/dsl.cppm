@@ -8,6 +8,7 @@ export import :overlay;
 export import :avatar;
 export import :border;
 export import :box;
+export import :view_box;
 export import :button;
 export import :divider;
 export import :grid;

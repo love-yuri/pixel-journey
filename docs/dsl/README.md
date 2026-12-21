@@ -19,7 +19,7 @@ auto *root = dsl::mount_into(
 
 - `mount_into(parent, node)`：新建并挂载，返回控件指针。
 - `node.take()`：取出 `Create`（`std::move_only_function<Widget *(Widget &)>`），拼动态列表用。
-- `node.mount(target)`：只给已有控件配布局和属性并追加子节点，Box、Grid、Stack 可用。ScrollArea 可挂载到已有滚动区域，传入普通控件时会为其安装布局并创建滚动区域。
+- `node.mount(target)` 给已有控件配布局和属性并追加子节点，Box、Grid、Stack / Layers 可用。ScrollArea 和 ViewBox 可挂载到同类型控件，传入普通控件时会为其安装布局并创建相应容器。
 
 链式方法接收右值，存进变量后要 `std::move(node).size(20)` 继续链。
 
@@ -224,6 +224,40 @@ dsl::Button("删除").popup(dsl::Popup(confirm_open)
 `modal()` 把浮层放进模态层：外部按下被拦截，到不了下层控件（锚点自己也算外部），也不会关闭它；
 需要点击外部关闭时再加 `dismiss_on_outside_press()`。
 
+## ViewBox 设计尺寸
+
+`ViewBox` 只缩放它包住的子树。窗口根控件、同级控件和窗口浮层仍使用逻辑像素。
+车机桌面要保持设计宽度、高度随屏幕比例变化时，可以使用 `FitWidth`。
+
+```cpp
+yuri::ui::Window window(2560, 1300, "desktop");
+namespace dsl = yuri::ui::dsl;
+using yuri::ui::components::Stretch;
+dsl::ViewBox().design_size(2560, 1300).stretch(Stretch::FitWidth)(
+  dsl::Component<Cockpit>()
+).mount(&window.content());
+```
+
+当窗口内容区为 1280 × 720 时，示例中的 `Cockpit` 按 2560 × 1440 布局，绘制比例为 0.5。
+省略 `.stretch(...)` 时默认使用 `Uniform`，同一设计稿会显示为 1280 × 650，上下各留 35 个逻辑像素。
+
+| 适配方式 | 布局和绘制 |
+|---|---|
+| `Uniform` | 保持比例，完整显示，居中留白 |
+| `UniformToFill` | 保持比例，铺满容器，居中裁剪 |
+| `FitWidth` | 固定设计宽度，按容器宽高比计算布局高度 |
+| `FitHeight` | 固定设计高度，按容器宽高比计算布局宽度 |
+| `Fill` | 横纵独立缩放到容器大小 |
+| `None` | 原尺寸居中，裁剪溢出部分 |
+
+节点接收一个子树。多个图层可以先用 `Layers()` 组合。省略 `design_size` 或传入 `(0, 0)`
+时采用子控件的期望尺寸，测得空尺寸时使用容器可用空间。
+
+鼠标事件自动换算到子控件的本地坐标，留白区域允许鼠标穿透。锚定浮层跟随控件在窗口中的实际位置。
+需要对接外部视图时，可用 `.ref(box)` 获取 `components::ViewBox *`，布局后通过
+`box->content_transform().map_point(x, y)` 把设计坐标转换到容器本地。转换到窗口逻辑坐标后，
+再乘 `window.scale()` 即可得到相应的帧缓冲像素坐标。
+
 ## ref
 
 ```cpp
@@ -277,8 +311,8 @@ std::print("{}", dsl::dump(*root)); // 类型、层级、margin、size、preferr
 
 | 情况 | 异常 |
 |---|---|
-| 重复为同一个 `Border` 设置子节点、重复 `ref`、`Stack` 下标越界、`custom` 的 `ref` 类型不符 | `std::logic_error` |
-| `custom` 的创建函数为空 | `std::invalid_argument` |
+| 重复为同一个 `Border` 或 `ViewBox` 设置子节点、重复 `ref`、`Stack` / `Layers` 的 `index` 越界、`custom` 的 `ref` 类型不符 | `std::logic_error` |
+| `custom` 的创建函数为空、`design_size` 的参数既非两个有限正数也非两个零 | `std::invalid_argument` |
 
 构建异常原样上抛，失败后 `parent` 状态未定义。
 
@@ -288,6 +322,7 @@ std::print("{}", dsl::dump(*root)); // 类型、层级、margin、size、preferr
 |---|---|---|
 | [盒布局](box.md) | `VBox`、`HBox` | `Widget` + `VBoxLayout` / `HBoxLayout` |
 | [堆叠](stack.md) | `Stack`、`Layers` | `Widget` + `StackLayout` / `LayersLayout` |
+| [设计尺寸](#viewbox-设计尺寸) | `ViewBox` | `ViewBox` |
 | [等分网格](grid.md) | `Grid` | `Widget` + `UniformGridLayout` |
 | [滚动区域](scroll_area.md) | `ScrollArea` | `ScrollArea` |
 | [文字](label.md) | `Label` | `Label` |

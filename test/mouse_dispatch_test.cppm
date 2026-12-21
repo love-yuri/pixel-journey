@@ -3678,6 +3678,93 @@ void test_dsl_lazy_column() {
   require(requests == 1, "销毁列表后取消待处理请求");
 }
 
+/** 验证嵌套视口的裁剪、命中、捕获及锚点坐标。 */
+void test_view_box() {
+  std::vector<Event> events;
+  Widget root;
+  TestHost host(root);
+  host.on_resize(400, 250);
+  host.on_scale_changed(1.5f);
+  auto *outer = new ViewBox(&root);
+  outer->set_geometry(20, 10, 300, 200);
+  outer->set_design_size(100, 100);
+  auto *inner = new ViewBox(outer);
+  inner->set_design_size(50, 25);
+  inner->set_stretch(Stretch::Fill);
+  auto *probe = new Probe("content", events, inner);
+  root.update_layout();
+  require(outer->desired_size() == graphics::Size { 100, 100 }, "设计尺寸参与测量");
+  require(probe->width() == 50 && probe->height() == 25, "嵌套子树使用独立设计尺寸");
+  host.on_pointer_motion(40, 50);
+  require(events.empty(), "居中留白不命中内容");
+  host.on_pointer_motion(110, 50);
+  host.on_pointer_axis(110, 50, 1, -2);
+  host.on_pointer_button(MouseButton::Left, true, 110, 50);
+  host.on_pointer_motion(310, 50);
+  host.on_pointer_button(MouseButton::Left, false, 310, 50);
+  require_events(
+    events,
+    {
+      { "content", "enter", { 10, 5 } },
+      { "content", "move", { 10, 5 } },
+      { "content", "wheel", { 1, -2 } },
+      { "content", "left_pressed", { 10, 5 } },
+      { "content", "leave", { 60, 5 } },
+      { "content", "move", { 60, 5 } },
+      { "content", "left_released", { 60, 5 } },
+    }
+  );
+  require(host.cursor_position() == graphics::Point { 310, 50 }, "窗口始终记录逻辑坐标");
+
+  auto *overlay = new Widget;
+  host.add_overlay(overlay, { .anchor = probe, .placement = Placement::Cover });
+  host.arrange_overlays();
+  require(
+    overlay->hit_test_bounds() == graphics::Rect::make_xywh(70, 10, 200, 200),
+    "浮层跟随嵌套变换后的锚点"
+  );
+  host.hide_overlay(overlay);
+  outer->set_stretch(Stretch::UniformToFill);
+  root.update_layout();
+  host.arrange_overlays();
+  require(probe->hovered(), "调整适配方式后重新命中静止指针");
+  host.on_pointer_motion(330, 50);
+  require(!probe->hovered(), "超出容器的部分不能命中");
+  outer->set_stretch(Stretch::FitHeight);
+  root.update_layout();
+  require(inner->width() == 150 && inner->height() == 100, "固定高度时宽度按比例变化");
+  outer->set_geometry(20, 10, 0, 0);
+  root.update_layout();
+  require(inner->local_bounds().is_empty(), "零尺寸视口清空子布局");
+  outer->set_design_size(0, 0);
+  require(outer->desired_size() == graphics::Size { 50, 25 }, "重置后按子控件测量");
+  bool rejected = false;
+  try {
+    outer->set_design_size(100, 0);
+  } catch (const std::invalid_argument &) {
+    rejected = true;
+  }
+  require(rejected, "拒绝不完整的设计尺寸");
+
+  delete outer;
+  ViewBox *box = nullptr;
+  dsl::Layers()(
+    dsl::ViewBox().design_size(100, 60).stretch(Stretch::None).ref(box)(dsl::Button("原尺寸")),
+    dsl::Label("窗口坐标").fixed_size(50, 20).align(layout::Alignment::TopRight)
+  )
+    .mount(&root);
+  root.update_layout();
+  require(
+    box->content_transform().map_point(0, 0) == graphics::Point { 150, 95 }, "原尺寸模式居中显示"
+  );
+  host.on_resize(200, 100);
+  root.update_layout();
+  require(
+    box->content_transform().map_point(0, 0) == graphics::Point { 50, 20 }, "窗口尺寸变化后重新居中"
+  );
+  require(root.children().back()->x() == 150, "兄弟控件不受设计坐标影响");
+}
+
 /** 通过窗口实际路由验证浮层的打开、关闭与销毁。 */
 void test_dsl_overlays() {
   std::vector<Event> events;
@@ -3749,6 +3836,7 @@ public:
 };
 
 constexpr std::array kTestCases {
+  TestCase { "view_box", "嵌套缩放与浮层坐标", test_view_box },
   TestCase { "dsl_expressions", "属性表达式", test_dsl_expressions },
   TestCase { "dsl_member_slots", "组件成员槽", test_dsl_member_slots },
   TestCase { "dsl_branches", "条件分支", test_dsl_branches },

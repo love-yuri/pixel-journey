@@ -793,6 +793,33 @@ void test_rounded_image_coverage() {
   require(corner >= 6 && corner <= 10, "圆弧擦过像素角时仍有覆盖");
 }
 
+/** 在系统缩放下检查设计区域的留白、铺满裁剪和画布恢复。 */
+void test_view_box() {
+  Surface surface(96, 64);
+  ui::components::ViewBox box;
+  box.set_geometry(4, 4, 40, 24);
+  box.set_design_size(12, 12);
+  auto *content = new ui::components::Border(&box);
+  content->set_background(colors::white);
+  const auto draw = [&] {
+    box.update_layout();
+    surface.draw([&](Canvas *canvas) {
+      canvas->scale(2, 2);
+      box.render(canvas);
+      canvas->draw_rect(Rect::make_xywh(0, 0, 2, 2), Paint {});
+    });
+    surface.readback();
+  };
+  draw();
+  require(surface.alpha(20, 32) == 0 && surface.alpha(24, 32) == 255, "等比适应水平居中");
+  require(surface.alpha(71, 32) == 255 && surface.alpha(72, 32) == 0, "设计区域右侧留白");
+  box.set_stretch(ui::components::Stretch::UniformToFill);
+  draw();
+  require(surface.alpha(8, 8) == 255 && surface.alpha(87, 55) == 255, "等比铺满整个容器");
+  require(surface.alpha(48, 7) == 0 && surface.alpha(48, 56) == 0, "裁剪上下溢出的内容");
+  require(surface.alpha(1, 1) == 255, "后续绘制不受容器缩放和裁剪影响");
+}
+
 /** 头像加载后，白色图片边缘应直接与黑色外环混合，不应透出红色占位底。 */
 void test_avatar_edge() {
   Surface surface(28, 28);
@@ -888,6 +915,7 @@ constexpr std::array kTestCases {
   TestCase { "image_rows", test_image_rows },
   TestCase { "rounded_image_coverage", test_rounded_image_coverage },
   TestCase { "avatar_edge", test_avatar_edge },
+  TestCase { "view_box", test_view_box },
   TestCase { "clipped_round_clip", test_clipped_round_clip },
   TestCase { "multi_upload", test_multi_upload },
   TestCase { "glyph_updates", test_glyph_updates },
