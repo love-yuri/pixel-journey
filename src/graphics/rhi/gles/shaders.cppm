@@ -141,11 +141,20 @@ void main() {
 )glsl";
 
 constexpr char kQuadFragGlsl[] = R"glsl(#version 300 es
+#ifdef EXTERNAL_IMAGE
+#extension GL_OES_EGL_image_external_essl3 : require
+#endif
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 
+#ifdef EXTERNAL_IMAGE
+uniform highp samplerExternalOES u_tex;
+uniform mat4 texture_matrix;
+uniform bool probe_nonblack;
+#else
 uniform sampler2D u_tex;
+#endif
 
 in vec2 v_local;
 flat in vec4 v_color;
@@ -244,7 +253,15 @@ void main() {
 
   if (v_type == 3u) {
     // 先采样保证 mipmap 梯度完整，再施加圆角裁剪与不透明度调制
+#ifdef EXTERNAL_IMAGE
+    // 画布原点在左上。先转为 GL 纹理坐标，再应用生产者的裁切与方向变换。
+    vec2 uv = (texture_matrix * vec4(v_local.x, 1.0 - v_local.y, 0.0, 1.0)).xy;
+    vec4 texel = texture(u_tex, uv);
+    // 与原来 RGBA8 缩略图的非零判断一致，遮挡查询只统计有颜色的采样点。
+    if (probe_nonblack && all(lessThan(texel.rgb, vec3(0.5 / 255.0)))) discard;
+#else
     vec4 texel = texture(u_tex, v_local);
+#endif
     float cov = clip_coverage();
     out_color = texel * v_color * cov;
     return;

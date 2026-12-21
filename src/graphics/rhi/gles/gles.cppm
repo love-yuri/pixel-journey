@@ -3,6 +3,7 @@ module;
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
 #include <android/log.h>
 #include <android/native_window.h>
 
@@ -127,6 +128,9 @@ private:
   struct ImageEntry {
     std::weak_ptr<Image> owner; // 由画布决定图像寿命
     GLuint texture;             // 缓存的纹理
+    GLuint query = 0;           // 外部图像的非黑采样查询
+    bool pending = false;       // 查询结果尚未返回
+    bool probe_again = false;   // 合并等待期间的新检测请求
   };
 
   struct Layer {
@@ -137,7 +141,10 @@ private:
     Rect bounds;            // 裁剪后的图层边界
   };
 
-  GLuint quad_ = 0, mesh_ = 0, blur_ = 0;                // 绘制管线
+  GLuint quad_ = 0, mesh_ = 0, blur_ = 0; // 绘制管线
+  GLuint external_ = 0;                   // 可选的外部纹理管线
+  GLint external_view_ = -1, texture_matrix_ = -1;
+  GLint probe_nonblack_ = -1;                            // 仅让非黑采样点通过遮挡查询
   GLint quad_view_ = -1, mesh_view_ = -1, pixel_ = -1;   // 坐标变换
   GLint step_ = -1, params_ = -1;                        // 模糊参数
   GLuint buffers_[3] {};                                 // 四边形、路径、合成实例
@@ -169,7 +176,14 @@ private:
    * @param count 实例数量
    * @param texture 采样纹理
    */
-  void quads(GLuint buffer, GLuint first, GLsizei count, GLuint texture);
+  void quads(GLuint buffer, GLuint first, GLsizei count, GLuint texture, bool external = false);
+
+  /**
+   * 在当前图层直接采样外部图像。
+   * @param batch 外部图像批次
+   * @param current 当前绘制目标
+   */
+  void external_image(const DrawBatch &batch, const Target &current);
 
   /**
    * 两次可分离高斯滤波。
@@ -182,6 +196,23 @@ private:
 Renderer::Renderer() {
   using namespace shaders;
   quad_ = link_program(kQuadVertGlsl, kQuadFragGlsl);
+  GLint extensions = 0;
+  glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
+  for (GLint i = 0; i < extensions; ++i) {
+    const auto *name = reinterpret_cast<const char *>(glGetStringi(GL_EXTENSIONS, i));
+    if (!name || std::string_view(name) != "GL_OES_EGL_image_external_essl3") continue;
+    try {
+      std::string fragment(kQuadFragGlsl);
+      fragment.insert(fragment.find('\n') + 1, "#define EXTERNAL_IMAGE 1\n");
+      external_ = link_program(kQuadVertGlsl, fragment.c_str());
+      external_view_ = glGetUniformLocation(external_, "scale_offset");
+      texture_matrix_ = glGetUniformLocation(external_, "texture_matrix");
+      probe_nonblack_ = glGetUniformLocation(external_, "probe_nonblack");
+    } catch (const std::runtime_error &) {
+      // link_program 已记录驱动诊断。保留正常的桌面管线。
+    }
+    break;
+  }
   mesh_ = link_program(kMeshVertGlsl, kMeshFragGlsl);
   blur_ = link_program(kBlurVertGlsl, kBlurFragGlsl);
   quad_view_ = glGetUniformLocation(quad_, "scale_offset");
@@ -213,6 +244,7 @@ Renderer::Renderer() {
 void Renderer::sync_textures() {
   std::erase_if(images_, [](const auto &item) {
     if (!item.second.owner.expired()) return false;
+    if (item.second.query) glDeleteQueries(1, &item.second.query);
     glDeleteTextures(1, &item.second.texture);
     return true;
   });
@@ -272,6 +304,10 @@ void Renderer::bind(const Target &t) {
   glViewport(0, 0, t.width, t.height);
   const float sx = 2.f / t.bounds.width(), sy = (t.fbo ? 2.f : -2.f) / t.bounds.height();
   const float ox = -1.f - t.bounds.left * sx, oy = (t.fbo ? -1.f : 1.f) - t.bounds.top * sy;
+  if (external_) {
+    glUseProgram(external_);
+    glUniform4f(external_view_, sx, sy, ox, oy);
+  }
   glUseProgram(mesh_);
   glUniform4f(mesh_view_, sx, sy, ox, oy);
   glUniform4f(
@@ -289,9 +325,10 @@ void Renderer::quads(
   const GLuint buffer,
   const GLuint first,
   const GLsizei count,
-  const GLuint texture
+  const GLuint texture,
+  const bool external
 ) {
-  glUseProgram(quad_);
+  glUseProgram(external ? external_ : quad_);
   glBindVertexArray(vaos_[0]);
   glBindBuffer(GL_ARRAY_BUFFER, buffer);
   constexpr GLsizei kStride = sizeof(QuadInstance);
@@ -301,10 +338,67 @@ void Renderer::quads(
       i, 4, GL_FLOAT, GL_FALSE, kStride, reinterpret_cast<void *>(base + i * 16)
     );
   glVertexAttribIPointer(3, 4, GL_UNSIGNED_INT, kStride, reinterpret_cast<void *>(base + 48));
-  glBindTexture(GL_TEXTURE_2D, texture);
+  glBindTexture(external ? GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D, texture);
   glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count);
   ++counters_.texture_switches;
   ++counters_.draw_calls;
+}
+
+void Renderer::external_image(const DrawBatch &batch, const Target &current) {
+  using Frame = Image::External::Frame;
+  const auto &source = *batch.image->external();
+  auto [entry, fresh] = images_.try_emplace(batch.image->id(), ImageEntry { batch.image, 0 });
+  auto &image = entry->second;
+  auto &texture = image.texture;
+  // attachToGLContext 需要一个尚未绑定的纹理名，由上下文的图片缓存统一回收。
+  if (fresh && external_) glGenTextures(1, &texture);
+  // 每个纹理单独查询，首帧确认后可在本次 acquire 直接返回 Draw。
+  if (image.pending) {
+    GLuint ready = 0;
+    glGetQueryObjectuiv(image.query, GL_QUERY_RESULT_AVAILABLE, &ready);
+    if (ready) {
+      GLuint visible = 0;
+      glGetQueryObjectuiv(image.query, GL_QUERY_RESULT, &visible);
+      image.pending = false;
+      source.sampled(visible != 0);
+    }
+  }
+  std::array<float, 16> matrix {};
+  const auto frame = source.acquire(texture, fresh, matrix);
+  if (!texture) return;
+  if (frame == Frame::Probe || frame == Frame::DrawAndProbe) image.probe_again = true;
+  if (image.pending) source.request_frame();
+  if (frame == Frame::Skip && !image.probe_again) return;
+  glUseProgram(external_);
+  glUniformMatrix4fv(texture_matrix_, 1, GL_FALSE, matrix.data());
+  if (image.probe_again && !image.pending && source.sampled && source.request_frame) {
+    // 直接在当前目标上检测 8×8 个采样点。禁用颜色写入，避免切换帧缓冲和同步读回。
+    constexpr int kSize = 8;
+    if (!image.query) glGenQueries(1, &image.query);
+    glViewport(0, 0, kSize, kSize);
+    glUniform4f(external_view_, 2.f, 2.f, -1.f, -1.f);
+    glUniform1i(probe_nonblack_, 1);
+    const QuadInstance q { .bounds = { 0, 0, 1, 1 },
+                           .clip_rect = { 0, 0, 1, 1 },
+                           .uv_rect = { 0, 0, 1, 1 },
+                           .color = colors::white,
+                           .type_clip = pack_type_clip(PrimitiveType::Image, 0) };
+    glBindBuffer(GL_ARRAY_BUFFER, buffers_[2]);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(q), &q, GL_STREAM_DRAW);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glBeginQuery(GL_ANY_SAMPLES_PASSED, image.query);
+    quads(buffers_[2], 0, 1, texture, true);
+    glEndQuery(GL_ANY_SAMPLES_PASSED);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glUniform1i(probe_nonblack_, 0);
+    bind(current);
+    image.pending = true;
+    image.probe_again = false;
+    source.request_frame();
+  }
+  if (frame == Frame::Draw || frame == Frame::DrawAndProbe) {
+    quads(buffers_[0], batch.first, batch.count, texture, true);
+  }
 }
 
 void Renderer::blur(Layer &layer, const float sigma) {
@@ -413,6 +507,10 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
         ++counters_.draw_calls;
         break;
       default:
+        if (batch.image && batch.image->external()) {
+          external_image(batch, current);
+          break;
+        }
         quads(
           buffers_[0], batch.first, batch.count, batch.image ? image_texture(batch.image) : atlas_
         );

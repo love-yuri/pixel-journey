@@ -16,6 +16,30 @@ export namespace yuri::graphics {
  */
 class Image final {
 public:
+#ifdef __ANDROID__
+  /** Probe 等待首帧确认，DrawAndProbe 复查时继续显示已经出画的内容。 */
+  struct External {
+    enum class Frame { Skip, Draw, Probe, DrawAndProbe };
+    std::function<Frame(std::uint32_t, bool, std::array<float, 16> &)> acquire;
+    std::function<void(bool)> sampled;
+    std::function<void()> request_frame; // 异步检测未完成时请求下一帧
+  };
+
+  /**
+   * 包装外部纹理，普通栅格接口只暴露透明占位像素。
+   * @param source 由渲染线程调用的帧源
+   */
+  static std::shared_ptr<Image> from_external(External source) {
+    auto image = std::shared_ptr<Image>(new Image(1, 1, std::vector<std::uint8_t>(4)));
+    image->external_ = std::make_unique<External>(std::move(source));
+    return image;
+  }
+
+  /** 获取可选的外部帧源。 */
+  [[nodiscard]] const External *external() const noexcept {
+    return external_.get();
+  }
+#endif
   /** 单个 mipmap 层级在像素缓冲中的位置与尺寸。 */
   struct Level {
     std::size_t offset = 0;   // 该层像素在缓冲中的字节偏移
@@ -91,6 +115,9 @@ public:
   }
 
 private:
+#ifdef __ANDROID__
+  std::unique_ptr<External> external_;
+#endif
   Image(std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t> pixels);
 
   std::uint64_t id_ = 0;             // 图像唯一标识
