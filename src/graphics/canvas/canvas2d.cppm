@@ -305,6 +305,8 @@ void Canvas::clear(const Color color) noexcept {
 inline int Canvas::save() {
   const auto count = static_cast<int>(state_stack_.size()) + 1;
   state_stack_.push_back(current_);
+  // 图层只由打开它的栈帧结束，子控件的普通 save/restore 不能提前合成父图层。
+  current_.layer_open = false;
   return count;
 }
 

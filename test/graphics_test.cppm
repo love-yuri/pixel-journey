@@ -485,7 +485,9 @@ void test_alpha_layer() {
     canvas->save_layer_alpha(0.5f);
     Paint red;
     red.set_color(colors::red);
+    canvas->save();
     canvas->draw_rect(Rect::make_xywh(2, 2, 12, 12), red);
+    canvas->restore(); // 模拟第一个子控件返回；后续兄弟仍在同一个透明图层中。
     canvas->draw_rect(Rect::make_xywh(8, 8, 12, 12), red);
     canvas->restore();
     Paint white;
