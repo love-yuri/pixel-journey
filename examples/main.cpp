@@ -39,9 +39,11 @@ void create_right_widget(Splitter *splitter) {
   widget->set_layout(layout);
 }
 
-/** 打开窗口，演示控件树与事件循环。 */
-int main() {
-  Application::init();
+/**
+ * 打开演示窗口。
+ * @param app 已连接平台的应用
+ */
+void run_demo(const Application &app) {
   Window window(1080, 720, "Pixel Journey");
   auto &content = window.content();
   content.set_layout(new HBoxLayout());
@@ -59,6 +61,11 @@ int main() {
   window.add_overlay(new NotificationContainer());
 
   window.show();
-  Application::exec();
+  app.run();
+}
+
+/** 启动控件演示。 */
+int main() {
+  Application::create(run_demo);
   return 0;
 }

@@ -26,9 +26,11 @@ void check(
   std::exit(1);
 }
 
-/** 在隐藏窗口上同步分发非客户区消息，独立验证各按钮悬停时的透明像素和圆角范围。 */
-extern "C++" int main() {
-  Application::init();
+/**
+ * 在隐藏窗口上验证各按钮悬停时的透明像素和圆角范围。
+ * @param app 已连接平台的应用
+ */
+void test_title_bar([[maybe_unused]] const Application &app) {
   ui::Window window(360, 200);
   const auto height = ui::components::install_title_bar(window);
   ui::components::install_title_bar(window);
@@ -104,5 +106,10 @@ extern "C++" int main() {
     check(draw() && (high_contrast || !sample(x, 9)), "移出后应清除悬停底色");
     x += 34;
   }
+}
+
+/** 在平台连接生效期间运行标题栏测试。 */
+extern "C++" int main() {
+  Application::create(test_title_bar);
   return 0;
 }
