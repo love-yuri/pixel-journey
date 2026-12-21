@@ -558,10 +558,8 @@ void AndroidWindow::update_size() {
   pthread_mutex_lock(&app->mutex);
   const ARect rect = app->contentRect;
   pthread_mutex_unlock(&app->mutex);
-  if (
-    rect.left >= 0 && rect.top >= 0 && rect.right <= width && rect.bottom <= height
-    && rect.right > rect.left && rect.bottom > rect.top
-  ) {
+  if (rect.left >= 0 && rect.top >= 0 && rect.right <= width && rect.bottom <= height
+      && rect.right > rect.left && rect.bottom > rect.top) {
     content_rect_ = { rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top };
   } else {
     content_rect_ = { 0, 0, width, height };

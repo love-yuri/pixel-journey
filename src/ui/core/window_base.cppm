@@ -490,8 +490,9 @@ void WindowBase::on_text_input(const std::string_view text) {
 void WindowBase::on_resize(const std::uint32_t width, const std::uint32_t height) {
   width_ = width;
   height_ = height;
-  if (root_ != nullptr)
+  if (root_ != nullptr) {
     root_->set_geometry(0.f, 0.f, static_cast<float>(width), static_cast<float>(height));
+  }
   request_redraw();
 }
 
