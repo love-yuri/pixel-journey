@@ -46,7 +46,7 @@ enum class CardVariant : unsigned char {
 };
 
 /** 提供背景、统一圆角和内边距的单子控件容器。 */
-class Border : public Widget, public Themed<Border, CardStyle> {
+class Border : public TransformWidget<>, public Themed<Border, CardStyle> {
 public:
   /**
    * 创建背景透明、圆角和内边距均为零的容器。
@@ -150,10 +150,25 @@ public:
    */
   void paint(Canvas *canvas) override;
 
+  /**
+   * 按边框圆角裁剪内容，并在子控件上方绘制描边。
+   * @param enabled 是否启用圆角裁剪
+   */
+  void set_clip_content(const bool enabled) {
+    clip_content_ = enabled;
+    request_repaint();
+  }
+
   /** 更新背景区域，并通过内部布局排列和更新子控件。 */
   void layout_children() override;
 
 protected:
+  /**
+   * 在变换后裁剪卡片，并在子控件上方绘制描边。
+   * @param canvas 当前画布
+   */
+  void render_local(Canvas *canvas) override;
+
   /** 测量唯一子控件的期望尺寸和外边距，并加上容器内边距。 */
   [[nodiscard]] Size measure_content() const override;
 
@@ -166,9 +181,10 @@ private:
   float border_width_ = 0.0f;                // 边框宽度
   RenderBackground render_bg_ {};            // 背景绘制节点
   RenderBorder render_border_ {};            // 边框绘制节点
+  bool clip_content_ = false;                // 是否裁剪子树
 };
 
-Border::Border(Widget *parent) : Widget(parent) {
+Border::Border(Widget *parent) : TransformWidget(parent) {
   render_bg_.radius = &radius_;
   render_border_.radius = &radius_;
   render_border_.setColor(border_color_);
@@ -253,7 +269,19 @@ Rect Border::content_bounds() const noexcept {
 
 void Border::paint(Canvas *canvas) {
   render_bg_.draw(canvas);
-  render_border_.draw(canvas);
+  if (!clip_content_) {
+    render_border_.draw(canvas);
+  }
+}
+
+void Border::render_local(Canvas *canvas) {
+  if (clip_content_) {
+    canvas->clip_rrect(RRect::make_rect_xy(local_bounds(), radius_, radius_));
+  }
+  paint_subtree(canvas);
+  if (clip_content_) {
+    render_border_.draw(canvas);
+  }
 }
 
 void Border::layout_children() {

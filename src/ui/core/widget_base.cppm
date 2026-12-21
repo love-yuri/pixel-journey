@@ -644,6 +644,12 @@ public:
 
 protected:
   /**
+   * 在已建立的本地坐标系中绘制自身和可见子控件。
+   * @param canvas 当前画布
+   */
+  void paint_subtree(Canvas *canvas);
+
+  /**
    * 批量摘除并销毁子控件，避免每次析构都在父列表中查找和移动元素。
    * @param removed 待删除的直接子控件
    */
@@ -769,11 +775,12 @@ void Widget::remove_this() {
 
 void Widget::render(Canvas *canvas) {
   canvas->save();
-
-  // 变换到self_box
   canvas->translate(x_, y_);
+  paint_subtree(canvas);
+  canvas->restore();
+}
 
-  // 绘制自身
+void Widget::paint_subtree(Canvas *canvas) {
   paint(canvas);
 
   // 子控件位置已由父布局扣除其外边距，无需再次平移。
@@ -782,8 +789,6 @@ void Widget::render(Canvas *canvas) {
       child->render(canvas);
     }
   }
-
-  canvas->restore();
 }
 
 void Widget::mark_layout_dirty(const LayoutDirty reason) {

@@ -23,7 +23,23 @@ animation_manager->cancel(&transition_progress_);
 animation_manager->cancel(this);
 ```
 
-曲线：
+## 控件视觉变换
+
+`import yuri.ui.core;` 后，普通控件可继承 `TransformWidget<>`，交互控件可继承
+`TransformWidget<MouseWidget>`。`Border` 和 `Button` 已分别接入这两个基类。
+变换作用于自身和可见子树，只请求重绘，布局与鼠标命中仍使用原始边界。
+
+```cpp
+card.set_visual_offset(0.f, -4.f);      // 在父坐标系中上移 4 个逻辑像素
+card.animate_visual_scale(0.96f, 120.f); // 以中心为基点，120 毫秒内缩小到 96%
+card.set_visual_scale(1.f);              // 中断缩放动画并立即恢复原始尺寸
+```
+
+按钮通过各状态的 `ButtonStyle::scale` 和 `scale_duration` 指定目标比例和过渡时长。
+缩放和 `set_visual_rotation(degrees)` 均以控件中心为基点，正角度顺时针，平移最后生效。
+旋转沿用 Canvas 的图元支持，适用于路径和矩形。文字、图片和裁剪框仍受轴对齐限制。
+
+## 缓动曲线
 
 ```cpp
 CubicBezier::Linear();    // 无缓动

@@ -8,7 +8,6 @@ export module yuri.ui.components:button;
 import std;
 import yuri.ui.layout.core;
 import yuri.ui.render;
-import yuri.ui.animation;
 import yuri.ui.theme;
 import yuri.graphics;
 import yuri.ui.core;
@@ -16,7 +15,6 @@ import yuri.core;
 
 using namespace yuri::ui::render;
 using namespace yuri::ui::layout;
-using namespace yuri::ui::animation;
 using namespace yuri::ui::theme;
 using namespace yuri::graphics;
 
@@ -48,7 +46,10 @@ struct ButtonStyle {
   Insets padding { 12.0f, 6.0f }; // 内容内边距
   float border_width = 1.0f;      // 边框宽度，零表示不绘制边框
   float radius = 4.0f;            // 圆角半径
+  float visual_inset = 0.0f;      // 背景和边框相对控件边界的内缩，不改变内容与命中区
   float font_size = 14.0f;        // 文字字号
+  float scale = 1.f;              // 状态视觉缩放，不影响布局和命中
+  float scale_duration = 0.f;     // 缩放过渡时长，单位毫秒
 
   /** 比较完整样式，避免重复请求同一动画目标。 */
   bool operator==(const ButtonStyle &) const = default;
@@ -103,7 +104,7 @@ struct ButtonStyles {
 ButtonStyles make_button_styles(ButtonVariant variant, const Theme &theme);
 
 /** 使用独立样式对象描述外观的按钮；继承 MouseWidget 获得悬停和点击。 */
-class Button : public MouseWidget {
+class Button : public TransformWidget<MouseWidget> {
 public:
   Signal<> clicked; // 点击事件
 
@@ -227,6 +228,7 @@ protected:
 private:
   Insets applied_padding_;             // 已应用的内容内边距
   float applied_border_width_ = -1.0f; // 已应用的边框宽度，负值表示未应用
+  float applied_visual_inset_ = -1.0f; // 已应用的可见区域内缩，负值表示未应用
   float applied_font_size_ = -1.0f;    // 已应用的字号，负值表示未应用
   Connection theme_conn_;              // 主题订阅连接，最后析构
 };
@@ -291,7 +293,7 @@ ButtonStyles make_button_styles(const ButtonVariant variant, const Theme &theme)
   return styles;
 }
 
-Button::Button(const std::string_view text, Widget *parent) : MouseWidget(parent) {
+Button::Button(const std::string_view text, Widget *parent) : TransformWidget(parent) {
   render_text_.set_text_and_alignment(text, Alignment::Center);
 
   // 更新初始样式
@@ -393,8 +395,13 @@ void Button::layout_children() {
       std::max(0.0f, height_ - style.padding.top - style.padding.bottom - 2.0f * style.border_width)
     )
   );
-  render_bg_.update(local_bounds());
-  render_border_.update(local_bounds());
+  // 命中区仍是控件完整边界；背景和边框可单独内缩，避免大触控区出现同样大的可见反馈。
+  const auto inset = std::clamp(style.visual_inset, 0.0f, std::min(width_, height_) * 0.5f);
+  const auto visual = Rect::make_xywh(
+    inset, inset, std::max(0.0f, width_ - 2.0f * inset), std::max(0.0f, height_ - 2.0f * inset)
+  );
+  render_bg_.update(visual);
+  render_border_.update(visual);
 }
 
 void Button::set_enabled(const bool enabled) {
@@ -419,13 +426,16 @@ inline ButtonState Button::state() const noexcept {
 
 void Button::update_visual_state() {
   auto &next_style = style_.for_state(state());
+  animate_visual_scale(next_style.scale, next_style.scale_duration);
 
   // 几何属性与颜色属性分离，仅几何变化时重新布局内容区域
   const bool geometry_changed =
     next_style.padding != applied_padding_ || next_style.border_width != applied_border_width_
+    || next_style.visual_inset != applied_visual_inset_
     || next_style.font_size != applied_font_size_;
   applied_padding_ = next_style.padding;
   applied_border_width_ = next_style.border_width;
+  applied_visual_inset_ = next_style.visual_inset;
   applied_font_size_ = next_style.font_size;
 
   // bg

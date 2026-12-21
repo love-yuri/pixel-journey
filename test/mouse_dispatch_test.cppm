@@ -3267,6 +3267,90 @@ void test_context_menu_windows() {
   require(!c->visible() && !first.pressed() && b->visible(), "菜单阴影区域按下即关闭且不穿透");
 }
 
+/** 验证嵌套变换、裁剪范围和画布恢复，变换只影响绘制。 */
+void test_transform_widget() {
+  struct MatrixProbe final : Widget {
+    using Widget::Widget;
+    graphics::Matrix matrix; // 绘制时的累计变换
+
+    /**
+     * 记录子树实际使用的坐标系。
+     * @param canvas 当前画布
+     */
+    void paint(graphics::Canvas *const canvas) override {
+      matrix = canvas->total_matrix();
+    }
+  };
+
+  Widget root;
+  TestHost host(root);
+  host.on_resize(400, 300);
+  auto *const card = new Border(&root);
+  card->set_geometry(20, 30, 100, 60);
+  card->set_background(graphics::colors::red);
+  card->set_clip_content(true);
+  card->set_radius(8);
+  auto *const inner = new TransformWidget<>(card);
+  auto *const probe = new MatrixProbe(inner);
+  probe->set_geometry(10, 5, 10, 10);
+  auto *const sibling = new MatrixProbe(&root);
+  sibling->set_geometry(2, 3, 10, 10);
+  root.update_layout();
+  host.present();
+  card->set_visual_offset(10, -5);
+  card->set_visual_scale(0.5f);
+  inner->set_visual_rotation(90);
+  require(host.needs_redraw() && !root.is_layout_dirty(), "变换只请求重绘");
+  host.present();
+  card->set_visual_scale(0.5f);
+  card->set_visual_offset(10, -5);
+  inner->set_visual_rotation(90);
+  require(!host.needs_redraw(), "重复设置变换不请求重绘");
+
+  graphics::Canvas canvas;
+  canvas.begin(400, 300);
+  root.render(&canvas);
+  // 卡片中心平移到 (80, 55)，子项原点相对中心 (-40, -25)，顺时针旋转后缩小一半。
+  require_near(probe->matrix.trans_x, 92.5f, "子项继承父级缩放和偏移");
+  require_near(probe->matrix.trans_y, 35.f, "子项绕容器中心旋转");
+  require_near(probe->matrix.skew_y, 0.5f, "子项坐标轴随变换旋转和缩放");
+  require_near(sibling->matrix.trans_x, 2.f, "变换不影响后续兄弟控件");
+  require_near(sibling->matrix.trans_y, 3.f, "兄弟控件使用原始坐标系");
+  const auto quads = canvas.draw_list().quads();
+  require(!quads.empty(), "卡片绘制背景");
+  require_near(quads.front().clip_rect[0], 55.f, "裁剪左边界随卡片变换");
+  require_near(quads.front().clip_rect[1], 40.f, "裁剪上边界随卡片变换");
+}
+
+/** 验证按钮切换状态时缩放可中断，命中仍使用原始布局。 */
+void test_button_transform() {
+  AnimationScope scope;
+  Widget root;
+  TestHost host(root);
+  host.on_resize(400, 200);
+  auto *const button = new Button("", &root);
+  button->set_geometry(20, 20, 100, 60);
+  auto styles = button->style();
+  styles.hovered.scale = 0.8f;
+  styles.hovered.scale_duration = 100.f;
+  styles.pressed.scale = 0.6f;
+  button->set_style(styles);
+  root.update_layout();
+  host.on_pointer_motion(21, 21);
+  scope.advance(50);
+  require(button->visual_scale() > 0.8f && button->visual_scale() < 1.f, "悬停触发缩放过渡");
+  host.on_pointer_button(MouseButton::Left, true, 21, 21);
+  require(button->is_pressed(), "缩小后仍可按下原始边缘");
+  require_near(button->visual_scale(), 0.6f, "按下立即应用新比例");
+  require(!scope.has_animations(), "即时缩放取消悬停动画");
+  host.on_pointer_button(MouseButton::Left, false, 21, 21);
+  scope.finish();
+  require_near(button->visual_scale(), 0.8f, "松开回到悬停比例");
+  host.on_pointer_motion(200, 100);
+  require_near(button->visual_scale(), 1.f, "移出恢复原始尺寸");
+  require(!root.is_layout_dirty(), "按钮缩放不重新布局");
+}
+
 /** 不同宿主各自采样，监控窗口不会跟随滚动高频重绘。 */
 void test_animation_per_window() {
   AnimationScope scope;
@@ -3677,6 +3761,8 @@ constexpr std::array kTestCases {
   TestCase { "overlay_policy", "浮层定位和关闭策略", test_overlay_policy },
   TestCase { "animation_lifetime", "回调内取消、替换和控件析构", test_animation_lifetime },
   TestCase { "scroll_stationary_hover", "滚动中的静止悬停", test_scroll_stationary_hover },
+  TestCase { "transform_widget", "控件子树视觉变换", test_transform_widget },
+  TestCase { "button_transform", "按钮状态缩放", test_button_transform },
   TestCase { "animation_per_window", "动画按窗口采样", test_animation_per_window },
   TestCase { "press_without_move", "无移动直接按下及嵌套坐标", test_press_without_move },
   TestCase { "overlap_and_visibility", "重叠层级与隐藏后的命中", test_overlap_and_visibility },

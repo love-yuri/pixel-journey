@@ -122,8 +122,18 @@ dsl::Component<SongItem>(index, song, false)
 | 可见性 | 布局接管，不要对子节点用 `hidden()` / `visible` | 不接管，用 `hidden()` / `visible(prop)` 控制每一层 |
 | 期望尺寸 | 全部子节点占用尺寸的最大值 | 可见子节点占用尺寸的最大值 |
 
+```cpp
+dsl::Border().radius(42).clip_content().background(0xff1b1f2a)( // 圆角裁掉溢出卡片的图层
+  dsl::Layers()(
+    dsl::Component<MapPanel>(),
+    dsl::Border().background(0x66000000).visible(menu_open)    // 蒙层随属性显隐
+  )
+);
+```
+
 - 每一层按 `Stack` 当前页的规则排布：`Stretch` 填满扣除外边距的区域，其它对齐取期望尺寸，再套最小最大约束。
 - `index(n)` 只对 `Stack` 有意义，`Layers` 不要设置。
+- `Border` 的 `radius` 默认只作用于背景和边框；`clip_content()` 才按圆角裁剪整棵子树，此时描边改画在子控件之上。
 
 ## 列表
 

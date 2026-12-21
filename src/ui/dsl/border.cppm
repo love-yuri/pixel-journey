@@ -11,6 +11,12 @@ export namespace yuri::ui::dsl {
 /** 卡片容器节点，最多容纳一个子节点。 */
 class BorderNode final : public NodeBase {
 public:
+  /** 按边框圆角裁剪子树。 */
+  BorderNode &&clip_content() && {
+    clip_content_ = true;
+    return std::move(*this);
+  }
+
   /**
    * 绑定 radius 属性。
    * @param source 属性或表达式
@@ -88,6 +94,7 @@ public:
   Create take() &&;
 
 private:
+  bool clip_content_ = false; // 是否裁剪子树
   std::optional<graphics::Color> color_;        // 背景颜色
   std::optional<graphics::Color> border_color_; // 边框颜色
   std::optional<float> border_width_;           // 边框宽度
@@ -134,6 +141,7 @@ BorderNode &&BorderNode::padding(const float v) && noexcept {
 
 Create BorderNode::take() && {
   return [props = take_props(),
+          clip_content = clip_content_,
           color = color_,
           border_color = border_color_,
           border_width = border_width_,
@@ -142,6 +150,7 @@ Create BorderNode::take() && {
           child = std::move(child_),
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new components::Border(&parent);
+    if (clip_content) self->set_clip_content(true);
     if (color) self->set_background(*color);
     if (border_color) self->set_border(*border_color, border_width.value_or(1.0f));
     if (radius) self->set_radius(*radius);
