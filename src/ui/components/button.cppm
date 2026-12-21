@@ -355,6 +355,7 @@ void Button::set_text_alignment(const Alignment alignment) {
 }
 
 Size Button::measure_content() const {
+  if (layout_) return Widget::measure_content();
   auto size = Size::make_empty();
   static constexpr auto state_list = {
     ButtonState::Normal,
@@ -402,6 +403,9 @@ void Button::layout_children() {
   );
   render_bg_.update(visual);
   render_border_.update(visual);
+  if (layout_) {
+    Widget::layout_children();
+  }
 }
 
 void Button::set_enabled(const bool enabled) {

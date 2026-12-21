@@ -138,11 +138,22 @@ dsl::Border().radius(42).clip_content().background(0xff1b1f2a)( // 圆角裁掉�
 ## 复合按钮与字体
 
 ```cpp
+dsl::Button("") // 文字留给内容节点，否则会叠画
+  .content(dsl::HBox().spacing(8).margin(12, 6)(
+    dsl::Image().image(play_icon).fixed_size(20, 20).vcenter(),
+    dsl::Label("播放").vcenter()
+  ))
+  .on_click([this] { play(); });
+
 static const auto digits = yuri::graphics::font::load_from_file("fonts/DIN-Medium.ttf");
 dsl::Label("128").font(yuri::graphics::Font(digits, 48)).color(0xff171834);
 ```
 
+- `Button::content(node)` 把节点挂进按钮自带的叠层布局。命中、四态背景、`enabled` 和 `clicked` 仍是按钮的，
+  多个元素先放进一个容器。
+- 复合按钮按内容测量，默认最小尺寸 `80 × 32` 仍然生效；样式的 `padding` 不作用于内容，留白写在内容节点的 `margin` 上。
 - `Label::font(Font)` 同时指定字体面和字号，显式 `size` 优先；和 `size` / `color` 一样把样式切成 Custom，不再跟随主题。
+- `ButtonStyle::scale` 控制背景与复合内容的视觉缩放，`scale_duration` 以毫秒计。按压和恢复的目标样式分别指定过渡时长，布局和命中区域不变。
   `font::load_from_file(path, prefer_bold_fallback = false)` 失败时回退系统字体，字体面加载一次后共享。
 
 ## 列表

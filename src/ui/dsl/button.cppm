@@ -4,6 +4,7 @@ import std;
 import :base;
 import yuri.core;
 import yuri.ui.components;
+import yuri.ui.layout;
 
 export namespace yuri::ui::dsl {
 
@@ -58,6 +59,25 @@ public:
   ButtonNode &&on_click(std::move_only_function<void()> callback) &&;
 
   /**
+   * 设置复合内容，使用按钮本身的命中、状态和点击信号。
+   * @param child 内容节点
+   */
+  template <Buildable Child>
+  ButtonNode &&content(Child &&child) && {
+    content_ = detail::to_create(std::forward<Child>(child));
+    return std::move(*this);
+  }
+
+  /**
+   * 设置按钮四态外观。
+   * @param styles 按钮样式
+   */
+  ButtonNode &&style(const components::ButtonStyles &styles) && {
+    styles_ = styles;
+    return std::move(*this);
+  }
+
+  /**
    * 设置图标路径。
    * @param path SVG 文件
    */
@@ -82,6 +102,8 @@ public:
 private:
   std::string text_;                                                        // 按钮文字
   components::ButtonVariant variant_;                                       // 样式变体
+  Create content_;                                                          // 复合内容
+  std::optional<components::ButtonStyles> styles_;                           // 按钮外观
   std::optional<std::string> icon_;                                         // 图标路径
   std::vector<std::shared_ptr<std::move_only_function<void()>>> callbacks_; // 点击回调
   detail::RefSlot<components::Button> ref_;                                 // 控件指针回写槽位
@@ -147,6 +169,8 @@ Create ButtonNode::take() && {
   return [props = take_props(),
           text = std::move(text_),
           variant = variant_,
+          content = std::move(content_),
+          styles = styles_,
           icon = std::move(icon_),
           callbacks = std::move(callbacks_),
           ref = std::move(ref_)](Widget &parent) mutable {
@@ -154,6 +178,11 @@ Create ButtonNode::take() && {
       icon ? new components::IconButton(text, &parent) : new components::Button(text, &parent);
     if (icon) static_cast<components::IconButton *>(self)->set_icon(*icon);
     if (variant != components::ButtonVariant::Default) self->set_variant(variant);
+    if (styles) self->set_style(*styles);
+    if (content) {
+      self->set_layout(new layout::LayersLayout());
+      content(*self);
+    }
     props.apply(*self);
     for (auto &callback : callbacks) {
       self->connect(self->clicked, [callback] {
