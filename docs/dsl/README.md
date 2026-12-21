@@ -154,6 +154,7 @@ dsl::Label("128").font(yuri::graphics::Font(digits, 48)).color(0xff171834);
 - 复合按钮按内容测量，默认最小尺寸 `80 × 32` 仍然生效；样式的 `padding` 不作用于内容，留白写在内容节点的 `margin` 上。
 - `Label::font(Font)` 同时指定字体面和字号，显式 `size` 优先；和 `size` / `color` 一样把样式切成 Custom，不再跟随主题。
 - `ButtonStyle::scale` 控制背景与复合内容的视觉缩放，`scale_duration` 以毫秒计。按压和恢复的目标样式分别指定过渡时长，布局和命中区域不变。
+- `Image().opacity(0.34f)` 支持常量和属性。`components::vertical_gradient(start, end)` 返回可复用的单列渐变图片，可直接交给 `Image().source(...)` 拉伸显示。
 - `combine(left, right, fn)` 支持组合两个可观察输入，结果按函数返回值推导，可用于同时依赖主题和选中状态的颜色绑定。
   `font::load_from_file(path, prefer_bold_fallback = false)` 失败时回退系统字体，字体面加载一次后共享。
 
