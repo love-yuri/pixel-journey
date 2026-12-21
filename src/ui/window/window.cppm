@@ -400,8 +400,12 @@ bool Window::ready_to_render() const noexcept {
   if (native_ == nullptr || !native_->is_ready() || !needs_redraw()) return false;
   const auto now = std::chrono::steady_clock::now();
   if (now < retry_at_) return false;
-  // 动画期间紧接着提交下一帧，交换链的队列负责限速
-  if (animating_ahead()) return true;
+  // Android 的刷新回调标记下一帧可开始绘制，提前提交会把输入阻塞在交换队列中。
+  if (
+    animating_ahead() && native_->native_handle().kind != platform::NativeWindowHandle::Kind::Android
+  ) {
+    return true;
+  }
   // 合成器迟迟不回传帧回调（窗口被遮挡或最小化）时按兜底间隔绘制，避免永远停在旧画面
   return !frame_pending_ || now - frame_requested_at_ >= kFrameCallbackTimeout;
 }

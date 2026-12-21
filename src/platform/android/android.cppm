@@ -5,6 +5,7 @@
 // 窗口与输入事件都由它轮询 ALooper 处理；Activity 进入后台时释放 Vulkan 交换链，恢复后重建。
 //
 module;
+#include <android/choreographer.h>
 #include <android/input.h>
 #include <android/keycodes.h>
 #include <android/looper.h>
@@ -365,7 +366,7 @@ public:
   create_window(const WindowDesc &desc, WindowHandler &handler) override;
 
   /**
-   * 记录窗口请求帧回调，在下一轮事件循环投递 FramePresented。
+   * 每次显示刷新最多放行一帧，等待期间仍可处理触摸和生命周期事件。
    * @param window 请求帧的窗口
    */
   void request_frame(AndroidWindow &window);
@@ -417,12 +418,13 @@ private:
    */
   bool pump(int timeout_ms);
 
-  /** 投递排队中的 FramePresented 事件。 */
-  bool drain_frames();
+  /** 向仍在等待本次刷新信号的窗口投递 FramePresented。 */
+  bool deliver_frame();
 
   android_app *app_ = nullptr;                  // Android 应用对象
   AndroidWindow *primary_ = nullptr;            // Activity 主窗口
-  std::vector<AndroidWindow *> pending_frames_; // 等待下一轮投递帧回调的窗口
+  AChoreographer *choreographer_ = nullptr;     // 绑定到当前原生线程的 Looper
+  AndroidWindow *pending_frame_ = nullptr;      // 等待刷新信号的唯一窗口
   bool destroy_requested_ = false;              // 是否已收到销毁命令
 };
 
@@ -833,13 +835,14 @@ bool AndroidWindow::handle_key_event(const AInputEvent *const event) {
 }
 
 AndroidDisplay::AndroidDisplay(android_app *const app) : app_(app) {
+  choreographer_ = AChoreographer_getInstance();
   app_->userData = this;
   app_->onAppCmd = &AndroidDisplay::on_app_command;
   app_->onInputEvent = &AndroidDisplay::on_input_event;
 }
 
 AndroidDisplay::~AndroidDisplay() {
-  pending_frames_.clear();
+  pending_frame_ = nullptr;
   if (app_ != nullptr && app_->userData == this) {
     app_->userData = nullptr;
     app_->onAppCmd = nullptr;
@@ -858,14 +861,10 @@ std::int32_t AndroidDisplay::on_input_event(android_app *const app, AInputEvent 
   return display != nullptr ? display->handle_input(event) : 0;
 }
 
-bool AndroidDisplay::drain_frames() {
-  if (pending_frames_.empty()) return false;
-  auto frames = std::exchange(pending_frames_, {});
-  for (auto *const window : frames) {
-    if (window != nullptr) {
-      window->dispatch(FramePresented {});
-    }
-  }
+bool AndroidDisplay::deliver_frame() {
+  auto *const window = std::exchange(pending_frame_, nullptr);
+  if (!window) return false;
+  window->dispatch(FramePresented {});
   return true;
 }
 
@@ -900,12 +899,12 @@ bool AndroidDisplay::poll() {
     }
     if (app_->destroyRequested) break;
   }
-  processed = drain_frames() || processed;
+  if (!choreographer_) processed = deliver_frame() || processed;
   return processed;
 }
 
 bool AndroidDisplay::wait(const std::optional<std::chrono::milliseconds> timeout) {
-  if (drain_frames()) return true;
+  if (!choreographer_ && deliver_frame()) return true;
   int timeout_ms = -1;
   if (timeout.has_value()) {
     const auto count = std::clamp<std::int64_t>(timeout->count(), 0, 1'000'000'000);
@@ -940,13 +939,24 @@ AndroidDisplay::create_window(const WindowDesc &desc, WindowHandler &handler) {
 }
 
 void AndroidDisplay::request_frame(AndroidWindow &window) {
-  if (std::ranges::find(pending_frames_, &window) == pending_frames_.end()) {
-    pending_frames_.push_back(&window);
-  }
+  if (pending_frame_) return;
+  pending_frame_ = &window;
+  if (!choreographer_) return;
+  // 回调仅在原生线程轮询 Looper 时触发。通过胶水对象查找仍存活的显示连接。
+  AChoreographer_postFrameCallback64(
+    choreographer_,
+    [](std::int64_t, void *data) {
+      auto *const app = static_cast<android_app *>(data);
+      if (auto *const display = static_cast<AndroidDisplay *>(app->userData)) {
+        display->deliver_frame();
+      }
+    },
+    app_
+  );
 }
 
 void AndroidDisplay::remove_window(AndroidWindow &window) noexcept {
-  std::erase(pending_frames_, &window);
+  if (pending_frame_ == &window) pending_frame_ = nullptr;
   if (primary_ == &window) {
     primary_ = nullptr;
   }
