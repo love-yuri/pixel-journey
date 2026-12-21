@@ -672,12 +672,27 @@ public:
       release();
       return true;
     }
+    const auto started = profiling::now_microseconds();
     ctx_->renderer->draw(
       { 0, int(width_), int(height_), Rect::make_wh(float(width_), float(height_)) },
       canvas_.draw_list(),
       counters_
     );
+    const auto submitted = profiling::now_microseconds();
     if (eglSwapBuffers(ctx_->display, surface_)) {
+      const auto presented = profiling::now_microseconds();
+      counters_.present_us = static_cast<std::uint32_t>(presented - submitted);
+      if (presented - started >= 25'000 && presented - last_slow_log_ >= 1'000'000) {
+        last_slow_log_ = presented;
+        __android_log_print(
+          ANDROID_LOG_INFO,
+          "YuriGLES",
+          "Slow frame: draw=%.2f ms swap=%.2f ms draws=%u",
+          (submitted - started) / 1000.,
+          counters_.present_us / 1000.,
+          counters_.draw_calls
+        );
+      }
       if (first_) {
         __android_log_print(
           ANDROID_LOG_INFO,
@@ -732,6 +747,7 @@ private:
   PresentMode mode_;                            // 呈现策略
   std::uint32_t width_ = 0, height_ = 0;        // 画布尺寸
   bool pending_interval_ = true, first_ = true; // 需更新交换间隔、记录首帧
+  std::uint64_t last_slow_log_ = 0;             // 慢帧日志限频，微秒
 };
 
 /** 预乘 RGBA8 离屏目标，纹理首行对应画布顶部。 */
