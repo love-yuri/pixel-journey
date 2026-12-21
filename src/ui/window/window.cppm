@@ -191,6 +191,8 @@ protected:
 
   void apply_cursor(CursorShape shape) override;
 
+  void apply_pointer_capture(bool captured) noexcept override;
+
 private:
   /**
    * 构造函数里建立原生窗口、交换链和性能统计；Android 等待原生表面就绪。
@@ -573,6 +575,12 @@ void Window::on_frame_presented() {
 
 void Window::apply_cursor(const CursorShape shape) {
   if (native_ != nullptr) native_->set_cursor(shape);
+}
+
+void Window::apply_pointer_capture(const bool captured) noexcept {
+  if (native_ != nullptr) {
+    native_->set_pointer_capture(captured);
+  }
 }
 
 } // namespace yuri::ui

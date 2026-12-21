@@ -314,6 +314,14 @@ protected:
   virtual void apply_cursor(CursorShape shape) {
   }
 
+  /**
+   * 同步指针捕获状态，接入平台的派生类重写它。捕获期间平台不应把本次指针手势
+   * 转成滚动或其它非移动事件。
+   * @param captured 是否由界面控件独占指针
+   */
+  virtual void apply_pointer_capture(bool captured) noexcept {
+  }
+
   /** 丢弃整棵控件树的鼠标状态并发出 leave 回调；宿主隐藏时调用。 */
   inline void reset_mouse_state() noexcept {
     router_.reset();
@@ -357,6 +365,7 @@ private:
   std::uint32_t height_ = 0;                   // 内容区高度（逻辑像素）
   float scale_ = 1.f;                          // 内容缩放
   bool focused_ = false;                       // 是否拥有输入焦点
+  bool pointer_captured_ = false;              // 是否已向平台同步指针捕获
   Scope events_;                               // 事件连接作用域，最后析构
 };
 
@@ -474,7 +483,11 @@ void WindowBase::on_pointer_leave() {
 }
 
 void WindowBase::on_key_press(const platform::Key key, const platform::Modifiers modifiers) {
-  if (key == platform::Key::Escape) overlays_.dismiss_transient(false);
+  if (key == platform::Key::Escape) {
+    router_.cancel_capture();
+    settle_mouse();
+    overlays_.dismiss_transient(false);
+  }
   static_cast<void>(modifiers);
 }
 
@@ -503,7 +516,11 @@ void WindowBase::on_scale_changed(const float scale) {
 
 void WindowBase::on_focus_changed(const bool focused) {
   focused_ = focused;
-  if (!focused) overlays_.dismiss_transient(true);
+  if (!focused) {
+    reset_mouse_state();
+    settle_mouse();
+    overlays_.dismiss_transient(true);
+  }
 }
 
 void WindowBase::on_close_requested() {
@@ -529,6 +546,11 @@ void WindowBase::settle_mouse() noexcept {
   if (router_.take_state_changed()) {
     redraw_requested_ = true;
     update_cursor();
+  }
+  const bool captured = router_.has_grab();
+  if (captured != pointer_captured_) {
+    pointer_captured_ = captured;
+    apply_pointer_capture(captured);
   }
 }
 

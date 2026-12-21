@@ -181,6 +181,14 @@ public:
   virtual void set_cursor(CursorShape shape) = 0;
 
   /**
+   * 同步指针捕获状态：捕获期间平台把后续指针事件视为同一手势，
+   * 不因单指滑动或额外指针转为滚轮、取消。仅部分平台生效。
+   * @param captured 是否由界面控件独占指针
+   */
+  virtual void set_pointer_capture(bool captured) noexcept {
+  }
+
+  /**
    * 请求帧回调：下一次提交的帧显示后回传 FramePresented。
    * 只在即将呈现新帧之前调用，未提交的帧回调不会得到响应。
    */

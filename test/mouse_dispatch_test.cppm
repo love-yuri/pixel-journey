@@ -225,13 +225,23 @@ public:
     return cursors_;
   }
 
+  /** 平台是否被告知当前由界面控件独占指针。 */
+  [[nodiscard]] bool pointer_captured() const noexcept {
+    return pointer_captured_;
+  }
+
 protected:
   void apply_cursor(const platform::CursorShape shape) override {
     cursors_.push_back(shape);
   }
 
+  void apply_pointer_capture(const bool captured) noexcept override {
+    pointer_captured_ = captured;
+  }
+
 private:
   std::vector<platform::CursorShape> cursors_; // 依次生效过的指针形状
+  bool pointer_captured_ = false;              // 指向平台的捕获状态
 };
 
 /**

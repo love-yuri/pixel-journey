@@ -219,6 +219,11 @@ protected:
    */
   bool on_mouse_release(MouseButton button, float x, float y) override;
 
+  /** 取消手势时恢复按钮外观，不触发点击。 */
+  void on_mouse_cancel(MouseButton) override {
+    update_visual_state();
+  }
+
 private:
   Insets applied_padding_;             // 已应用的内容内边距
   float applied_border_width_ = -1.0f; // 已应用的边框宽度，负值表示未应用

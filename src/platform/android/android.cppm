@@ -207,6 +207,9 @@ public:
   void hide() override;
   void close() override;
   void set_cursor(CursorShape shape) override;
+  void set_pointer_capture(bool captured) noexcept override {
+    pointer_captured_ = captured;
+  }
   void request_frame() override;
   [[nodiscard]] bool is_visible() const noexcept override;
   [[nodiscard]] bool is_focused() const noexcept override;
@@ -331,6 +334,7 @@ private:
   bool touch_active_ = false;                     // 是否有触摸指针按下
   bool touch_scrolling_ = false;                  // 单指滑动是否已进入滚动模式
   bool multi_touch_ = false;                      // 是否处于双指滚动
+  bool pointer_captured_ = false;                 // 界面控件是否独占本次指针手势
   bool pointer_entered_ = false;                  // 指针是否已进入内容区
   float touch_start_x_ = 0.f;                     // 触摸按下起点横坐标（逻辑像素）
   float touch_start_y_ = 0.f;                     // 触摸按下起点纵坐标（逻辑像素）
@@ -578,6 +582,7 @@ AndroidWindow::to_logical_point(const float x, const float y) const noexcept {
 
 void AndroidWindow::cancel_touch() {
   if (!touch_active_ && !multi_touch_) return;
+  pointer_captured_ = false;
   touch_active_ = false;
   touch_scrolling_ = false;
   multi_touch_ = false;
@@ -643,6 +648,7 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
     case AMOTION_EVENT_ACTION_DOWN: {
       const auto [ok, position] = pointer_position(event, 0);
       if (!ok) return false;
+      pointer_captured_ = false;
       touch_pointer_id_ = AMotionEvent_getPointerId(event, 0);
       touch_active_ = true;
       touch_scrolling_ = false;
@@ -659,6 +665,8 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
       return true;
     }
     case AMOTION_EVENT_ACTION_POINTER_DOWN:
+      // 界面控件已独占指针：忽略额外手指，不取消正在进行的拖动。
+      if (pointer_captured_) return true;
       // 第二根手指按下：取消单指按压，切换为双指滚动，避免触发点击或拖动
       if (touch_active_ && !touch_scrolling_) {
         if (pointer_entered_) {
@@ -700,20 +708,22 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
         emit_wheel(x, y, dy);
         return true;
       }
-      const float total_x = x - touch_start_x_;
-      const float total_y = y - touch_start_y_;
-      if (std::abs(total_y) > kScrollSlop && std::abs(total_y) > std::abs(total_x) * 1.5f) {
-        // 手指主要沿垂直方向移动：取消按压并转为滚轮滚动
-        touch_scrolling_ = true;
-        if (pointer_entered_) {
-          pointer_entered_ = false;
-          dispatch(PointerCancel {});
+      if (!pointer_captured_) {
+        const float total_x = x - touch_start_x_;
+        const float total_y = y - touch_start_y_;
+        if (std::abs(total_y) > kScrollSlop && std::abs(total_y) > std::abs(total_x) * 1.5f) {
+          // 手指主要沿垂直方向移动：取消按压并转为滚轮滚动
+          touch_scrolling_ = true;
+          if (pointer_entered_) {
+            pointer_entered_ = false;
+            dispatch(PointerCancel {});
+          }
+          touch_last_x_ = x;
+          touch_last_y_ = y;
+          scroll_accumulator_ = 0.f;
+          emit_wheel(x, y, total_y);
+          return true;
         }
-        touch_last_x_ = x;
-        touch_last_y_ = y;
-        scroll_accumulator_ = 0.f;
-        emit_wheel(x, y, total_y);
-        return true;
       }
       touch_last_x_ = x;
       touch_last_y_ = y;
@@ -721,6 +731,7 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
       return true;
     }
     case AMOTION_EVENT_ACTION_POINTER_UP:
+      if (pointer_captured_) return true;
       if (multi_touch_ && pointer_count > 1) {
         float sum = 0.f;
         std::size_t remaining = 0;
@@ -775,6 +786,7 @@ bool AndroidWindow::handle_mouse_event(const AInputEvent *const event) {
   switch (masked) {
     case AMOTION_EVENT_ACTION_HOVER_ENTER:
     case AMOTION_EVENT_ACTION_HOVER_MOVE:
+      if (pointer_captured_) return true;
       if (!pointer_entered_) {
         pointer_entered_ = true;
         dispatch(PointerEnter { x, y });
@@ -782,12 +794,14 @@ bool AndroidWindow::handle_mouse_event(const AInputEvent *const event) {
       if (masked == AMOTION_EVENT_ACTION_HOVER_MOVE) dispatch(PointerMotion { x, y });
       return true;
     case AMOTION_EVENT_ACTION_HOVER_EXIT:
+      if (pointer_captured_) return true;
       if (pointer_entered_) {
         pointer_entered_ = false;
         dispatch(PointerLeave {});
       }
       return true;
     case AMOTION_EVENT_ACTION_DOWN:
+      if (pointer_captured_) return true;
       if (!pointer_entered_) {
         pointer_entered_ = true;
         dispatch(PointerEnter { x, y });
@@ -809,6 +823,7 @@ bool AndroidWindow::handle_mouse_event(const AInputEvent *const event) {
       }
       return true;
     case AMOTION_EVENT_ACTION_SCROLL: {
+      if (pointer_captured_) return true;
       const float axis_x = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HSCROLL, 0);
       const float axis_y = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_VSCROLL, 0);
       if (axis_x != 0.f || axis_y != 0.f) {
