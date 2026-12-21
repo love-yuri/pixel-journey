@@ -202,7 +202,6 @@ void png_read_from_memory(png_structp png_ptr, png_bytep out, const png_size_t c
   auto *const stream = static_cast<PngMemoryStream *>(png_get_io_ptr(png_ptr));
   if (stream == nullptr || stream->offset + count > stream->size) {
     png_error(png_ptr, "PNG 内存流读取越界");
-    return;
   }
   std::memcpy(out, stream->data + stream->offset, count);
   stream->offset += count;
@@ -340,8 +339,6 @@ std::shared_ptr<Image> Image::from_encoded(const std::string_view data) {
 
     std::vector<std::uint8_t> pixels;
     std::vector<png_bytep> row_ptrs;
-    int width = 0;
-    int height = 0;
 
     if (setjmp(png_jmpbuf(png)) != 0) {
       png_destroy_read_struct(&png, &info, nullptr);
@@ -352,8 +349,8 @@ std::shared_ptr<Image> Image::from_encoded(const std::string_view data) {
     png_set_read_fn(png, &stream, png_read_from_memory);
     png_read_info(png, info);
 
-    width = static_cast<int>(png_get_image_width(png, info));
-    height = static_cast<int>(png_get_image_height(png, info));
+    int width = static_cast<int>(png_get_image_width(png, info));
+    int height = static_cast<int>(png_get_image_height(png, info));
     const auto color_type = png_get_color_type(png, info);
     const auto bit_depth = png_get_bit_depth(png, info);
 
@@ -374,10 +371,8 @@ std::shared_ptr<Image> Image::from_encoded(const std::string_view data) {
     if (png_get_valid(png, info, PNG_INFO_tRNS) != 0) {
       png_set_tRNS_to_alpha(png);
     }
-    if (
-      color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_GRAY
-      || color_type == PNG_COLOR_TYPE_PALETTE
-    ) {
+    if (color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_GRAY
+        || color_type == PNG_COLOR_TYPE_PALETTE) {
       png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
     }
     if (color_type == PNG_COLOR_TYPE_GRAY || color_type == PNG_COLOR_TYPE_GRAY_ALPHA) {
