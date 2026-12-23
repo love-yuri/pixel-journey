@@ -500,8 +500,16 @@ void AndroidWindow::detach_window() {
 
 void AndroidWindow::handle_resize() {
   if (window_ == nullptr) return;
+  const ContentRect previous_rect = content_rect_;
+  const std::uint32_t previous_pixel_width = pixel_width_;
+  const std::uint32_t previous_pixel_height = pixel_height_;
   update_size();
   if (pixel_width_ == 0 || pixel_height_ == 0) return;
+  if (pixel_width_ == previous_pixel_width && pixel_height_ == previous_pixel_height
+      && content_rect_.x == previous_rect.x && content_rect_.y == previous_rect.y
+      && content_rect_.width == previous_rect.width && content_rect_.height == previous_rect.height) {
+    return;
+  }
   dispatch(Resize { width_, height_ });
 }
 
@@ -529,13 +537,14 @@ void AndroidWindow::update_size() {
   pixel_height_ = height;
 
   // NativeActivity 在主线程更新内容区。首次回调前或旋转后旧区域越界时暂用整个表面。
+  // 底部导航栏上滑瞬态显示时内容区底部会被 inset 缩掉，这里只采用顶部 inset，底部由系统栏覆盖绘制。
   auto *const app = display_.application();
   pthread_mutex_lock(&app->mutex);
   const ARect rect = app->contentRect;
   pthread_mutex_unlock(&app->mutex);
   if (rect.left >= 0 && rect.top >= 0 && rect.right <= width && rect.bottom <= height
       && rect.right > rect.left && rect.bottom > rect.top) {
-    content_rect_ = { rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top };
+    content_rect_ = { rect.left, rect.top, rect.right - rect.left, height - rect.top };
   } else {
     content_rect_ = { 0, 0, width, height };
   }
