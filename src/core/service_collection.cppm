@@ -76,21 +76,28 @@ public:
   }
 
   /**
-   * 向容器中注入单例服务
-   * 该声明周期将由外部接管而不是由本容器处理
+   * 向容器中注入单例服务，并接管所有权；容器析构时删除。
+   * 同类型已经登记时，传入的新对象会立即释放。
+   * @param pointer 新创建的服务对象，空指针时忽略
    */
   template <typename T = void, typename RealType>
     requires(std::is_void_v<T> || std::derived_from<RealType, T>)
   void add_singleton(RealType *pointer) {
-    using Key = std::conditional_t<std::is_void_v<T>, RealType, T>;
-
-    const auto type = std::type_index(typeid(Key));
-    std::lock_guard lock(mutex_);
-    if (injector_.contains(type)) {
+    if (pointer == nullptr) {
       return;
     }
 
-    injector_.try_emplace(type, pointer, nullptr);
+    using Key = std::conditional_t<std::is_void_v<T>, RealType, T>;
+    const auto type = std::type_index(typeid(Key));
+    std::lock_guard lock(mutex_);
+    if (injector_.contains(type)) {
+      delete pointer;
+      return;
+    }
+
+    injector_.try_emplace(type, pointer, [](void *value) {
+      delete static_cast<RealType *>(value);
+    });
   }
 
   /**

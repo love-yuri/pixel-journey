@@ -38,8 +38,8 @@ AllowShortCaseLabelsOnASingleLine: true
 # 允许短的函数放在同一行: None, InlineOnly(定义在类中), Empty(空函数), Inline(定义在类中，空函数), All
 AllowShortFunctionsOnASingleLine: None
 
-# 允许短的if语句保持在同一行
-AllowShortIfStatementsOnASingleLine: true
+# 不允许短的if语句保持在同一行(语句体必须换行): Never(总是换行), WithoutElse(没有else时可同一行), Always(允许)
+AllowShortIfStatementsOnASingleLine: Never
 
 # 仅允许空的 lambda 保持在同一行
 AllowShortLambdasOnASingleLine: Empty
@@ -149,6 +149,9 @@ IndentWidth: 2
 
 # 函数返回类型换行时，缩进函数声明或函数定义的函数名
 IndentWrappedFunctionNames: false
+
+# 为 if/else/for/while/do-while 的语句体自动补上大括号 {}，不允许无大括号的单条语句体
+InsertBraces: true
 
 # 保留在块开始处的空行
 KeepEmptyLinesAtTheStartOfBlocks: false

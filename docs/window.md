@@ -145,6 +145,25 @@ window.add_overlay(notifications);
 - `remove_overlay(widget)` 让覆盖层立即脱离窗口，对象延迟到任务队列销毁，可以在覆盖层自己的回调里调用。
   窗口销毁时一并销毁它持有的全部覆盖层。`ContextMenu` 在构造时把自己挂到锚点所在窗口的覆盖层上。
 
+## 调试截图
+
+`yuri.ui.capture` 提供三个入口，都接收 `WindowBase &`，所以接入原生窗口的 `Window` 和测试里不带平台的宿主都能用：
+
+```cpp
+auto image = ui::capture(window, window.background());        // ImagePtr，可再处理
+ui::save_capture(window, "output/frame.png", window.background()); // 直接落盘 PNG
+ui::advance(window);                                          // 无窗口时按帧推进动画
+```
+
+- 画面来自离屏渲染：先 `update_layout()` 和 `arrange_overlays()`，再按内容缩放把控件树和可见覆盖层画进
+  `rhi::OffscreenTarget`，`readback_rgba()` 读回。不经交换链，不依赖系统截图，窗口不需要可见。
+- 必须在 UI 线程调用。`capture()` 只截取当前时刻，不推进动画：事件循环只渲染可见的窗口，隐藏宿主的动画
+  会停在启动时刻。无窗口截图时要在等待期间按帧调用 `advance()`（更新帧时钟并采样该宿主的动画），动画结束
+  后再 `capture()`；窗口可见时事件循环已经在做这件事，不需要调用。
+- `scale` 指定每个逻辑像素输出的像素数，省略时取宿主当前的内容缩放；传大于 1 的值可以导出放大图。
+- 读回的是预乘 Alpha；`Image::encode_png()` / `Image::save_png()` 写 PNG 时会还原为直通 Alpha。
+  `save_png()` 的路径按 UTF-8 解释，父目录须已存在。
+
 ## 调度器
 
 `yuri::ui::dispatcher` 把任务投递到 UI 线程，两个方法都可以在任意线程调用。

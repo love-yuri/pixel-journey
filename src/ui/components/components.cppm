@@ -25,3 +25,5 @@ export import :divider;
 export import :keyed_repeater;
 export import :notification;
 export import :title_bar;
+export import :page_dots;
+export import :page_dots;

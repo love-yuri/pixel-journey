@@ -44,37 +44,13 @@ inline std::function<bool(const AInputEvent *, int, int)> touch_filter;
 
 namespace yuri::platform::android {
 
-constexpr float kLogicalHeight = 720.f; // 逻辑内容高度基准，横向全屏时据此计算缩放
-constexpr float kMinScale = 1.f;        // 最小内容缩放
-constexpr float kMaxScale = 2.f;        // 最大内容缩放
-constexpr float kScrollSlop = 12.f;     // 单指滑动判定为滚动的起始距离（逻辑像素）
-constexpr float kTouchStep = 18.f;      // 单指、双指每档滚动对应的滑动距离（逻辑像素）
+constexpr float kScrollSlop = 24.f;     // 单指滑动判定为滚动的起始距离（物理像素）
+constexpr float kTouchStep = 36.f;      // 单指、双指每档滚动对应的滑动距离（物理像素）
 
 android_app *registered_app = nullptr; // 由应用入口登记的 android_app
 
 class AndroidDisplay;
 class AndroidWindow;
-
-/**
- * 把像素尺寸换算为逻辑内容尺寸。
- * @param pixels 帧缓冲像素数
- * @param scale 内容缩放
- * @return 逻辑尺寸，至少为 1
- */
-std::uint32_t to_logical(const std::uint32_t pixels, const float scale) noexcept {
-  if (pixels == 0 || scale <= 0.f) return 0;
-  return std::max(1u, static_cast<std::uint32_t>(std::lround(static_cast<float>(pixels) / scale)));
-}
-
-/**
- * 按帧缓冲高度计算内容缩放，让逻辑高度保持在桌面布局适合的范围。
- * @param pixel_height 帧缓冲高度（像素）
- * @return 内容缩放
- */
-float scale_for_height(const std::uint32_t pixel_height) noexcept {
-  if (pixel_height == 0) return 1.f;
-  return std::clamp(static_cast<float>(pixel_height) / kLogicalHeight, kMinScale, kMaxScale);
-}
 
 /**
  * 把 Android 按键码转换为框架按键。
@@ -269,12 +245,12 @@ private:
   void update_size();
 
   /**
-   * 把屏幕像素坐标换算为逻辑内容坐标。
+   * 把屏幕像素坐标换算为内容区坐标。
    * @param x 像素横坐标
    * @param y 像素纵坐标
-   * @return 逻辑坐标
+   * @return 内容区坐标
    */
-  [[nodiscard]] std::pair<float, float> to_logical_point(float x, float y) const noexcept;
+  [[nodiscard]] std::pair<float, float> to_content_point(float x, float y) const noexcept;
 
   /**
    * 处理触摸事件。
@@ -324,11 +300,10 @@ private:
   ContentRect content_rect_;                      // 避开系统栏的实际绘制区域
   bool visible_ = false;                          // 是否请求显示
   bool focused_ = false;                          // 是否拥有输入焦点
-  std::uint32_t width_ = 0;                       // 内容宽度（逻辑像素）
-  std::uint32_t height_ = 0;                      // 内容高度（逻辑像素）
+  std::uint32_t width_ = 0;                       // 内容宽度（像素，与物理像素 1:1）
+  std::uint32_t height_ = 0;                      // 内容高度（像素，与物理像素 1:1）
   std::uint32_t pixel_width_ = 0;                 // 帧缓冲宽度（像素）
   std::uint32_t pixel_height_ = 0;                // 帧缓冲高度（像素）
-  float scale_ = 1.f;                             // 内容缩放
   CursorShape cursor_ = CursorShape::Arrow;       // 最近一次请求的指针形状
   int touch_pointer_id_ = -1;                     // 正在跟踪的触摸指针 ID
   bool touch_active_ = false;                     // 是否有触摸指针按下
@@ -488,7 +463,8 @@ std::pair<std::uint32_t, std::uint32_t> AndroidWindow::pixel_size() const noexce
 }
 
 float AndroidWindow::scale() const noexcept {
-  return scale_;
+  // 车机内容区按物理像素 1:1 布局和绘制。
+  return 1.f;
 }
 
 NativeWindowHandle AndroidWindow::native_handle() const noexcept {
@@ -508,7 +484,6 @@ void AndroidWindow::attach_window(ANativeWindow *const window) {
   window_ = window;
   update_size();
   if (pixel_width_ == 0 || pixel_height_ == 0) return;
-  dispatch(ScaleChanged { scale_ });
   dispatch(Resize { width_, height_ });
 }
 
@@ -525,12 +500,8 @@ void AndroidWindow::detach_window() {
 
 void AndroidWindow::handle_resize() {
   if (window_ == nullptr) return;
-  const float old_scale = scale_;
   update_size();
   if (pixel_width_ == 0 || pixel_height_ == 0) return;
-  if (std::abs(scale_ - old_scale) > 1e-4f) {
-    dispatch(ScaleChanged { scale_ });
-  }
   dispatch(Resize { width_, height_ });
 }
 
@@ -568,16 +539,15 @@ void AndroidWindow::update_size() {
   } else {
     content_rect_ = { 0, 0, width, height };
   }
-  scale_ = scale_for_height(content_rect_.height);
-  width_ = to_logical(content_rect_.width, scale_);
-  height_ = to_logical(content_rect_.height, scale_);
+  width_ = static_cast<std::uint32_t>(content_rect_.width);
+  height_ = static_cast<std::uint32_t>(content_rect_.height);
 }
 
 std::pair<float, float>
-AndroidWindow::to_logical_point(const float x, const float y) const noexcept {
-  if (width_ == 0 || height_ == 0 || scale_ <= 0.f) return { 0.f, 0.f };
-  return { std::clamp((x - content_rect_.x) / scale_, 0.f, static_cast<float>(width_)),
-           std::clamp((y - content_rect_.y) / scale_, 0.f, static_cast<float>(height_)) };
+AndroidWindow::to_content_point(const float x, const float y) const noexcept {
+  if (width_ == 0 || height_ == 0) return { 0.f, 0.f };
+  return { std::clamp(x - content_rect_.x, 0.f, static_cast<float>(width_)),
+           std::clamp(y - content_rect_.y, 0.f, static_cast<float>(height_)) };
 }
 
 void AndroidWindow::cancel_touch() {
@@ -615,7 +585,7 @@ std::pair<bool, std::pair<float, float>> AndroidWindow::pointer_position(
     return { false, { 0.f, 0.f } };
   }
   return { true,
-           to_logical_point(AMotionEvent_getX(event, index), AMotionEvent_getY(event, index)) };
+           to_content_point(AMotionEvent_getX(event, index), AMotionEvent_getY(event, index)) };
 }
 
 float AndroidWindow::average_y(const AInputEvent *const event, const std::size_t count) noexcept {
@@ -683,7 +653,7 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
       if (multi_touch_) {
         if (pointer_count < 2) return true;
         const float y = average_y(event, pointer_count);
-        const float dy = (y - multi_last_y_) / scale_;
+        const float dy = y - multi_last_y_;
         multi_last_y_ = y;
         emit_wheel(touch_last_x_, touch_last_y_, dy);
         return true;

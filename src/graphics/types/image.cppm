@@ -114,6 +114,19 @@ public:
     return level(0);
   }
 
+  /**
+   * 把原始分辨率的一层编码为 PNG。像素按直通 Alpha 写出，半透明处的预乘信息不保留。
+   * @return PNG 字节流，编码失败时为空
+   */
+  [[nodiscard]] std::vector<std::uint8_t> encode_png() const;
+
+  /**
+   * 把原始分辨率的一层保存为 PNG，覆盖已存在的文件。
+   * @param path 目标文件的 UTF-8 路径，父目录须已存在
+   * @return 是否写入成功
+   */
+  [[nodiscard]] bool save_png(std::string_view path) const;
+
 private:
 #ifdef __ANDROID__
   std::unique_ptr<External> external_;
@@ -215,6 +228,45 @@ std::vector<Image::Level> build_mipmaps(
     h = next_h;
   }
   return levels;
+}
+
+/**
+ * 把预乘 Alpha 的像素原地还原为直通 Alpha，供 PNG 编码使用。
+ * @param rgba 像素缓冲
+ * @param pixel_count 像素数量
+ */
+void unpremultiply_rgba(std::uint8_t *const rgba, const std::size_t pixel_count) noexcept {
+  for (std::size_t i = 0; i < pixel_count; ++i) {
+    std::uint8_t *px = rgba + i * 4;
+    const unsigned a = px[3];
+    if (a == 255u || a == 0u) {
+      continue;
+    }
+    for (int c = 0; c < 3; ++c) {
+      px[c] = static_cast<std::uint8_t>(
+        std::min(255u, (static_cast<unsigned>(px[c]) * 255u + a / 2u) / a)
+      );
+    }
+  }
+}
+
+/** 内存输出目标，供 libpng 自定义写回调使用。 */
+struct PngMemorySink {
+  std::vector<std::uint8_t> *bytes = nullptr; // 编码结果追加到的字节流
+};
+
+/** libpng 把编码数据追加到内存块的回调函数。 */
+void png_write_to_memory(png_structp png_ptr, png_bytep input, const png_size_t count) {
+  auto *const sink = static_cast<PngMemorySink *>(png_get_io_ptr(png_ptr));
+  if (sink == nullptr || sink->bytes == nullptr) {
+    png_error(png_ptr, "PNG 输出流未设置");
+  }
+  const auto *const first = reinterpret_cast<const std::uint8_t *>(input);
+  sink->bytes->insert(sink->bytes->end(), first, first + count);
+}
+
+/** libpng 的刷新回调；内存流没有需要刷出的缓冲。 */
+void png_flush_memory(png_structp) {
 }
 
 /** 内存读取状态，供 libpng 自定义读回调使用。 */
@@ -438,6 +490,78 @@ std::shared_ptr<Image> Image::from_encoded(const std::string_view data) {
   }
 
   return nullptr;
+}
+
+std::vector<std::uint8_t> Image::encode_png() const {
+  if (width_ <= 0 || height_ <= 0) {
+    return {};
+  }
+  const auto count = static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_);
+  const auto width = static_cast<png_uint_32>(width_);
+  const auto height = static_cast<png_uint_32>(height_);
+
+  // 局部变量都声明在 setjmp 之前：libpng 出错时 longjmp 回这里，不能跳过带析构的初始化。
+  std::vector<std::uint8_t> bytes;
+  std::vector<std::uint8_t> straight;
+  std::vector<png_bytep> row_ptrs(static_cast<std::size_t>(height_));
+  PngMemorySink sink { .bytes = &bytes };
+  png_structp png = png_create_write_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+  if (png == nullptr) {
+    return {};
+  }
+  png_infop info = png_create_info_struct(png);
+  if (info == nullptr) {
+    png_destroy_write_struct(&png, nullptr);
+    return {};
+  }
+  if (setjmp(png_jmpbuf(png)) != 0) {
+    png_destroy_write_struct(&png, &info);
+    return {};
+  }
+
+  // PNG 存直通 Alpha；画面全不透明时直接引用原像素，避免整帧复制。
+  const std::uint8_t *source = pixels_.data();
+  bool opaque = true;
+  for (std::size_t i = 3; i < count * 4u && opaque; i += 4) {
+    opaque = source[i] == 255u;
+  }
+  if (!opaque) {
+    straight.assign(source, source + count * 4u);
+    unpremultiply_rgba(straight.data(), count);
+    source = straight.data();
+  }
+  const auto stride = static_cast<std::size_t>(width_) * 4u;
+  for (int y = 0; y < height_; ++y) {
+    row_ptrs[static_cast<std::size_t>(y)] = const_cast<png_bytep>(source + static_cast<std::size_t>(y) * stride);
+  }
+
+  png_set_write_fn(png, &sink, png_write_to_memory, png_flush_memory);
+  png_set_IHDR(
+    png, info, width, height, 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE,
+    PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT
+  );
+  png_write_info(png, info);
+  png_write_image(png, row_ptrs.data());
+  png_write_end(png, nullptr);
+  png_destroy_write_struct(&png, &info);
+  return bytes;
+}
+
+bool Image::save_png(const std::string_view path) const {
+  const auto bytes = encode_png();
+  if (bytes.empty()) {
+    return false;
+  }
+  // 路径按 UTF-8 解释；Windows 的窄字符构造会改用本地代码页，中文目录会打开失败。
+  const std::filesystem::path target(
+    std::u8string_view(reinterpret_cast<const char8_t *>(path.data()), path.size())
+  );
+  std::ofstream file(target, std::ios::binary | std::ios::trunc);
+  if (!file) {
+    return false;
+  }
+  file.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  return static_cast<bool>(file);
 }
 
 } // namespace yuri::graphics

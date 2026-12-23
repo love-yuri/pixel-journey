@@ -32,12 +32,6 @@ import yuri.log;           // 仅使用日志时的轻量入口
 using namespace yuri;      // 之后可写 ui::components::Button、graphics::Canvas
 ```
 
-各目录下的 `yuri.*` 子模块和 `:partition` 仅用于库内部组织；应用应优先使用上述聚合模块。
-
-目录路径、模块路径、命名空间路径一一对应，并且都挂在根 `yuri` 下：模块 `yuri.ui.components` 位于
-`src/ui/components/`，它的名字声明在 `namespace yuri::ui::components`。只有与第三方共用的命名空间保持原样，
-例如 vulkan-hpp 的 `vk::`。
-
 ## 项目结构
 
 ```
