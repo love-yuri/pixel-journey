@@ -43,6 +43,7 @@ using ::BYTE;
 using ::COLORREF;
 using ::CREATESTRUCTW;
 using ::DWM_BLURBEHIND;
+using ::DWMWA_CLOAKED;
 using ::DWORD;
 using ::DWORD_PTR;
 using ::FARPROC;
@@ -275,6 +276,7 @@ constexpr DWORD kDwmBbBlurRegion = DWM_BB_BLURREGION;                  // DWM �
 constexpr int kXButton1 = XBUTTON1;                                    // 鼠标侧键 1
 constexpr UINT kSpiGetWorkArea = SPI_GETWORKAREA;                      // 查询主显示器工作区
 constexpr DWORD kMonitorDefaultToNearest = MONITOR_DEFAULTTONEAREST;   // 取最近的显示器
+constexpr DWORD kMonitorDefaultToNull = MONITOR_DEFAULTTONULL;         // 无相交显示器时返回空句柄
 constexpr UINT kSpiGetHighContrast = SPI_GETHIGHCONTRAST;              // 查询对比度主题
 constexpr DWORD kHcfHighContrastOn = HCF_HIGHCONTRASTON;               // 已开启高对比度
 constexpr int kColorWindow = COLOR_WINDOW;                             // 系统窗口底色
@@ -431,6 +433,11 @@ constexpr UINT kVkOem5 = VK_OEM_5;           // 反斜杠
 constexpr UINT kVkOem6 = VK_OEM_6;           // 右方括号
 constexpr UINT kVkOem7 = VK_OEM_7;           // 撇号
 
+/** 返回 SetWindowPos 使用的置顶窗口伪句柄。 */
+[[nodiscard]] inline HWND hwnd_topmost() noexcept {
+  return HWND_TOPMOST;
+}
+
 // 系统标准光标资源名（宏内部含指针转换，无法声明为 constexpr）
 /** 默认箭头光标。 */
 [[nodiscard]] inline const wchar_t *idc_arrow() noexcept {
@@ -565,7 +572,9 @@ using ::DispatchMessageW;
 using ::DwmEnableBlurBehindWindow;
 using ::DwmExtendFrameIntoClientArea;
 using ::DwmFlush;
+using ::DwmGetWindowAttribute;
 using ::DwmSetWindowAttribute;
+using ::EnumWindows;
 using ::ExtCreateRegion;
 using ::GetClientRect;
 using ::GetConsoleMode;
@@ -594,6 +603,7 @@ using ::IsChild;
 using ::IsIconic;
 using ::IsWindowVisible;
 using ::IsZoomed;
+using ::KillTimer;
 using ::LoadCursorW;
 using ::MapVirtualKeyW;
 using ::MapWindowPoints;
@@ -617,6 +627,7 @@ using ::SetConsoleOutputCP;
 using ::SetCursor;
 using ::SetEvent;
 using ::SetForegroundWindow;
+using ::SetTimer;
 using ::SetWindowLongPtrW;
 using ::SetWindowPos;
 using ::SetWindowRgn;
