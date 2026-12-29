@@ -37,6 +37,18 @@ public:
    */
   [[nodiscard]] yuri::graphics::Size measure(const Widget &parent) const override;
 
+  /**
+   * 设置内容内边距并触发重新布局。
+   * @param padding 内容内边距
+   */
+  void set_padding(const Insets &padding) noexcept override {
+    if (padding_ == padding) {
+      return;
+    }
+    padding_ = padding;
+    invalidate();
+  }
+
 private:
   Insets padding_;                                                          // 内容内边距
   HorizontalAlignment horizontal_alignment_ = HorizontalAlignment::Stretch; // 整组子控件的水平对齐

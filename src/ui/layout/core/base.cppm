@@ -5,6 +5,7 @@
 export module yuri.ui.layout.core:base;
 
 import yuri.graphics.types;
+import :insets;
 import std;
 
 export namespace yuri::ui::layout {
@@ -41,6 +42,14 @@ public:
   /** 获取子控件间距。 */
   [[nodiscard]] float spacing() const noexcept {
     return spacing_;
+  }
+
+  /**
+   * 设置布局内容内边距；不允许内边距的布局忽略该设置。
+   * @param padding 内容内边距
+   */
+  virtual void set_padding(const Insets &padding) noexcept {
+    (void)padding;
   }
 
 protected:

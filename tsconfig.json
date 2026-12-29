@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "paths": {
+      "yuri-ui": ["./types/yuri-ui.d.ts"],
+      "@app/*": ["./generated/types/app-*", "../../generated/types/app-*"]
+    }
+  },
+  "include": [
+    "types/**/*.d.ts",
+    "generated/types/**/*.d.ts",
+    "examples/**/*.vue",
+    "test/fixtures/**/*.vue"
+  ]
+}

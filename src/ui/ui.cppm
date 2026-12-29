@@ -15,3 +15,4 @@ export import yuri.ui.algorithm;
 export import yuri.ui.runtime;
 export import yuri.ui.theme;
 export import yuri.ui.dsl;
+export import yuri.ui.views;

@@ -41,6 +41,18 @@ public:
    */
   [[nodiscard]] Size measure(const Widget &parent) const override;
 
+  /**
+   * 设置内容内边距并触发重新布局。
+   * @param padding 内容内边距
+   */
+  void set_padding(const Insets &padding) noexcept override {
+    if (padding_ == padding) {
+      return;
+    }
+    padding_ = padding;
+    invalidate();
+  }
+
 private:
   Insets padding_;                                                    // 内容内边距
   VerticalAlignment vertical_alignment_ = VerticalAlignment::Stretch; // 整组子控件的垂直对齐

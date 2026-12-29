@@ -22,14 +22,21 @@ export namespace yuri::ui::components {
 struct LabelStyle {
   float font_size = 14.0f;     // 字号
   Color color = colors::black; // 文字颜色
+  bool bold = false;           // 是否使用粗体字体
 };
 
 /** 标签文字角色。 */
 enum class LabelRole : unsigned char {
-  Display, // 展示文字
-  Title,   // 标题文字
-  Body,    // 正文文字
-  Caption, // 辅助文字
+  Display,  // 展示文字
+  Title,    // 标题文字
+  Body,     // 正文文字
+  Caption,  // 辅助文字
+  Heading1, // 一级标题预设
+  Heading2, // 二级标题预设
+  Heading3, // 三级标题预设
+  Heading4, // 四级标题预设
+  Heading5, // 五级标题预设
+  Heading6, // 六级标题预设
 };
 
 /** 提供单行文本绘制和内容尺寸测量的控件。 */
@@ -96,6 +103,11 @@ public:
   /** 应用样式快照到文本节点。 */
   void on_style_changed();
 
+  /** 获取当前文本。 */
+  [[nodiscard]] std::string_view text() const noexcept {
+    return render_text_.text();
+  }
+
   /**
    * 设置原始文本，并使期望尺寸失效。
    * @param text 原始文本
@@ -114,8 +126,9 @@ protected:
   [[nodiscard]] Size measure_content() const override;
 
 private:
-  RenderText render_text_;           // 字体节点
-  LabelRole role_ = LabelRole::Body; // 文字角色
+  RenderText render_text_;                 // 字体节点
+  LabelRole role_ = LabelRole::Body;       // 文字角色
+  std::optional<Font> custom_font_;        // 显式设置的字体
 };
 
 Label::Label(const std::string_view text, Widget *parent) : Widget(parent), render_text_(text) {
@@ -134,6 +147,7 @@ void Label::set_context_alignment(const Alignment alignment) {
 }
 
 void Label::set_font(const Font &font) {
+  custom_font_ = font;
   mark_custom();
   render_text_.set_font(font);
   mark_layout_dirty();
@@ -165,12 +179,32 @@ LabelStyle Label::make_style(const Theme &theme) const {
     case LabelRole::Title: return { metrics.font_title, theme_colors.text_title };
     case LabelRole::Body: return { metrics.font_body, theme_colors.text_body };
     case LabelRole::Caption: return { metrics.font_caption, theme_colors.text_muted };
+    case LabelRole::Heading1:
+      return { metrics.font_heading_1, theme_colors.text_title, true };
+    case LabelRole::Heading2:
+      return { metrics.font_heading_2, theme_colors.text_title, true };
+    case LabelRole::Heading3:
+      return { metrics.font_heading_3, theme_colors.text_title, true };
+    case LabelRole::Heading4:
+      return { metrics.font_heading_4, theme_colors.text_title, true };
+    case LabelRole::Heading5:
+      return { metrics.font_heading_5, theme_colors.text_title, true };
+    case LabelRole::Heading6:
+      return { metrics.font_heading_6, theme_colors.text_title, true };
   }
   return {};
 }
 
 void Label::on_style_changed() {
-  render_text_.set_font_size(style_.font_size);
+  const Font *base = &font::default_font();
+  if (custom_font_) {
+    base = &*custom_font_;
+  } else if (style_.bold) {
+    base = &font::bold_font();
+  }
+  Font resolved = *base;
+  resolved.set_size(style_.font_size);
+  render_text_.set_font(resolved);
   render_text_.set_color(style_.color);
   mark_layout_dirty();
 }

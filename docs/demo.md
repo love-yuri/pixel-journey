@@ -1,32 +1,50 @@
 # 控件展示应用
 
-演示应用独立放在 `examples/` 目录，入口为 `../examples/main.cpp`，后续逐步扩展为类似 Fluent Gallery 的控件展示应用。展示页面和演示交互代码放在 `examples/`，通用控件实现放在 `src/`，自动化测试放在 `test/`。
+本文以单独接入 `yuri_demo` 的应用项目为例。框架仓库当前不包含该目标。
+示例采用 `examples/` 目录，入口为 `examples/main.cpp`，界面由 Vue 单文件组件描述：
+`examples/app.vue` 是 demo 根页面，组合了 `counter.vue`（计数器）与 `example.vue`（歌单），
+歌单的每一行由子组件 `song_item.vue` 渲染。`yuc` 在构建时把这些 `.vue` 编译成 C++23 模块，
+`main.cpp` 只负责创建窗口并挂载生成的 `yuri::views::app::create_app()` 控件树。
 
-当前使用 yuri_lib 的 Window、Splitter、Widget、Button 和 NotificationContainer 搭建左右分栏界面。窗口不是控件，控件树挂在 `window.content()` 上；左侧最小宽度为 300，包含“首页”和“弹出通知”按钮，右侧为预留内容的空白区域。分隔线支持拖动，指针靠近时变粗并切换为左右调整的指针形状。点击“弹出通知”在右上角显示一条通知，到达停留时间后自动消失，用来演示后台定时任务唤醒空闲的事件循环。
-
-窗口空闲时不绘制任何帧：不操作、没有动画时事件循环阻塞，指针悬停或按钮状态变化时才重绘一帧。
+当前演示窗口标题为“Yuri UI Vue Demo”，左侧展示计数器卡片，右侧展示歌单卡片：
+点击“加一”更新计数并在有计数时启用“重置”；点击歌单行的“播放/暂停”切换当前行，
+点击“收藏/已收藏”只修改目标歌曲。窗口空闲时不绘制任何帧：不操作、没有动画时事件循环阻塞，
+指针悬停或控件状态变化时才重绘一帧。
 
 ## 构建与运行
 
-在项目根目录执行（依赖配置见 README）：
+在项目根目录执行（依赖配置见 README，使用发布包中的 `yuc` 或独立编译器仓库构建的 `yuc`，并可通过 `YUC_EXECUTABLE` 指定路径）：
 
 ```bash
-cmake -S . -B build -G Ninja -DBUILD_DEMO=ON -DBUILD_TESTING=OFF
+cmake -S . -B build -G Ninja -DBUILD_TESTING=OFF
 cmake --build build --target yuri_demo
 ./build/examples/yuri_demo
 ```
 
 Linux 配置时还需添加 `-DCMAKE_CXX_COMPILER=clang++`。Windows 使用对应工具链构建后运行 `build/examples/yuri_demo.exe`；多配置生成器的程序位于对应配置目录中。
 
-`BUILD_DEMO` 与 `BUILD_TESTING` 独立控制演示应用和自动化测试，分别默认为 `OFF` 和 `ON`。只构建测试时可使用 `-DBUILD_DEMO=OFF -DBUILD_TESTING=ON`，随后运行 `ctest --test-dir build --output-on-failure`。
+在示例工程的 `examples/CMakeLists.txt` 中先显式
+`include("${YURI_SOURCE_DIR}/cmake/yuri-ui-views.cmake")`，再调用 `yuri_add_views(yuri_demo FILES app.vue)`，
+生成的 C++ 模块默认位于源码树的 `examples/generated/` 下。
+修改组件后重新构建即可更新 demo，也可运行 `cmake --build build --target yuri_demo_watch` 持续生成源码。
+单独预览示例页面时可以直接使用 `yuc check` / `yuc watch --preview` 或 `yuri-ui-preview --ir`：
 
-示例需要桌面显示服务与支持 Vulkan 的图形设备，字体使用库默认配置。它是持续运行的交互程序，通过关闭窗口退出，因此不注册为 CTest 自动测试。
+```bash
+yuc check examples/app.vue
+yuc ir examples/app.vue --out build/app.ir.json
+./build/preview/yuri-ui-preview --ir build/app.ir.json
+```
+
+UI 仓库不包含编译器源码；请在独立的 `yuc` 编译器仓库构建或使用发布包中的 `yuc`，并确保它在 PATH 中
+或通过 `-DYUC_EXECUTABLE=<path>` 指定。
+
+示例需要桌面显示服务与支持图形 API 的设备，字体使用库默认配置；
+它是持续运行的交互程序，通过关闭窗口退出，因此不注册为 CTest 自动测试。
 
 ## 扩展约定
 
-- 演示代码按控件或场景拆成独立函数（如 `create_left_widget`），`main` 只负责组装。
-- 新增展示页优先用 DSL 描述界面，减少手工 `new` 与布局设置，节点用法见 [DSL 文档](dsl/README.md)。
-- 交互接线用信号，数值过渡用动画，分别见 [信号](signal.md) 与 [动画](animation.md)。
+- 页面与演示交互优先写在 `.vue` 单文件组件中；`examples/main.cpp` 只保留启动和窗口装配。
+- 从入口直接或间接导入的组件会自动加入构建。独立入口需要追加到 `FILES`。
+- `.vue` 中暂不支持的能力会影响构建，需先按 [Vue 支持指南](vue.md) 扩展元数据、编译器和样式子集。
 - 新增展示页时同步更新本文件，说明入口与操作方式。
-- 手工验证清单：控件可见、布局随窗口缩放、悬停/按下状态、信号回调与动画表现。
-
+- 手工验证清单：控件可见、布局随窗口缩放、悬停/按下状态、信号回调与计数/歌单交互。

@@ -19,6 +19,8 @@ module;
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 #endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
@@ -86,6 +88,59 @@ using ::ULONG;
 using ::WNDCLASSEXW;
 using ::WNDPROC;
 using ::WPARAM;
+
+// ----------------------------------------------------------------------------
+// Winsock（预览器本地 IPC）
+// ----------------------------------------------------------------------------
+
+using ::SOCKADDR;
+using ::SOCKADDR_IN;
+using ::SOCKET;
+using ::WSADATA;
+constexpr SOCKET kInvalidSocket = INVALID_SOCKET;
+constexpr int kSockError = SOCKET_ERROR;
+
+constexpr int kAfInet = AF_INET;
+constexpr int kSockStream = SOCK_STREAM;
+constexpr int kSolSocket = SOL_SOCKET;
+constexpr int kSoReuseAddr = SO_REUSEADDR;
+constexpr int kIpprotoTcp = IPPROTO_TCP;
+constexpr ::u_long kInaddrAny = INADDR_ANY;
+
+using ::WSAStartup;
+using ::WSACleanup;
+using ::WSAGetLastError;
+using ::accept;
+using ::bind;
+using ::closesocket;
+using ::htonl;
+using ::htons;
+using ::InetPtonA;
+using ::listen;
+using ::recv;
+using ::send;
+using ::setsockopt;
+using ::socket;
+
+/**
+ * 填充 IPv4 地址。
+ * @param address 目标套接字地址
+ * @param host 点分十进制地址，空字符串表示任意地址
+ * @return 地址是否有效
+ */
+inline bool fill_ipv4_address(SOCKADDR_IN &address, const char *host) {
+  if (host == nullptr || *host == 0 || std::string_view(host) == "0.0.0.0") {
+    address.sin_addr.S_un.S_addr = htonl(INADDR_ANY);
+    return true;
+  }
+  const unsigned long value = inet_addr(host);
+  if (value == INADDR_NONE) {
+    address.sin_addr.S_un.S_addr = htonl(INADDR_LOOPBACK);
+    return false;
+  }
+  address.sin_addr.S_un.S_addr = value;
+  return true;
+}
 
 /** 按客户区 DPI 调整窗口矩形的动态函数类型。 */
 using AdjustRectForDpiFn = ::BOOL(WINAPI *)(::LPRECT, ::DWORD, ::BOOL, ::DWORD, ::UINT);

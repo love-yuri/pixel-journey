@@ -82,6 +82,12 @@ struct Metrics {
   float font_title = 22.0f;           // 标题字号
   float font_body = 15.0f;            // 正文字号
   float font_caption = 13.0f;         // 辅助字号
+  float font_heading_1 = 32.0f;       // 一级标题字号
+  float font_heading_2 = 26.0f;       // 二级标题字号
+  float font_heading_3 = 22.0f;       // 三级标题字号
+  float font_heading_4 = 18.0f;       // 四级标题字号
+  float font_heading_5 = 16.0f;       // 五级标题字号
+  float font_heading_6 = 14.0f;       // 六级标题字号
 };
 
 /** 主题描述，颜色与度量令牌的组合。 */

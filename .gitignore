@@ -7,3 +7,6 @@ build-*/
 .cache/
 .claude/
 .zcode/
+*.tsbuildinfo
+artifacts/
+generated/

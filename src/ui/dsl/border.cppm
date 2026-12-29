@@ -70,6 +70,15 @@ public:
   BorderNode &&padding(float v) && noexcept;
 
   /**
+   * 设置各边内边距。
+   * @param padding 四边内边距
+   */
+  BorderNode &&padding(const layout::Insets &padding) && noexcept {
+    padding_ = padding;
+    return std::move(*this);
+  }
+
+  /**
    * 设置卡片的唯一子节点。
    * @param item 唯一的子节点或创建函数
    */

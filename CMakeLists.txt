@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 4.0)
 
+# 禁用import std的dev提示
+if(COMMAND cmake_diagnostic)
+  cmake_diagnostic(SET CMD_EXPERIMENTAL IGNORE)
+endif()
 include(cmake/toolchain.cmake)   # 包含工具链配置
 include(cmake/cxx_modules.cmake) # 包含 C++ 模块配置
 
@@ -12,12 +16,6 @@ include(cmake/dependencies.cmake) # 包含第三方依赖
 add_library(yuri_lib STATIC)
 target_link_libraries(yuri_lib PUBLIC ${THIRD_PARTY_LIBS})
 include(cmake/wayland.cmake)
-
-# 构建独立的控件展示应用
-#option(BUILD_DEMO "Build the demo application." ON)
-#if (BUILD_DEMO)
-  add_subdirectory(examples)
-#endif ()
 
 # 构建测试
 option(BUILD_TESTING "Build the testing tree." ON)

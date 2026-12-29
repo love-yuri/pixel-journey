@@ -1,0 +1,5 @@
+{
+  "name": "yuri-ui",
+  "private": true,
+  "web-types": "./web-types.json"
+}

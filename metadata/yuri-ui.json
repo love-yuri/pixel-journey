@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "sdk": {
+    "package": "yuri-ui",
+    "exports": {
+      "ref": {
+        "kind": "ref",
+        "signature": "function ref<T>(value: T): Ref<T>",
+        "description": "创建组件实例内的响应式状态，脚本读写 .value，模板中自动解包"
+      },
+      "toRefs": {
+        "kind": "toRefs",
+        "signature": "function toRefs<T extends object>(source: T): { [K in keyof T]: Readonly<Ref<T[K]>> }",
+        "description": "把 props 转成保持连接的只读 ref"
+      }
+    }
+  },
+  "components": [
+    {
+      "tag": "VBox",
+      "kind": "container",
+      "direction": "column",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::Widget",
+      "factory": "yuri::ui::dsl::VBox",
+      "createMethod": "dsl::VBox()",
+      "children": "many",
+      "properties": {
+        "spacing": { "type": "number", "setter": "spacing", "bindable": true },
+        "padding": { "type": "number", "setter": "padding", "bindable": true }
+      },
+      "signals": {}
+    },
+    {
+      "tag": "HBox",
+      "kind": "container",
+      "direction": "row",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::Widget",
+      "factory": "yuri::ui::dsl::HBox",
+      "createMethod": "dsl::HBox()",
+      "children": "many",
+      "properties": {
+        "spacing": { "type": "number", "setter": "spacing", "bindable": true },
+        "padding": { "type": "number", "setter": "padding", "bindable": true }
+      },
+      "signals": {}
+    },
+    {
+      "tag": "Label",
+      "kind": "text",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::components::Label",
+      "factory": "yuri::ui::dsl::Label",
+      "createMethod": "dsl::Label(text)",
+      "children": "text",
+      "properties": {
+        "text": { "type": "string", "setter": "set_text", "bindable": true },
+        "color": { "type": "color", "setter": "set_color", "bindable": true },
+        "size": { "type": "number", "setter": "set_font_size", "bindable": true },
+        "role": { "type": "enum", "values": ["Display", "Title", "Body", "Caption", "Heading1", "Heading2", "Heading3", "Heading4", "Heading5", "Heading6"], "setter": "set_role", "bindable": true }
+      },
+      "signals": {}
+    },
+    {
+      "tag": "Button",
+      "kind": "button",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::components::Button",
+      "factory": "yuri::ui::dsl::Button",
+      "createMethod": "dsl::Button(text)",
+      "children": "text",
+      "properties": {
+        "text": { "type": "string", "setter": "set_text", "bindable": true },
+        "variant": { "type": "enum", "values": ["Default", "Primary", "Ghost"], "setter": "set_variant", "bindable": false },
+        "enabled": { "type": "boolean", "setter": "set_enabled", "bindable": true },
+        "width": { "type": "number", "setter": "set_preferred_width", "bindable": true },
+        "height": { "type": "number", "setter": "set_preferred_height", "bindable": true },
+        "flex": { "type": "number", "setter": "set_flex", "bindable": true },
+        "visible": { "type": "boolean", "setter": "set_visible", "bindable": true }
+      },
+      "signals": {
+        "click": { "args": [] }
+      }
+    }
+  ],
+  "markup": {
+    "div": { "role": "container", "defaultDirection": "column" },
+    "span": { "role": "text" },
+    "button": { "role": "button" },
+    "h1": { "role": "text", "labelRole": "Heading1" },
+    "h2": { "role": "text", "labelRole": "Heading2" },
+    "h3": { "role": "text", "labelRole": "Heading3" },
+    "h4": { "role": "text", "labelRole": "Heading4" },
+    "h5": { "role": "text", "labelRole": "Heading5" },
+    "h6": { "role": "text", "labelRole": "Heading6" }
+  },
+  "commonProperties": {
+    "width": { "type": "number", "bindable": true },
+    "height": { "type": "number", "bindable": true },
+    "min-width": { "type": "number", "bindable": true },
+    "max-width": { "type": "number", "bindable": true },
+    "min-height": { "type": "number", "bindable": true },
+    "max-height": { "type": "number", "bindable": true },
+    "flex": { "type": "number", "bindable": true },
+    "enabled": { "type": "boolean", "bindable": true },
+    "visible": { "type": "boolean", "bindable": true }
+  },
+  "styles": {
+    "properties": {
+      "background-color": { "type": "color", "layout": false },
+      "background": { "type": "color", "layout": false },
+      "color": { "type": "color", "layout": false },
+      "font-size": { "type": "length", "layout": true },
+      "gap": { "type": "length", "layout": true },
+      "row-gap": { "type": "length", "layout": true },
+      "column-gap": { "type": "length", "layout": true },
+      "padding": { "type": "length", "layout": true },
+      "padding-left": { "type": "length", "layout": true },
+      "padding-right": { "type": "length", "layout": true },
+      "padding-top": { "type": "length", "layout": true },
+      "padding-bottom": { "type": "length", "layout": true },
+      "margin": { "type": "length", "layout": true },
+      "margin-left": { "type": "length", "layout": true },
+      "margin-right": { "type": "length", "layout": true },
+      "margin-top": { "type": "length", "layout": true },
+      "margin-bottom": { "type": "length", "layout": true },
+      "width": { "type": "length", "layout": true },
+      "height": { "type": "length", "layout": true },
+      "min-width": { "type": "length", "layout": true },
+      "max-width": { "type": "length", "layout": true },
+      "min-height": { "type": "length", "layout": true },
+      "max-height": { "type": "length", "layout": true },
+      "border-radius": { "type": "length", "layout": true },
+      "display": { "type": "keyword", "values": ["flex", "block", "none"], "layout": true },
+      "flex-direction": { "type": "keyword", "values": ["row", "column"], "layout": true },
+      "flex-wrap": { "type": "keyword", "values": ["nowrap", "wrap"], "layout": true },
+      "align-items": { "type": "keyword", "values": ["stretch", "flex-start", "center", "flex-end"], "layout": true },
+      "justify-content": { "type": "keyword", "values": ["flex-start", "center", "flex-end", "space-between"], "layout": true },
+      "flex": { "type": "flex", "layout": true }
+    },
+    "tailwind": {
+      "rootFontSize": 16,
+      "spacingUnit": 4,
+      "utilities": ["flex", "flex-col", "flex-row", "flex-1", "items-center", "items-start", "items-end", "justify-center", "gap-*", "p-*", "px-*", "py-*", "w-*", "h-*", "rounded-*", "rounded-xl", "text-*", "bg-*"]
+    }
+  },
+  "modules": {}
+}
