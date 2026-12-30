@@ -328,6 +328,7 @@ struct Env : std::enable_shared_from_this<Env> {
   ComponentInstance *instance = nullptr; // 所属组件实例
   std::shared_ptr<Env> parent;           // 外层作用域
   std::map<std::string, Value> locals;   // 当前作用域局部变量
+  std::vector<Value> event_args;         // 当前事件回调参数
 
   /** 查找局部变量。 */
   [[nodiscard]] Value *find_local(const std::string_view name) {
@@ -335,6 +336,14 @@ struct Env : std::enable_shared_from_this<Env> {
       return &it->second;
     }
     return parent ? parent->find_local(name) : nullptr;
+  }
+
+  /** 查找事件参数。 */
+  [[nodiscard]] const Value *find_event_arg(const std::size_t index) const {
+    if (index < event_args.size()) {
+      return &event_args[index];
+    }
+    return parent ? parent->find_event_arg(index) : nullptr;
   }
 };
 
@@ -755,6 +764,12 @@ struct PreviewContext {
   }
 };
 
+std::shared_ptr<Cell> ref_target_cell(
+  ComponentInstance &instance,
+  const Json &target,
+  PreviewContext &ctx
+);
+
 /** 调用组件脚本函数。 */
 Value call_function(
   ComponentInstance &instance,
@@ -1009,6 +1024,23 @@ Value eval_expr(const Json &expr, const std::shared_ptr<Env> &env, PreviewContex
       }
     }
     return Value::from_array(std::move(result));
+  }
+  if (k == "modelUpdate") {
+    auto cell = ref_target_cell(*env->instance, expr.at("target"), ctx);
+    if (cell) {
+      const std::size_t index = static_cast<std::size_t>(expr.get_number("argIndex", 0));
+      const Value *arg = env->find_event_arg(index);
+      Value next = arg ? *arg : Value::null();
+      if (cell->value.kind == Value::Kind::Number) {
+        next = Value::from_number(as_number(next));
+      } else if (cell->value.kind == Value::Kind::Bool) {
+        next = Value::from_bool(truthy(next));
+      } else if (cell->value.kind == Value::Kind::String) {
+        next = Value::from_string(stringify(next));
+      }
+      cell->set(std::move(next));
+    }
+    return Value::null();
   }
   ctx.log_error(std::format("无法解释的表达式类型 {}", k));
   return Value::null();
@@ -1956,6 +1988,8 @@ public:
         (void)build_label(node, env, wrapper, path, group, true);
       } else if (kind == "button") {
         (void)build_button(node, env, wrapper, path, group, true);
+      } else if (kind == "slider") {
+        (void)build_slider(node, env, wrapper, path, group, true);
       } else {
         (void)build_container(node, env, wrapper, path, group, true);
       }
@@ -1967,6 +2001,9 @@ public:
     }
     if (kind == "button") {
       return build_button(node, env, parent, path, group, false);
+    }
+    if (kind == "slider") {
+      return build_slider(node, env, parent, path, group, false);
     }
     return build_container(node, env, parent, path, group, false);
   }
@@ -2249,6 +2286,60 @@ private:
     return button;
   }
 
+  Widget *build_slider(
+    const Json &node,
+    const std::shared_ptr<Env> &env,
+    Widget *parent,
+    const std::string & /*path*/,
+    const std::shared_ptr<EffectGroup> &group,
+    bool rich = false
+  ) {
+    auto *const slider = new ui::components::Slider(parent);
+    const float initial = read_attr_number(node, "value", env, ctx_).value_or(0.f);
+    slider->set_value(initial);
+    PreviewContext *const ctx_ptr = &ctx_;
+    const Json node_copy = node;
+    auto previous_snap = std::make_shared<std::optional<WidgetSnapshot>>();
+    auto previous_value = std::make_shared<std::optional<float>>(initial);
+    // 未绑定高度或移除动态高度时，保留滑块自身的命中区域。
+    const auto default_height = slider->preferred_height();
+    ctx_.add_effect(
+      group,
+      [ctx_ptr, node_copy, env, slider, previous_snap, previous_value, rich, default_height]() {
+        WidgetSnapshot snap = compute_snapshot(node_copy, env, *ctx_ptr);
+        if (!snap.height) {
+          snap.height = default_height;
+        }
+        if (!*previous_snap || !(**previous_snap == snap)) {
+          if (!rich) {
+            apply_common_widget(*slider, snap);
+          }
+          *previous_snap = std::move(snap);
+        }
+        const auto next = read_attr_number(node_copy, "value", env, *ctx_ptr);
+        if (next && (!*previous_value || **previous_value != *next)) {
+          slider->set_value(*next);
+          *previous_value = *next;
+        }
+        if (ctx_ptr->requestRedraw) {
+          ctx_ptr->requestRedraw();
+        }
+      }
+    );
+    if (const auto *const changed = node.at("events").find("changed")) {
+      const Json event_expr = *changed;
+      const auto event_env = env;
+      slider->connect(slider->changed, [ctx_ptr, event_expr, event_env](const float value) {
+        auto call_env = std::make_shared<Env>();
+        call_env->instance = event_env->instance;
+        call_env->parent = event_env;
+        call_env->event_args.push_back(Value::from_number(value));
+        eval_expr(event_expr, call_env, *ctx_ptr);
+      });
+    }
+    return slider;
+  }
+
   std::shared_ptr<ComponentInstance> make_instance(
     const std::shared_ptr<Json> &block,
     const std::string &path,
@@ -2385,8 +2476,12 @@ private:
         const Json expr_copy = expr;
         const auto parent_env = env;
         PreviewContext *const ctx_ptr = &ctx_;
-        handlers[name] = [expr_copy, parent_env, ctx_ptr](const std::vector<Value> &) {
-          eval_expr(expr_copy, parent_env, *ctx_ptr);
+        handlers[name] = [expr_copy, parent_env, ctx_ptr](const std::vector<Value> &args) {
+          auto call_env = std::make_shared<Env>();
+          call_env->instance = parent_env->instance;
+          call_env->parent = parent_env;
+          call_env->event_args = args;
+          eval_expr(expr_copy, call_env, *ctx_ptr);
         };
       }
     }
