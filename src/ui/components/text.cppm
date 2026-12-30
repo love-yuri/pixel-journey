@@ -132,6 +132,8 @@ private:
 };
 
 Label::Label(const std::string_view text, Widget *parent) : Widget(parent), render_text_(text) {
+  // 首次测量也要使用正文角色，和预览器显式设置 Body 时一致。
+  restyle();
 }
 
 void Label::paint(Canvas *canvas) {

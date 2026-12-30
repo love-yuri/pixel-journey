@@ -293,7 +293,8 @@ ButtonStyles make_button_styles(const ButtonVariant variant, const Theme &theme)
   return styles;
 }
 
-Button::Button(const std::string_view text, Widget *parent) : TransformWidget(parent) {
+Button::Button(const std::string_view text, Widget *parent) :
+  TransformWidget(parent), style_(make_button_styles(ButtonVariant::Default, theme::theme())) {
   render_text_.set_text_and_alignment(text, Alignment::Center);
 
   // 更新初始样式

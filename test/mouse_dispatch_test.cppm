@@ -2010,6 +2010,11 @@ void test_stack_node() {
 /** 验证界面字体与直接按设备像素对齐的参考绘制一致。 */
 void test_text_pixel_alignment() {
   constexpr std::string_view kText = "音乐库 Music 123";
+  Label label(kText);
+  const auto initial = label.desired_size();
+  label.set_role(LabelRole::Body);
+  require_near(initial.width, label.desired_size().width, "正文标签首次测量的宽度一致");
+  require_near(initial.height, label.desired_size().height, "正文标签首次测量的高度一致");
   constexpr std::uint32_t kW = 180;
   constexpr std::uint32_t kH = 40;
   auto actual = yuri::graphics::rhi::default_device().create_offscreen_target(kW, kH, 1);
@@ -3378,6 +3383,9 @@ void test_button_transform() {
   host.on_resize(400, 200);
   auto *const button = new Button("", &root);
   button->set_geometry(20, 20, 100, 60);
+  const auto initial = button->style().normal;
+  button->set_variant(ButtonVariant::Default);
+  require(initial == button->style().normal, "新按钮与显式默认变体使用相同的主题样式");
   auto styles = button->style();
   styles.hovered.scale = 0.8f;
   styles.hovered.scale_duration = 100.f;
