@@ -122,6 +122,7 @@ enum class BatchKind : std::uint8_t {
   Mesh,       // 抗锯齿填充三角形网格
   BeginLayer, // 开始离屏图层，其后的内容先绘制到图层纹理
   EndLayer,   // 结束离屏图层，按透明度与模糊参数合成到当前目标
+  Erase,      // 擦除：把已绘制的像素连同 alpha 清零，半透明窗口在此露出下层合成内容
 };
 
 /** 单个 GPU 绘制批次，按提交顺序保持严格的画家顺序（Painter's Order）。 */
@@ -235,10 +236,24 @@ public:
   }
 
   /**
-   * 追加一个线性渐变实例，相邻引用同一张色标查找表时自动合并批次。
-   * @param quad 渐变实例数据
-   * @param lut 色标查找表图像（预乘 RGBA8）
+   * 追加一个擦除图元，与末尾同类批次合并。覆盖到的像素被清为全透明，颜色字段不参与计算。
+   * @param quad 图元数据
    */
+  void push_erase_quad(const QuadInstance &quad) {
+    const auto index = static_cast<std::uint32_t>(quads_.size());
+    quads_.push_back(quad);
+    if (!batches_.empty() && batches_.back().kind == BatchKind::Erase) {
+      ++batches_.back().count;
+    } else {
+      batches_.push_back(DrawBatch { .kind = BatchKind::Erase, .first = index, .count = 1 });
+    }
+  }
+
+  /**
+ * 追加一个线性渐变实例，相邻引用同一张色标查找表时自动合并批次。
+ * @param quad 渐变实例数据
+ * @param lut 色标查找表图像（预乘 RGBA8）
+ */
   void push_gradient_quad(const QuadInstance &quad, const ImagePtr &lut) {
     const auto index = static_cast<std::uint32_t>(quads_.size());
     quads_.push_back(quad);

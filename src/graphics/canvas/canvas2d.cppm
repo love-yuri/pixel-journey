@@ -127,6 +127,14 @@ public:
   /** 绘制圆角矩形（填充或描边）。 */
   void draw_round_rect(const Rect &rect, float rx, float ry, const Paint &paint);
 
+  /**
+   * 把一块圆角矩形内的已绘制像素清为全透明；窗口半透明时在此露出下层合成内容。
+   * 只支持轴对齐变换；不透明窗口的后端按普通填充处理。
+   * @param rect 逻辑坐标下的矩形
+   * @param radius 圆角半径（逻辑像素）
+   */
+  void erase_round_rect(const Rect &rect, float radius);
+
   /** 绘制圆形（填充或描边）。 */
   void draw_circle(float cx, float cy, float radius, const Paint &paint);
 
@@ -704,6 +712,35 @@ void Canvas::draw_round_rect(const Rect &rect, const float rx, const float ry, c
   quad.radius_stroke = rs_packed;
   quad.type_clip = tc_packed;
   draw_list_.push_quad(quad);
+}
+
+void Canvas::erase_round_rect(const Rect &rect, const float radius) {
+  if (rect.is_empty() || current_.clip_rect.is_empty()) {
+    return;
+  }
+  const Matrix &m = current_.matrix;
+  if (!m.is_axis_aligned()) {
+    return;
+  }
+  const Rect mapped = m.map_rect(rect);
+  const auto &clip = current_.clip_rect;
+  if (
+    mapped.right <= clip.left || mapped.left >= clip.right || mapped.bottom <= clip.top
+    || mapped.top >= clip.bottom
+  ) {
+    return;
+  }
+  QuadInstance quad {};
+  quad.bounds[0] = mapped.left;
+  quad.bounds[1] = mapped.top;
+  quad.bounds[2] = mapped.right;
+  quad.bounds[3] = mapped.bottom;
+  fill_clip(quad);
+  // 擦除批次的着色器只取覆盖度，颜色任意；仍沿用当前圆角裁剪，不会擦到卡片圆角之外。
+  quad.color = 0xffffffff;
+  quad.radius_stroke = pack_radius_stroke(std::max(0.0f, radius) * current_scale(), 0.0f);
+  quad.type_clip = pack_type_clip(PrimitiveType::FilledRect, max_clip_radius());
+  draw_list_.push_erase_quad(quad);
 }
 
 void Canvas::draw_circle(const float cx, const float cy, const float radius, const Paint &paint) {

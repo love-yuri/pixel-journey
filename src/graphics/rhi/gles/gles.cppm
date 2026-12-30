@@ -506,6 +506,12 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
         glDrawArrays(GL_TRIANGLES, batch.first, batch.count);
         ++counters_.draw_calls;
         break;
+      case BatchKind::Erase:
+        // 擦除把目标像素连同 alpha 一起清零；恢复预乘 alpha 混合，后续批次不受影响。
+        glBlendFunc(GL_ZERO, GL_ZERO);
+        quads(buffers_[0], batch.first, batch.count, atlas_);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        break;
       default:
         if (batch.image && batch.image->external()) {
           external_image(batch, current);
