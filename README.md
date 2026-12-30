@@ -32,6 +32,40 @@ import yuri.log;           // 仅使用日志时的轻量入口
 using namespace yuri;      // 之后可写 ui::components::Button、graphics::Canvas
 ```
 
+## 维护编辑器类型
+
+在 [metadata/yuri-ui.json](metadata/yuri-ui.json) 中维护控件、属性、事件和 SDK 导出。
+函数的 `signature` 是主签名，`overloads` 按顺序列出额外重载。在框架根目录运行以下命令。
+
+```powershell
+yuc types --out types
+yuc types --check
+```
+
+`types/yuri-ui.d.ts`、`types/raw.d.ts` 和 `web-types.json` 由 `yuc types` 自动生成，请勿手动修改。
+将它们与元数据一起提交。`--check` 只读校验这三个文件，缺失或过期时返回非零退出码。
+
+应用直接引用框架提供的 Vue 类型和 Web Types。C++ 接口由 `yuc` 扫描应用和框架
+`src/` 下的手写模块导出，无需登记 JSON。应用模块 `test_export` 对应
+`@app/test_export`，框架模块 `yuri.platform` 对应 `@yuri/platform`，函数名保留 C++ 拼写。
+
+在应用根目录运行 `yuc types` 可以单独更新 `generated/types/` 中的类、结构体和函数声明。
+`yuc build src/app.vue --root src` 与 CMake 构建会同时更新这些声明和 `generated/cppm/`
+中的 Vue 视图模块。生成目录不参与扫描。增量索引保存在 `.cache/yuc/`，未变化的文件保留
+原时间戳。`generated/` 和 `.cache/` 均无需提交。
+
+### 模板事件
+
+`<Button @click="copy">` 和 `<button @click="copy">` 都会调用当前组件
+`<script setup>` 中的 `function copy(): void`。框架的 `click` 信号没有参数，
+对应 `ButtonEmits` 的 `click` 和 `ButtonProps.onClick`。如果函数需要参数，
+请在模板里显式传入，例如 `@click="select(1)"`。
+
+[types/vue.d.ts](types/vue.d.ts) 为 Vue 语言工具提供模板类型，跟随框架维护。
+应用继承框架的 `tsconfig.json` 即可使用，运行时无需安装 Vue。
+使用 Vue Language Tools 时，可在框架或应用根目录运行 `vue-tsc --noEmit` 检查模板。
+框架的 [事件测试](test/fixtures/template_events.vue) 包含预期报错的写法，供 `vue-tsc` 校验。
+
 ## 项目结构
 
 ```

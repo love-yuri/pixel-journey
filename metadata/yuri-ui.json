@@ -6,12 +6,13 @@
       "ref": {
         "kind": "ref",
         "signature": "function ref<T>(value: T): Ref<T>",
-        "description": "创建组件实例内的响应式状态，脚本读写 .value，模板中自动解包"
+        "overloads": ["function ref<T>(): Ref<T | undefined>"],
+        "description": "创建组件实例内的响应式状态，脚本读写 .value，模板中自动解包。"
       },
       "toRefs": {
         "kind": "toRefs",
-        "signature": "function toRefs<T extends object>(source: T): { [K in keyof T]: Readonly<Ref<T[K]>> }",
-        "description": "把 props 转成保持连接的只读 ref"
+        "signature": "function toRefs<T extends object>(props: T): { [K in keyof T]: ReadonlyRef<T[K]> }",
+        "description": "把 props 转成保持连接的只读 ref。"
       }
     }
   },
@@ -41,6 +42,22 @@
       "createMethod": "dsl::HBox()",
       "children": "many",
       "properties": {
+        "spacing": { "type": "number", "setter": "spacing", "bindable": true },
+        "padding": { "type": "number", "setter": "padding", "bindable": true }
+      },
+      "signals": {}
+    },
+    {
+      "tag": "ScrollArea",
+      "kind": "scroll",
+      "direction": "column",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::components::ScrollArea",
+      "factory": "yuri::ui::dsl::ScrollArea",
+      "createMethod": "dsl::ScrollArea()",
+      "children": "many",
+      "properties": {
+        "reset-key": { "type": "string", "setter": "reset_key", "bindable": true },
         "spacing": { "type": "number", "setter": "spacing", "bindable": true },
         "padding": { "type": "number", "setter": "padding", "bindable": true }
       },
@@ -81,6 +98,22 @@
       },
       "signals": {
         "click": { "args": [] }
+      }
+    },
+    {
+      "tag": "Slider",
+      "kind": "slider",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::components::Slider",
+      "factory": "yuri::ui::dsl::Slider",
+      "createMethod": "dsl::Slider(value, changed)",
+      "children": "none",
+      "model": { "prop": "value", "event": "changed" },
+      "properties": {
+        "value": { "type": "number", "setter": "set_value", "bindable": true }
+      },
+      "signals": {
+        "changed": { "args": ["number"] }
       }
     }
   ],

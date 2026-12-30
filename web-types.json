@@ -3,6 +3,7 @@
   "name": "yuri-ui",
   "version": "1.0.0",
   "description-markup": "markdown",
+  "js-types-syntax": "typescript",
   "contributions": {
     "html": {
       "tags": [
@@ -144,6 +145,148 @@
             {
               "name": "class",
               "description": "静态或 Tailwind 工具类，可配合 :class 动态切换"
+            },
+            {
+              "name": "spacing",
+              "description": "控件属性 spacing",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":spacing",
+              "description": "动态绑定 spacing"
+            },
+            {
+              "name": "padding",
+              "description": "控件属性 padding",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":padding",
+              "description": "动态绑定 padding"
+            },
+            {
+              "name": "width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":width",
+              "description": "动态绑定 width"
+            },
+            {
+              "name": "height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":height",
+              "description": "动态绑定 height"
+            },
+            {
+              "name": "min-width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":min-width",
+              "description": "动态绑定 min-width"
+            },
+            {
+              "name": "max-width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":max-width",
+              "description": "动态绑定 max-width"
+            },
+            {
+              "name": "min-height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":min-height",
+              "description": "动态绑定 min-height"
+            },
+            {
+              "name": "max-height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":max-height",
+              "description": "动态绑定 max-height"
+            },
+            {
+              "name": "flex",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":flex",
+              "description": "动态绑定 flex"
+            },
+            {
+              "name": "enabled",
+              "description": "通用布局属性",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": ":enabled",
+              "description": "动态绑定 enabled"
+            },
+            {
+              "name": "visible",
+              "description": "通用布局属性",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": ":visible",
+              "description": "动态绑定 visible"
+            }
+          ]
+        },
+        {
+          "name": "ScrollArea",
+          "description": "scroll 原生控件",
+          "attributes": [
+            {
+              "name": "class",
+              "description": "静态或 Tailwind 工具类，可配合 :class 动态切换"
+            },
+            {
+              "name": "reset-key",
+              "description": "控件属性 reset_key",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": ":reset-key",
+              "description": "动态绑定 reset-key"
             },
             {
               "name": "spacing",
@@ -546,8 +689,142 @@
               "description": "动态绑定 visible"
             },
             {
+              "name": "width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":width",
+              "description": "动态绑定 width"
+            },
+            {
+              "name": "height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":height",
+              "description": "动态绑定 height"
+            },
+            {
+              "name": "min-width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":min-width",
+              "description": "动态绑定 min-width"
+            },
+            {
+              "name": "max-width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":max-width",
+              "description": "动态绑定 max-width"
+            },
+            {
+              "name": "min-height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":min-height",
+              "description": "动态绑定 min-height"
+            },
+            {
+              "name": "max-height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":max-height",
+              "description": "动态绑定 max-height"
+            },
+            {
+              "name": "flex",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":flex",
+              "description": "动态绑定 flex"
+            },
+            {
+              "name": "enabled",
+              "description": "通用布局属性",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": ":enabled",
+              "description": "动态绑定 enabled"
+            },
+            {
+              "name": "visible",
+              "description": "通用布局属性",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": ":visible",
+              "description": "动态绑定 visible"
+            },
+            {
               "name": "@click",
-              "description": "事件 click"
+              "description": "模板事件 @click，回调签名为 `() => void`。",
+              "value": {
+                "kind": "expression",
+                "type": "() => void",
+                "required": true
+              }
+            }
+          ],
+          "js": {
+            "events": [
+              {
+                "name": "click",
+                "type": "() => void",
+                "description": "模板事件 @click，回调签名为 `() => void`。"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Slider",
+          "description": "slider 原生控件",
+          "attributes": [
+            {
+              "name": "class",
+              "description": "静态或 Tailwind 工具类，可配合 :class 动态切换"
+            },
+            {
+              "name": "value",
+              "description": "控件属性 set_value",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":value",
+              "description": "动态绑定 value"
             },
             {
               "name": "width",
@@ -647,8 +924,26 @@
             {
               "name": ":visible",
               "description": "动态绑定 visible"
+            },
+            {
+              "name": "@changed",
+              "description": "模板事件 @changed，回调签名为 `(arg0: number) => void`。",
+              "value": {
+                "kind": "expression",
+                "type": "(arg0: number) => void",
+                "required": true
+              }
             }
-          ]
+          ],
+          "js": {
+            "events": [
+              {
+                "name": "changed",
+                "type": "(arg0: number) => void",
+                "description": "模板事件 @changed，回调签名为 `(arg0: number) => void`。"
+              }
+            ]
+          }
         },
         {
           "name": "div",
@@ -692,9 +987,23 @@
             },
             {
               "name": "@click",
-              "description": "点击事件"
+              "description": "模板事件 @click，回调签名为 `() => void`。",
+              "value": {
+                "kind": "expression",
+                "type": "() => void",
+                "required": true
+              }
             }
-          ]
+          ],
+          "js": {
+            "events": [
+              {
+                "name": "click",
+                "type": "() => void",
+                "description": "模板事件 @click，回调签名为 `() => void`。"
+              }
+            ]
+          }
         },
         {
           "name": "h1",
