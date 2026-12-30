@@ -11,6 +11,7 @@ import yuri.graphics.text;
 import yuri.graphics.canvas;
 import yuri.configuration;
 import yuri.log;
+import yuri.utils;
 import std;
 import yuri.profiling;
 
@@ -485,7 +486,7 @@ Dx11DeviceCore::Dx11DeviceCore() {
   // 收集硬件适配器：设置了环境变量 YURI_GPU
   // 时，名称包含该子串的适配器排在最前，其余按枚举顺序跟在后面。
   // 远程桌面、虚拟显示器这类适配器可能排在物理显卡前面，所以逐个尝试而不是只取第一个
-  const char *const gpu_filter = std::getenv("YURI_GPU");
+  const auto gpu_filter = yuri::env::get("YURI_GPU");
   std::vector<win32::ComPtr<win32::IDXGIAdapter1>> adapters;
   std::vector<std::string> adapter_names;
   for (win32::UINT idx = 0;; ++idx) {
@@ -501,7 +502,7 @@ Dx11DeviceCore::Dx11DeviceCore() {
     }
     std::string name = narrow_wide(desc.Description);
     const bool preferred =
-      gpu_filter != nullptr && gpu_filter[0] != '\0' && contains_icase(name, gpu_filter);
+      gpu_filter && !gpu_filter->empty() && contains_icase(name, *gpu_filter);
     const auto position = preferred ? adapters.begin() : adapters.end();
     adapters.insert(position, adapter);
     // 插入之后 position 可能失效，优先的适配器同样排在名称列表的最前

@@ -8,6 +8,7 @@ import :core;
 import :config;
 import yuri.log;
 import yuri.configuration;
+import yuri.utils;
 import std;
 
 export namespace vk {
@@ -82,7 +83,7 @@ pick_physical_device_and_graphics_queue(const Instance &instance) {
   check_vk_result(devices.result, "获取Graphics");
   yuri::info("找到 {} 个GPU设备", devices.value.size());
 
-  const char *const gpu_filter = std::getenv("YURI_GPU");
+  const auto gpu_filter = yuri::env::get("YURI_GPU");
   std::optional<std::tuple<PhysicalDevice, std::uint32_t>> fallback;
 
   // 遍历组内的每个物理设备
@@ -100,14 +101,14 @@ pick_physical_device_and_graphics_queue(const Instance &instance) {
     const auto queueFamilies = device.getQueueFamilyProperties();
     for (std::uint32_t i = 0; i < queueFamilies.size(); ++i) {
       if (queueFamilies[i].queueFlags & QueueFlagBits::eGraphics) {
-        if (gpu_filter == nullptr || gpu_filter[0] == '\0') {
+        if (!gpu_filter || gpu_filter->empty()) {
           return { device, i };
         }
         if (!fallback.has_value()) {
           fallback = { device, i };
         }
         const std::string_view name(props.deviceName.data());
-        const std::string_view needle(gpu_filter);
+        const std::string_view needle(*gpu_filter);
         auto it = std::ranges::search(name, needle, [](const char a, const char b) {
           return std::tolower(static_cast<unsigned char>(a))
                  == std::tolower(static_cast<unsigned char>(b));

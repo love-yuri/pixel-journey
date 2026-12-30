@@ -5,5 +5,6 @@
 export module yuri.utils;
 
 export import :uuid;
+export import :environment;
 export import :thread_pool;
 export import :timer;

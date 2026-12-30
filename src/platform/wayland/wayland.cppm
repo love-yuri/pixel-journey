@@ -16,6 +16,7 @@ export module yuri.platform.wayland;
 
 import std;
 import yuri.platform;
+import yuri.utils;
 
 namespace yuri::platform::wayland {
 
@@ -892,8 +893,8 @@ void WaylandCursor::apply() {
     return;
   }
   if (!theme_) {
-    const auto *const name = std::getenv("XCURSOR_THEME");
-    theme_.emplace(name != nullptr ? name : "default", kCursorSize * scale_, display_.shm_);
+    const auto name = yuri::env::get("XCURSOR_THEME");
+    theme_.emplace(name ? *name : "default", kCursorSize * scale_, display_.shm_);
   }
   cursor_t cursor = theme_->get_cursor(std::string(cursor_theme_name(shape_)));
   if (!cursor.has_object()) cursor = theme_->get_cursor("default");

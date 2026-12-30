@@ -694,6 +694,7 @@ using ::TrackMouseEvent;
 using ::TranslateMessage;
 using ::UnregisterClassW;
 using ::WideCharToMultiByte;
+using ::GetEnvironmentVariableW;
 using ::WindowFromPoint;
 using ::WaitForSingleObject;
 
@@ -710,6 +711,66 @@ using ::WaitForSingleObject;
   const DWORD size
 ) noexcept {
   return ::GetProcessMemoryInfo(process, counters, size);
+}
+
+/**
+ * 读取环境变量并按 UTF-8 返回其值；不存在时返回空值。
+ * 通过宽字符 API 避免 CRT 的 getenv 弃用警告。
+ * @param name 环境变量名（UTF-8）
+ * @return 环境变量值，不存在时为空
+ */
+[[nodiscard]] inline std::optional<std::string>
+get_environment_variable(const std::string_view name) noexcept {
+  if (name.empty()) {
+    return std::nullopt;
+  }
+  const auto to_wide = [](const std::string_view text) -> std::wstring {
+    if (text.empty()) {
+      return {};
+    }
+    const int size =
+      MultiByteToWideChar(kCpUtf8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (size <= 0) {
+      return {};
+    }
+    std::wstring wide(static_cast<std::size_t>(size), L'\0');
+    MultiByteToWideChar(
+      kCpUtf8, 0, text.data(), static_cast<int>(text.size()), wide.data(), size
+    );
+    return wide;
+  };
+  const std::wstring wide_name = to_wide(name);
+  if (wide_name.empty()) {
+    return std::nullopt;
+  }
+  const DWORD required = GetEnvironmentVariableW(wide_name.c_str(), nullptr, 0);
+  if (required == 0) {
+    return std::nullopt;
+  }
+  std::wstring buffer(static_cast<std::size_t>(required), L'\0');
+  const DWORD written = GetEnvironmentVariableW(wide_name.c_str(), buffer.data(), required);
+  if (written == 0 || written >= required) {
+    return std::nullopt;
+  }
+  buffer.resize(written);
+  const int utf8_size = WideCharToMultiByte(
+    kCpUtf8, 0, buffer.data(), static_cast<int>(buffer.size()), nullptr, 0, nullptr, nullptr
+  );
+  if (utf8_size <= 0) {
+    return std::nullopt;
+  }
+  std::string result(static_cast<std::size_t>(utf8_size), '\0');
+  WideCharToMultiByte(
+    kCpUtf8,
+    0,
+    buffer.data(),
+    static_cast<int>(buffer.size()),
+    result.data(),
+    utf8_size,
+    nullptr,
+    nullptr
+  );
+  return result;
 }
 
 // ----------------------------------------------------------------------------
