@@ -9,6 +9,12 @@ import std;
 
 export namespace yuri::graphics {
 
+/** 线性渐变的一个色标。 */
+struct GradientStop {
+  float position = 0.0f;             // 沿渐变线的位置，0 为起点，1 为终点
+  Color color = colors::transparent; // 该位置的颜色（直通 Alpha ARGB）
+};
+
 /** 图元绘制样式。 */
 enum class PaintStyle : std::uint8_t {
   Fill,   // 实心填充

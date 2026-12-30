@@ -900,6 +900,77 @@ void test_glyph_updates() {
   }
 }
 
+/** 线性渐变由 GPU 计算：水平色标、圆角裁剪与斜切仿射覆盖。 */
+void test_linear_gradient() {
+  const std::array<GradientStop, 2> stops {
+    GradientStop { .position = 0.0f, .color = 0xffff0000u },
+    GradientStop { .position = 1.0f, .color = 0xff0000ffu },
+  };
+  Surface horizontal(64, 32);
+  horizontal.draw([&](Canvas *canvas) {
+    canvas->draw_linear_gradient(Rect::make_wh(64, 32), 0.0f, 0.0f, 90.0f, stops);
+  });
+  horizontal.readback();
+  const auto left = horizontal.pixel(1, 16);
+  const auto middle = horizontal.pixel(32, 16);
+  const auto right = horizontal.pixel(62, 16);
+  require(color_red(left) > 220 && color_blue(left) < 40, "左端接近红色");
+  require(color_blue(right) > 220 && color_red(right) < 40, "右端接近蓝色");
+  require(
+    color_red(middle) > 80 && color_red(middle) < 175 && color_blue(middle) > 80
+      && color_blue(middle) < 175,
+    "中间为红蓝混合"
+  );
+
+  Surface rounded(64, 32);
+  rounded.draw([&](Canvas *canvas) {
+    canvas->draw_linear_gradient(Rect::make_wh(64, 32), 12.0f, 12.0f, 90.0f, stops);
+  });
+  rounded.readback();
+  require(rounded.alpha(0, 0) == 0 && rounded.alpha(63, 31) == 0, "圆角外裁掉");
+  require(rounded.alpha(32, 16) == 255, "中心保持不透明");
+
+  Surface skewed(64, 64);
+  skewed.draw([&](Canvas *canvas) {
+    canvas->translate(32, 32);
+    Matrix shear {};
+    shear.skew_x = 0.5f;
+    canvas->concat(shear);
+    canvas->translate(-32, -32);
+    canvas->draw_linear_gradient(Rect::make_xywh(16, 16, 32, 32), 0.0f, 0.0f, 0.0f, stops);
+  });
+  skewed.readback();
+  require(skewed.alpha(30, 20) == 255, "斜切后内部仍然覆盖");
+  require(skewed.alpha(12, 20) == 255, "斜切后左中部仍在平行四边形内");
+  require(skewed.alpha(56, 46) == 0, "平行四边形外的包围盒角落透明");
+  require(skewed.alpha(8, 46) == 0, "斜切左下方外部透明");
+}
+
+/** 图片着色按预乘 Alpha 调制，供阴影遮罩复用。 */
+void test_image_tint() {
+  const std::vector<std::uint8_t> white(4 * 4 * 4, 255);
+  const auto image = Image::from_rgba(4, 4, white, true);
+  require(image != nullptr, "创建白色遮罩");
+  Surface opaque(32, 32);
+  opaque.draw([&](Canvas *canvas) {
+    canvas->draw_image_rect(image, Rect::make_wh(32, 32), 0xffff0000u, 1.0f);
+  });
+  opaque.readback();
+  const auto red = opaque.pixel(16, 16);
+  require(color_red(red) > 250 && color_green(red) < 10 && color_blue(red) < 10, "着色为纯红");
+
+  Surface translucent(32, 32);
+  translucent.draw([&](Canvas *canvas) {
+    canvas->draw_image_rect(image, Rect::make_wh(32, 32), 0x800000ffu, 1.0f);
+  });
+  translucent.readback();
+  const auto blue = translucent.pixel(16, 16);
+  require(
+    color_alpha(blue) >= 120 && color_alpha(blue) <= 136, "半透明色调保留 Alpha 调制"
+  );
+  require(color_blue(blue) > 110 && color_red(blue) < 10, "半透明蓝色预乘输出正确");
+}
+
 /** 用例入口。 */
 using TestFn = void (*)(); // 测试函数
 
@@ -933,6 +1004,8 @@ constexpr std::array kTestCases {
   TestCase { "nested_alpha_layer", test_nested_alpha_layer },
   TestCase { "svg_rendering", test_svg_rendering },
   TestCase { "font_metrics", test_font_metrics },
+  TestCase { "linear_gradient", test_linear_gradient },
+  TestCase { "image_tint", test_image_tint },
 };
 
 } // namespace

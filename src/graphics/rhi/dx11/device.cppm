@@ -1121,7 +1121,7 @@ void Dx11DeviceCore::record_draw_list(
   const auto batches = draw_list.batches();
   std::size_t layer_begin_count = 0;
   for (const auto &batch : batches) {
-    if (batch.kind == BatchKind::QuadImage && batch.image) {
+    if ((batch.kind == BatchKind::QuadImage || batch.kind == BatchKind::QuadGradient) && batch.image) {
       static_cast<void>(ensure_image_texture(batch.image));
     } else if (batch.kind == BatchKind::BeginLayer) {
       ++layer_begin_count;
@@ -1367,8 +1367,9 @@ void Dx11DeviceCore::record_draw_list(
           mesh_vb_bound = false;
         }
         const bool is_image = (batch.kind == BatchKind::QuadImage && batch.image != nullptr);
+        const bool has_image = ((batch.kind == BatchKind::QuadImage || batch.kind == BatchKind::QuadGradient) && batch.image != nullptr);
         win32::ID3D11ShaderResourceView *const target_srv =
-          is_image ? images_.at(batch.image->id()).srv.get() : atlas_srv_.get();
+          has_image ? images_.at(batch.image->id()).srv.get() : atlas_srv_.get();
         win32::ID3D11SamplerState *const target_sampler =
           is_image ? mipmap_sampler_.get() : linear_sampler_.get();
         if (bound_sampler != target_sampler) {

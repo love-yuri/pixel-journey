@@ -24,7 +24,7 @@ def compile_array(name: str, source: str, directory: pathlib.Path) -> str:
     glsl = directory / f"{name}.{stage}"
     spv = directory / f"{name}.spv"
     # #version 之前只允许空白和注释，源码开头的换行因此保留
-    glsl.write_text(source.lstrip("\n"))
+    glsl.write_text(source.lstrip("\n"), encoding="utf-8")
     subprocess.run(["glslc", "-O", f"-fshader-stage={stage}", str(glsl), "-o", str(spv)], check=True)
     subprocess.run(["spirv-val", str(spv)], check=True)
     data = spv.read_bytes()
@@ -40,7 +40,7 @@ def compile_array(name: str, source: str, directory: pathlib.Path) -> str:
 
 
 def main() -> None:
-    text = TARGET.read_text()
+    text = TARGET.read_text(encoding="utf-8")
     begin = text.index(BEGIN)
     end = text.index(END)
     arrays = []
@@ -49,7 +49,11 @@ def main() -> None:
             arrays.append(compile_array(match.group(1), match.group(2), pathlib.Path(tmp)))
     if not arrays:
         raise SystemExit("没有找到 GLSL 源码")
-    TARGET.write_text(text[:begin] + BEGIN + "\n" + "\n\n".join(arrays) + "\n" + text[end:])
+    notice = "// 以下字节码由 script/build_shaders.py 自动生成，请勿手动修改。请修改上方 GLSL 源码。"
+    TARGET.write_text(
+        text[:begin] + BEGIN + "\n" + notice + "\n" + "\n\n".join(arrays) + "\n" + text[end:],
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":

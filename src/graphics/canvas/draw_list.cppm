@@ -19,6 +19,7 @@ enum class PrimitiveType : std::uint32_t {
   Line = 5,        // 圆头抗锯齿线段
   RotatedRect = 6, // 旋转的实心或描边圆角矩形
   Ellipse = 7,     // 实心或描边椭圆
+  LinearGradient = 8, // 任意仿射变换的线性渐变圆角矩形（纹理为色标查找表）
 };
 
 /** 将像素浮点半径/线宽量化为 12.4 定点 16 位无符号整数（支持 0~4095.9375 px）。 */
@@ -117,6 +118,7 @@ static_assert(sizeof(PathVertex) == 48, "PathVertex 必须精确为 48 字节以
 enum class BatchKind : std::uint8_t {
   QuadAtlas,  // SDF 形状与 R8 字形图集（默认单次合批）
   QuadImage,  // 绑定指定 RGBA8 纹理图片的批次
+  QuadGradient, // 绑定线性渐变色标查找表的实例批次
   Mesh,       // 抗锯齿填充三角形网格
   BeginLayer, // 开始离屏图层，其后的内容先绘制到图层纹理
   EndLayer,   // 结束离屏图层，按透明度与模糊参数合成到当前目标
@@ -228,6 +230,26 @@ public:
     } else {
       batches_.push_back(
         DrawBatch { .kind = BatchKind::QuadImage, .first = index, .count = 1, .image = image }
+      );
+    }
+  }
+
+  /**
+   * 追加一个线性渐变实例，相邻引用同一张色标查找表时自动合并批次。
+   * @param quad 渐变实例数据
+   * @param lut 色标查找表图像（预乘 RGBA8）
+   */
+  void push_gradient_quad(const QuadInstance &quad, const ImagePtr &lut) {
+    const auto index = static_cast<std::uint32_t>(quads_.size());
+    quads_.push_back(quad);
+    if (
+      !batches_.empty() && batches_.back().kind == BatchKind::QuadGradient && batches_.back().image
+      && lut && batches_.back().image->id() == lut->id()
+    ) {
+      ++batches_.back().count;
+    } else {
+      batches_.push_back(
+        DrawBatch { .kind = BatchKind::QuadGradient, .first = index, .count = 1, .image = lut }
       );
     }
   }

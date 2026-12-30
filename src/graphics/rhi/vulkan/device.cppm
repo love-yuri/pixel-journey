@@ -1263,7 +1263,7 @@ void VulkanDeviceCore::record_draw_list(
   std::unordered_set<std::uint64_t> pending;
   for (const auto &batch : batches) {
     if (batch.kind == BatchKind::BeginLayer) ++layer_count;
-    if (batch.kind != BatchKind::QuadImage || !batch.image) continue;
+    if ((batch.kind != BatchKind::QuadImage && batch.kind != BatchKind::QuadGradient) || !batch.image) continue;
     const auto &image = batch.image;
     ring.images.push_back(image);
     if (images_.contains(image->id()) || !pending.insert(image->id()).second) continue;
@@ -1531,7 +1531,7 @@ void VulkanDeviceCore::record_draw_list(
           mesh_buffer_bound = false;
         }
         const vk::DescriptorSet target_set =
-          (batch.kind == BatchKind::QuadImage && batch.image) ?
+          ((batch.kind == BatchKind::QuadImage || batch.kind == BatchKind::QuadGradient) && batch.image) ?
             images_.at(batch.image->id()).descriptor :
             atlas_texture_.descriptor;
         if (bound_set != target_set) {

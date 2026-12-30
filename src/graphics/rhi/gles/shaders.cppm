@@ -53,7 +53,7 @@ void main() {
   bool textured = false;
   bool line = false;
 
-  if (prim_type >= 6u) {
+  if (prim_type == 6u || prim_type == 7u) {
     // 旋转矩形与椭圆：包围盒由两条局部坐标轴上的半长得到
     center = in_bounds.xy;
     half_size = in_bounds.zw;
@@ -63,6 +63,16 @@ void main() {
       ? vec4(half_size, min(radius, min(half_size.x, half_size.y)), half_stroke)
       : vec4(half_size, 0.0, half_stroke);
     axes = in_uv_rect;
+  } else if (prim_type == 8u) {
+    // 线性渐变：bounds=(中心, 横向半轴)，uv_rect=(纵向半轴, 渐变方向系数)
+    center = in_bounds.xy;
+    vec2 ax = in_bounds.zw;
+    vec2 ay = in_uv_rect.xy;
+    vec2 he = abs(ax) + abs(ay);
+    expanded = vec4(center - he - 2.0, center + he + 2.0);
+    shape = vec4(radius, 0.0, 0.0, 0.0);
+    axes = vec4(ax, ay);
+    uv = in_uv_rect.zw;
   } else if (prim_type == 2u || prim_type == 3u) {
     // 字形与图片：按包围盒插值纹理坐标，裁剪后不会拉伸；局部坐标相对包围盒原点
     uv = in_uv_rect.xy;
@@ -99,9 +109,7 @@ void main() {
   // 圆角裁剪用到图形相对裁剪矩形中心的偏移
   v_clip_info = vec4(center - clip_center, clip_half);
   v_extra = vec4(uv, clip_radius, 0.0);
-  v_color = prim_type == 3u
-    ? vec4(float((in_meta.x >> 24u) & 0xFFu) * (1.0 / 255.0))
-    : unpack_premul_argb(in_meta.x);
+  v_color = unpack_premul_argb(in_meta.x);
 
   // 把包围盒夹到裁剪矩形内，被完全裁掉或面积为零的图元输出到视口外
   vec4 clamped = vec4(
@@ -266,6 +274,44 @@ void main() {
 #endif
     float cov = clip_coverage();
     out_color = texel * v_color * cov;
+    return;
+  }
+
+  if (v_type == 8u) {
+    // 任意仿射线性渐变：反解局部归一化坐标，用 GPU 投影并采样色标查找表
+    vec2 ax = v_axes.xy;
+    vec2 ay = v_axes.zw;
+    float det = ax.x * ay.y - ax.y * ay.x;
+    if (abs(det) < 1.0e-12) {
+      discard;
+    }
+    vec2 uvp = vec2(
+      (ay.y * v_local.x - ay.x * v_local.y) / det,
+      (-ax.y * v_local.x + ax.x * v_local.y) / det
+    );
+    float cov;
+    if (v_shape.x > 0.0) {
+      vec2 len = vec2(length(ax), length(ay));
+      vec2 q = uvp * len;
+      float d = sd_rounded_box(q, len, min(v_shape.x, min(len.x, len.y)));
+      if (d >= 0.5) {
+        discard;
+      }
+      cov = clamp(0.5 - d, 0.0, 1.0);
+    } else {
+      vec2 fw = vec2(fwidth(uvp.x), fwidth(uvp.y));
+      cov = clamp(0.5 + (1.0 - abs(uvp.x)) / max(fw.x, 1.0e-6), 0.0, 1.0)
+          * clamp(0.5 + (1.0 - abs(uvp.y)) / max(fw.y, 1.0e-6), 0.0, 1.0);
+      if (cov <= 0.0) {
+        discard;
+      }
+    }
+    if (v_extra.z > 0.0) {
+      cov *= clip_coverage();
+    }
+    float t = clamp(0.5 + 0.5 * (uvp.x * v_extra.x + uvp.y * v_extra.y), 0.0, 1.0);
+    vec4 grad = texture(u_tex, vec2(t, 0.5));
+    out_color = grad * v_color * cov;
     return;
   }
 

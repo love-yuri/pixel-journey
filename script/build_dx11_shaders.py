@@ -76,8 +76,9 @@ def main() -> None:
             arrays.append(compile_array(fxc, match.group(1), match.group(2), pathlib.Path(tmp)))
     if not arrays:
         raise SystemExit("没有找到 HLSL 源码")
+    notice = "// 以下字节码由 script/build_dx11_shaders.py 自动生成，请勿手动修改。请修改上方 HLSL 源码。"
     TARGET.write_text(
-        text[:begin] + BEGIN + "\n" + "\n\n".join(arrays) + "\n" + text[end:],
+        text[:begin] + BEGIN + "\n" + notice + "\n" + "\n\n".join(arrays) + "\n" + text[end:],
         encoding="utf-8",
     )
 

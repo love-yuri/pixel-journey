@@ -157,8 +157,35 @@ public:
    */
   void draw_text_blob(const TextBlobPtr &blob, float x, float y, const Paint &paint);
 
+  /**
+   * 绘制线性渐变圆角矩形，支持任意仿射变换；色标由 GPU 根据查找表插值。
+   * @param rect 本地坐标矩形
+   * @param rx 水平圆角半径
+   * @param ry 垂直圆角半径
+   * @param angle_degrees CSS 角度，0 朝上、90 朝右
+   * @param stops 色标列表
+   * @param opacity 整体不透明度
+   */
+  void draw_linear_gradient(
+    const Rect &rect,
+    float rx,
+    float ry,
+    float angle_degrees,
+    std::span<const GradientStop> stops,
+    float opacity = 1.0f
+  );
+
   /** 在目标矩形绘制栅格图像。 */
   void draw_image_rect(const ImagePtr &image, const Rect &dst, float opacity = 1.0f);
+
+  /**
+   * 在目标矩形绘制带色调的栅格图像。
+   * @param image 图像
+   * @param dst 本地坐标目标矩形
+   * @param tint 直接 Alpha 色调，白色表示保持原色
+   * @param opacity 额外不透明度
+   */
+  void draw_image_rect(const ImagePtr &image, const Rect &dst, Color tint, float opacity);
 
   /**
    * 把 SVG 文档等比缩放并居中绘制到目标矩形，目标矩形没有有效尺寸时按原始尺寸绘制。
@@ -234,6 +261,109 @@ private:
 } // namespace yuri::graphics
 
 namespace yuri::graphics {
+
+/** 将直通 Alpha 的 ARGB 颜色转为预乘浮点分量。 */
+std::array<float, 4> premult_components(const Color color) noexcept {
+  const float a = static_cast<float>(color_alpha(color)) / 255.0f;
+  return {
+    static_cast<float>(color_red(color)) / 255.0f * a,
+    static_cast<float>(color_green(color)) / 255.0f * a,
+    static_cast<float>(color_blue(color)) / 255.0f * a,
+    a,
+  };
+}
+
+/** 生成或取得线性渐变的 256x1 预乘 RGBA 色标查找表。 */
+ImagePtr gradient_lut_image(const std::span<const GradientStop> stops) {
+  if (stops.empty()) {
+    return nullptr;
+  }
+
+  std::uint64_t hash = 1469598103934665603ull;
+  const auto mix = [&hash](const std::uint64_t value) {
+    hash ^= value;
+    hash *= 1099511628211ull;
+  };
+  for (const auto &stop : stops) {
+    mix(static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(stop.position)));
+    mix(stop.color);
+    mix(stop.color >> 16u);
+  }
+
+  struct LutCacheEntry {
+    std::vector<GradientStop> stops;
+    ImagePtr image;
+  };
+  thread_local std::unordered_map<std::uint64_t, std::vector<LutCacheEntry>> cache;
+  for (const auto &entry : cache[hash]) {
+    if (entry.stops.size() != stops.size()) {
+      continue;
+    }
+    bool same = true;
+    for (std::size_t i = 0; i < stops.size(); ++i) {
+      if (
+        entry.stops[i].color != stops[i].color
+        || std::bit_cast<std::uint32_t>(entry.stops[i].position)
+             != std::bit_cast<std::uint32_t>(stops[i].position)
+      ) {
+        same = false;
+        break;
+      }
+    }
+    if (same && entry.image) {
+      return entry.image;
+    }
+  }
+
+  constexpr int kWidth = 256;
+  std::vector<GradientStop> sorted(stops.begin(), stops.end());
+  std::ranges::stable_sort(sorted, [](const GradientStop &a, const GradientStop &b) {
+    return a.position < b.position;
+  });
+
+  std::vector<std::array<float, 4>> colors;
+  colors.reserve(sorted.size());
+  for (const auto &stop : sorted) {
+    colors.push_back(premult_components(stop.color));
+  }
+
+  std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kWidth) * 4u);
+  for (int i = 0; i < kWidth; ++i) {
+    const float t = static_cast<float>(i) / static_cast<float>(kWidth - 1);
+    std::array<float, 4> color = colors.front();
+    if (t >= sorted.back().position) {
+      color = colors.back();
+    } else if (t > sorted.front().position) {
+      for (std::size_t s = 0; s + 1 < sorted.size(); ++s) {
+        const float p0 = sorted[s].position;
+        const float p1 = sorted[s + 1].position;
+        if (t > p1) {
+          continue;
+        }
+        const float span = p1 - p0;
+        const float local = span > 1.0e-6f ? std::clamp((t - p0) / span, 0.0f, 1.0f) : 1.0f;
+        for (std::size_t c = 0; c < 4; ++c) {
+          color[c] = std::lerp(colors[s][c], colors[s + 1][c], local);
+        }
+        break;
+      }
+    }
+    for (std::size_t c = 0; c < 4; ++c) {
+      pixels[static_cast<std::size_t>(i) * 4u + c] =
+        static_cast<std::uint8_t>(std::clamp(std::round(color[c] * 255.0f), 0.0f, 255.0f));
+    }
+  }
+
+  auto image = Image::from_rgba(kWidth, 1, pixels, true);
+  if (!image) {
+    return nullptr;
+  }
+  if (cache.size() > 512) {
+    cache.clear();
+  }
+  cache[hash].push_back(LutCacheEntry { .stops = sorted, .image = image });
+  return image;
+}
 
 /**
  * 求交两个裁剪区域的四角圆角半径。
@@ -820,12 +950,88 @@ void Canvas::draw_text_blob(
   }
 }
 
+void Canvas::draw_linear_gradient(
+  const Rect &rect,
+  const float rx,
+  const float ry,
+  const float angle_degrees,
+  const std::span<const GradientStop> stops,
+  const float opacity
+) {
+  if (rect.is_empty() || stops.empty() || current_.clip_rect.is_empty()) {
+    return;
+  }
+  const float alpha = std::clamp(opacity * current_.opacity, 0.0f, 1.0f);
+  if (alpha <= 0.0f) {
+    return;
+  }
+
+  const Matrix &m = current_.matrix;
+  const Point center = m.map_point(rect.center_x(), rect.center_y());
+  const Point ax = m.map_vector(rect.width() * 0.5f, 0.0f);
+  const Point ay = m.map_vector(0.0f, rect.height() * 0.5f);
+  const float reach_x = std::abs(ax.x) + std::abs(ay.x) + 2.0f;
+  const float reach_y = std::abs(ax.y) + std::abs(ay.y) + 2.0f;
+  const Rect &clip = current_.clip_rect;
+  if (
+    center.x + reach_x < clip.left || center.x - reach_x > clip.right
+    || center.y + reach_y < clip.top || center.y - reach_y > clip.bottom
+  ) {
+    return;
+  }
+
+  constexpr float kDegToRad = 0.017453292519943295f;
+  const float rad = angle_degrees * kDegToRad;
+  const float dir_x = std::sin(rad);
+  const float dir_y = -std::cos(rad);
+  const float width = rect.width();
+  const float height = rect.height();
+  const float length = std::abs(width * dir_x) + std::abs(height * dir_y);
+  float gx = 0.0f;
+  float gy = 0.0f;
+  if (length > 1.0e-6f) {
+    gx = width * dir_x / length;
+    gy = height * dir_y / length;
+  }
+
+  const ImagePtr lut = gradient_lut_image(stops);
+  if (!lut) {
+    return;
+  }
+
+  const float radius = std::max(0.0f, std::max(rx, ry)) * current_scale();
+  QuadInstance quad {};
+  quad.bounds[0] = center.x;
+  quad.bounds[1] = center.y;
+  quad.bounds[2] = ax.x;
+  quad.bounds[3] = ax.y;
+  fill_clip(quad);
+  quad.uv_rect[0] = ay.x;
+  quad.uv_rect[1] = ay.y;
+  quad.uv_rect[2] = gx;
+  quad.uv_rect[3] = gy;
+  quad.color = with_alpha_f(colors::white, alpha);
+  quad.radius_stroke = pack_radius_stroke(radius, 0.0f);
+  quad.type_clip = pack_type_clip(PrimitiveType::LinearGradient, max_clip_radius());
+  draw_list_.push_gradient_quad(quad, lut);
+}
+
 void Canvas::draw_image_rect(const ImagePtr &image, const Rect &dst, const float opacity) {
+  draw_image_rect(image, dst, colors::white, opacity);
+}
+
+void Canvas::draw_image_rect(
+  const ImagePtr &image,
+  const Rect &dst,
+  const Color tint,
+  const float opacity
+) {
   if (!image || dst.is_empty() || current_.clip_rect.is_empty()) {
     return;
   }
-  const float final_opacity = std::clamp(opacity * current_.opacity, 0.0f, 1.0f);
-  if (final_opacity <= 0.0f) {
+  const float alpha =
+    std::clamp(opacity * current_.opacity * static_cast<float>(color_alpha(tint)) / 255.0f, 0.0f, 1.0f);
+  if (alpha <= 0.0f) {
     return;
   }
 
@@ -838,7 +1044,7 @@ void Canvas::draw_image_rect(const ImagePtr &image, const Rect &dst, const float
   fill_clip(quad);
   quad.uv_rect[2] = 1.0f;
   quad.uv_rect[3] = 1.0f;
-  quad.color = with_alpha_f(colors::white, final_opacity);
+  quad.color = with_alpha_f(tint, alpha);
   quad.type_clip = pack_type_clip(PrimitiveType::Image, max_clip_radius());
   draw_list_.push_image_quad(quad, image);
 }
