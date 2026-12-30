@@ -12,7 +12,7 @@ namespace yuri::ui::dsl::detail {
 /** 列表声明，由多次挂载共享。 */
 template <typename T, typename Key>
 struct ListOptions {
-  std::function<Key(const T &)> key;                  // 提取稳定键
+  std::function<Key(const T &, std::size_t)> key;     // 根据数据及全局下标提取键
   std::function<Create(const T &, std::size_t)> item; // 数据到行节点
   std::function<void()> reach_end;                    // 到达末尾
   bool indexed = false;                               // 行内容是否依赖下标
@@ -71,7 +71,9 @@ public:
     count_ = values_->size();
     if constexpr (Lazy) {
       this->set_preferred_height(static_cast<float>(count_) * options_->height);
-      if (count_ != previous_count) at_end_ = false;
+      if (count_ != previous_count) {
+        at_end_ = false;
+      }
       update_range(scroll_->scroll_offset(), scroll_->height(), true);
     } else {
       sync_range(0, count_, true);
@@ -128,7 +130,9 @@ private:
         }
       });
     }
-    if (!reached) pending_.reset();
+    if (!reached) {
+      pending_.reset();
+    }
     at_end_ = reached;
   }
 
@@ -142,17 +146,25 @@ private:
     const auto &values = *values_;
     std::vector<Key> keys;
     keys.reserve(end - begin);
-    for (auto i = begin; i < end; ++i) keys.push_back(options_->key(values[i]));
+    for (auto i = begin; i < end; ++i) {
+      keys.push_back(options_->key(values[i], i));
+    }
     this->sync(
       keys,
       [&](const std::size_t i) {
         return options_->item(values[begin + i], begin + i)(*this);
       },
       [&](const Key &key, const std::size_t i) {
-        if (!changed) return false;
+        if (!changed) {
+          return false;
+        }
         const auto &old = mounted_.at(this->item(key));
-        if (options_->indexed && old.index != begin + i) return true;
-        if constexpr (std::equality_comparable<T>) return old.value != values[begin + i];
+        if (options_->indexed && old.index != begin + i) {
+          return true;
+        }
+        if constexpr (std::equality_comparable<T>) {
+          return old.value != values[begin + i];
+        }
         return true;
       }
     );
@@ -161,7 +173,9 @@ private:
     next.reserve(keys.size());
     for (std::size_t i = 0; i < keys.size(); ++i) {
       auto *row = this->item(keys[i]);
-      if (!row || next.contains(row)) continue;
+      if (!row || next.contains(row)) {
+        continue;
+      }
       if (auto entry = mounted_.extract(row)) {
         entry.mapped().index = begin + i;
         next.insert(std::move(entry));
@@ -218,7 +232,9 @@ public:
   ListNode &&item_height(const float height) &&
     requires Lazy
   {
-    if (!std::isfinite(height) || height <= 0) throw std::invalid_argument("行高必须为有限正数");
+    if (!std::isfinite(height) || height <= 0) {
+      throw std::invalid_argument("行高必须为有限正数");
+    }
     options_.height = height;
     return std::move(*this);
   }
@@ -240,11 +256,18 @@ public:
    */
   template <typename F>
   auto key(F fn) && {
-    using K = std::decay_t<std::invoke_result_t<F &, const Item &>>;
+    auto extract = [fn = std::move(fn)](const Item &item, const std::size_t index) mutable {
+      if constexpr (std::invocable<F &, const Item &, std::size_t>) {
+        return std::invoke(fn, item, index);
+      } else {
+        return std::invoke(fn, item);
+      }
+    };
+    using K = std::invoke_result_t<decltype(extract) &, const Item &, std::size_t>;
     ListNode<Source, Lazy, K> result(std::move(source_));
     result.common_props() = take_props();
     result.ref_ = std::move(ref_);
-    result.options_.key = std::move(fn);
+    result.options_.key = std::move(extract);
     result.options_.item = std::move(options_.item);
     result.options_.reach_end = std::move(options_.reach_end);
     result.options_.indexed = options_.indexed;
@@ -293,7 +316,9 @@ public:
 
   /** 挂载列表并订阅数据变化。 */
   Create take() && {
-    if (!options_.key || !options_.item) throw std::logic_error("列表需要 key 和 item");
+    if (!options_.key || !options_.item) {
+      throw std::logic_error("列表需要 key 和 item");
+    }
     return [props = take_props(),
             source = source_,
             ref = std::move(ref_),
@@ -301,9 +326,13 @@ public:
               std::make_shared<Options>(std::move(options_))](Widget &parent) mutable -> Widget * {
       using Rows = detail::ListRows<Item, Key, Lazy>;
       Widget *host = &parent;
-      if constexpr (Lazy) host = new detail::ListViewport(&parent);
+      if constexpr (Lazy) {
+        host = new detail::ListViewport(&parent);
+      }
       auto *rows = new Rows(*host, options);
-      if constexpr (!Lazy) host = rows;
+      if constexpr (!Lazy) {
+        host = rows;
+      }
       props.apply(*host);
       rows->events().append(source.bind([rows]<typename T0>(T0 &&values) {
         rows->set_items(std::forward<T0>(values));

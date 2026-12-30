@@ -966,6 +966,13 @@ Value eval_expr(const Json &expr, const std::shared_ptr<Env> &env, PreviewContex
     if (kind == "command") {
       return ctx.run_command(call.get_string("module"), call.get_string("name"), args);
     }
+    if (kind == "split" && args.size() == 2) {
+      std::vector<Value> parts;
+      for (auto &part : ui::views::split_text(stringify(args[0]), stringify(args[1]))) {
+        parts.push_back(Value::from_string(std::move(part)));
+      }
+      return Value::from_array(std::move(parts));
+    }
     return Value::null();
   }
   if (k == "object") {
@@ -2057,6 +2064,7 @@ private:
     const Json key_expr = list.at("key");
     const Json body = list.at("body");
     const std::string item_name = list.get_string("itemName", "item");
+    const std::string index_name = list.get_string("indexName");
     PreviewContext *const ctx_ptr = &ctx_;
     auto rows_group = ctx_.new_group();
 
@@ -2066,7 +2074,18 @@ private:
 
     auto rows = std::make_shared<std::vector<Row>>();
     ctx_.add_effect(
-      group, [ctx_ptr, host, source, key_expr, body, item_name, env, path, rows_group, rows]() {
+      group,
+      [ctx_ptr,
+       host,
+       source,
+       key_expr,
+       body,
+       item_name,
+       index_name,
+       env,
+       path,
+       rows_group,
+       rows]() {
         const Value values = eval_expr(source, env, *ctx_ptr);
         std::vector<Value> items;
         if (values.kind == Value::Kind::Array) {
@@ -2085,6 +2104,9 @@ private:
           row_env->instance = env->instance;
           row_env->parent = env;
           row_env->locals[item_name] = items[i];
+          if (!index_name.empty()) {
+            row_env->locals[index_name] = Value::from_number(static_cast<double>(i));
+          }
           const Value key_value = eval_expr(key_expr, row_env, *ctx_ptr);
           const std::string key_text = stringify(key_value);
           if (!keys.insert(key_text).second) {

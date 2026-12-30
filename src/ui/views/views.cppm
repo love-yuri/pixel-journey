@@ -195,6 +195,25 @@ Expression<T> dynamic_value(T base, std::initializer_list<DynamicCase<T>> cases)
   );
 }
 
+/**
+ * 按非空分隔串拆分文本，保留相邻分隔符和末尾产生的空行。
+ * @param text 原始文本
+ * @param separator 分隔串
+ * @return 按原顺序排列的子串
+ */
+inline std::vector<std::string>
+split_text(std::string_view text, const std::string_view separator) {
+  std::vector<std::string> parts;
+  if (!separator.empty()) {
+    for (auto pos = text.find(separator); pos != text.npos; pos = text.find(separator)) {
+      parts.emplace_back(text.substr(0, pos));
+      text.remove_prefix(pos + separator.size());
+    }
+  }
+  parts.emplace_back(text);
+  return parts;
+}
+
 /** 将脚本中的数组 map 转换为 C++ 向量映射。 */
 template <typename T, typename F>
 auto map_vector(const std::vector<T> &values, F fn) {

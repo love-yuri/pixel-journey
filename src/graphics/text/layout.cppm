@@ -110,6 +110,10 @@ namespace yuri::graphics {
 Rect text_bounds(const Font &font, const std::string_view text) {
   Rect bounds {};
   static_cast<void>(font.measure_text(text, &bounds));
+  // 空格没有墨迹。行首有缩进时从排版起点计宽，否则按可见边界对齐会抹去缩进。
+  if (text.starts_with(' ') || text.starts_with('\t')) {
+    bounds.left = std::min(0.f, bounds.left);
+  }
   return bounds;
 }
 

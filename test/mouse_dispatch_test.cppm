@@ -11,6 +11,7 @@ import yuri.ui.layout;
 import yuri.ui.dsl;
 import yuri.ui.render;
 import yuri.ui.runtime;
+import yuri.ui.views;
 import yuri.platform;
 
 using namespace yuri;
@@ -3702,6 +3703,25 @@ void test_scroll_axes() {
   require_near(area->scroll_offset(), 0, "窗口增大后复位垂直偏移");
 }
 
+/** 下标主键允许原文重复，保留空行与末尾的换行。 */
+void test_indexed_lines() {
+  Widget root;
+  auto lines = views::split_text("同一行\n\n同一行\n", "\n");
+  require(lines.size() == 4 && lines[1].empty() && lines[3].empty(), "空行保持原位");
+  auto *list = dsl::mount_into(
+    root,
+    dsl::ForEach(std::move(lines))
+      .key([](const std::string &, const std::size_t index) {
+        return index;
+      })
+      .item([](const std::string &text, const std::size_t index) {
+        return dsl::Label(std::format("{} {}", index + 1, text));
+      })
+  );
+  require(list->children().size() == 4, "重复的行不能合并");
+  require(static_cast<Label *>(list->children()[2])->text() == "3 同一行", "行号和文本分开计算");
+}
+
 /** 重排时按键复用已有控件，更新同键内容。 */
 void test_dsl_lists() {
   KeyedRepeater list([](Widget &parent) {
@@ -4080,6 +4100,7 @@ constexpr std::array kTestCases {
   TestCase { "destroyed_capture", "销毁单个捕获目标", test_destroyed_capture },
   TestCase { "scroll_area_drag", "滑块拖动、上下限和移出后松开", test_scroll_area_drag },
   TestCase { "scroll_axes", "横向和双向滚动", test_scroll_axes },
+  TestCase { "indexed_lines", "源码分行与下标主键", test_indexed_lines },
   TestCase { "covered_button_release", "按钮按下后被覆盖时取消点击", test_covered_button_release },
   TestCase { "window_overlay", "窗口覆盖层的持有、命中与移除", test_window_overlay },
   TestCase { "input_entry_with_parent",

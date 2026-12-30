@@ -661,6 +661,7 @@ void test_font_metrics() {
   const auto width = measure_text_width(font, "首页 Music 123");
   require(width > 0.0f && measure_text_size(font, "首页 Music 123").width >= width, "布局宽度有效");
   require(text_bounds(font, "首页").width() > 0.0f, "可见边界有效");
+  require(measure_text_width(font, "  abc") > measure_text_width(font, "abc"), "保留代码行首缩进");
   const auto ellipsized = ellipsize_text(font, "首页 Music 123", measure_text_width(font, "首页"));
   require(ellipsized.ends_with("…"), "超宽文字截断后以省略号结尾");
   require(
