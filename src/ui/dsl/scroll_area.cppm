@@ -6,6 +6,7 @@ export module yuri.ui.dsl:scroll_area;
 
 import std;
 import :base;
+import yuri.ui.core;
 import yuri.ui.layout;
 import yuri.ui.components;
 
@@ -16,6 +17,22 @@ class ScrollAreaNode final : public NodeBase {
 public:
   /** 创建默认滚动区域节点。 */
   ScrollAreaNode() = default;
+
+  /**
+   * 设置允许滚动的方向。
+   * @param axes 垂直、水平或双向
+   */
+  ScrollAreaNode &&axes(components::ScrollAxes axes) && noexcept;
+
+  /**
+   * 文档标识改变时回到起始位置。
+   * @param source 字符串属性或表达式
+   */
+  template <Observable Source>
+  ScrollAreaNode &&reset_key(const Source &source) && {
+    bind_property<components::ScrollArea, &components::ScrollArea::set_reset_key>(source);
+    return std::move(*this);
+  }
 
   /**
    * 设置相邻子控件间距。
@@ -72,10 +89,11 @@ public:
   void mount(Widget *target) &&;
 
 private:
-  float spacing_ = 0.0f;                        // 子控件间距
-  std::optional<layout::Insets> padding_;       // 内容内边距
-  std::vector<Create> children_;                // 子控件创建函数
-  detail::RefSlot<components::ScrollArea> ref_; // 控件指针回写槽位
+  components::ScrollAxes axes_ = components::ScrollAxes::Vertical; // 默认纵向滚动
+  float spacing_ = 0.0f;                                           // 子控件间距
+  std::optional<layout::Insets> padding_;                          // 内容内边距
+  std::vector<Create> children_;                                   // 子控件创建函数
+  detail::RefSlot<components::ScrollArea> ref_;                    // 控件指针回写槽位
 };
 
 /** 创建滚动区域节点。 */
@@ -84,6 +102,11 @@ ScrollAreaNode ScrollArea();
 } // namespace yuri::ui::dsl
 
 namespace yuri::ui::dsl {
+
+ScrollAreaNode &&ScrollAreaNode::axes(const components::ScrollAxes axes) && noexcept {
+  axes_ = axes;
+  return std::move(*this);
+}
 
 ScrollAreaNode &&ScrollAreaNode::spacing(const float value) && noexcept {
   spacing_ = std::max(0.0f, value);
@@ -120,10 +143,15 @@ void ScrollAreaNode::mount(Widget *target) && {
     target->set_layout(new layout::VBoxLayout());
     area = new components::ScrollArea(target);
   }
+  area->set_axes(axes_);
   area->set_spacing(spacing_);
-  if (padding_) area->set_padding(*padding_);
+  if (padding_) {
+    area->set_padding(*padding_);
+  }
   common_props().apply(*area);
-  for (auto &child : children_) child(*area);
+  for (auto &child : children_) {
+    child(*area);
+  }
   ref_.assign(area);
 }
 

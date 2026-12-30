@@ -3645,6 +3645,63 @@ void test_dsl_branches() {
   );
 }
 
+/** 横向滚动保留内容自然宽度，两个滚动条互相预留空间。 */
+void test_scroll_axes() {
+  AnimationScope animation;
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 200);
+  auto *area = new ScrollArea(&root);
+  area->set_geometry(0, 0, 100, 100);
+  auto *content = new Probe("content", events, area);
+  content->set_min_size(240, 95);
+  area->set_axes(ScrollAxes::Horizontal);
+  area->set_reset_key("one.vue");
+  area->layout_children();
+  require_near(area->max_scroll_x(), 140, "水平滚动范围");
+  require_near(area->max_scroll(), 0, "仅水平滚动");
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -1);
+  animation.finish();
+  require_near(area->scroll_offset_x(), 40, "普通滚轮浏览长行");
+  area->set_axes(ScrollAxes::Both);
+  area->layout_children();
+  require_near(area->max_scroll_x(), 152, "纵向滚动条占用宽度");
+  require_near(area->max_scroll(), 7, "横向滚动条占用高度");
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, -1, -1);
+  animation.finish();
+  require_near(area->scroll_offset_x(), 80, "水平滚轮累积");
+  require_near(area->scroll_offset(), 7, "双向滚动限制垂直偏移");
+  root.send_mouse_event(MouseEventType::LeftPressed, 40, 94);
+  require(area->is_thumb_dragging(), "双向滚动时命中水平滑块");
+  root.send_mouse_event(MouseEventType::Move, 180, 120);
+  require_near(area->scroll_offset_x(), area->max_scroll_x(), "拖出右边界后停在行尾");
+  require_near(area->scroll_offset(), 7, "水平拖动保持垂直偏移");
+  root.send_mouse_event(MouseEventType::LeftReleased, 180, 120);
+  require(!area->is_thumb_dragging(), "视口外松手结束水平拖动");
+  events.clear();
+  root.send_mouse_event(MouseEventType::LeftPressed, 10, 10);
+  const auto press = std::ranges::find_if(events, [](const Event &event) {
+    return event.name == "content" && event.type == "left_pressed";
+  });
+  require(press != events.end(), "双向滚动后可以点击内容");
+  require(press->position == yuri::graphics::Point::make(162, 17), "命中坐标同时包含两个轴的偏移");
+  root.send_mouse_event(MouseEventType::LeftReleased, 10, 10);
+  area->set_reset_key("one.vue");
+  require_near(area->scroll_offset_x(), 152, "文档未切换时保留水平偏移");
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 1, 1);
+  area->set_reset_key("two.vue");
+  animation.finish();
+  require_near(area->scroll_offset_x(), 0, "切换文档取消滚动动画并回到行首");
+  require_near(area->scroll_offset(), 0, "切换文档回到第一行");
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, -1, -1);
+  animation.finish();
+  require_near(area->scroll_offset_x(), 40, "切换文档后从零开始滚动");
+  area->resize(300, 200);
+  area->layout_children();
+  require_near(area->scroll_offset_x(), 0, "窗口增大后复位水平偏移");
+  require_near(area->scroll_offset(), 0, "窗口增大后复位垂直偏移");
+}
+
 /** 重排时按键复用已有控件，更新同键内容。 */
 void test_dsl_lists() {
   KeyedRepeater list([](Widget &parent) {
@@ -4022,6 +4079,7 @@ constexpr std::array kTestCases {
   TestCase { "clear_hover_tree", "清理隐藏后代及重新进入", test_clear_hover_tree },
   TestCase { "destroyed_capture", "销毁单个捕获目标", test_destroyed_capture },
   TestCase { "scroll_area_drag", "滑块拖动、上下限和移出后松开", test_scroll_area_drag },
+  TestCase { "scroll_axes", "横向和双向滚动", test_scroll_axes },
   TestCase { "covered_button_release", "按钮按下后被覆盖时取消点击", test_covered_button_release },
   TestCase { "window_overlay", "窗口覆盖层的持有、命中与移除", test_window_overlay },
   TestCase { "input_entry_with_parent",

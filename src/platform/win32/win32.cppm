@@ -809,7 +809,7 @@ NativeWindowHandle Win32Window::native_handle() const noexcept {
         PointerAxis {
           x,
           y,
-          message == ::win32::kWmMouseHWheel ? steps : 0.f,
+          message == ::win32::kWmMouseHWheel ? -steps : 0.f,
           message == ::win32::kWmMouseWheel ? steps : 0.f,
         }
       );

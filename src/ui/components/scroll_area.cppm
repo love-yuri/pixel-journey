@@ -19,6 +19,9 @@ using namespace yuri::ui::layout;
 
 export namespace yuri::ui::components {
 
+/** 滚动容器允许溢出的方向，内容排列仍由子布局控制。 */
+enum class ScrollAxes { Vertical, Horizontal, Both };
+
 /**
  * 滚动区域控件
  * 将子控件垂直堆叠，超出可见区域时支持鼠标滚轮滚动并显示滚动条
@@ -97,9 +100,31 @@ public:
     return scroll_offset_;
   }
 
-  // 获取最大滚动偏移量
+  /**
+   * 设置滚动方向，布局时将禁用方向的偏移归零。
+   * @param axes 允许滚动的轴
+   */
+  void set_axes(ScrollAxes axes);
+
+  /**
+   * 切换文档时终止滚动并回到左上角。同一个文档内的更新保留滚动位置。
+   * @param key 文档标识，例如文件名
+   */
+  void set_reset_key(std::string_view key);
+
+  /** 水平滚动位置。 */
+  [[nodiscard]] float scroll_offset_x() const noexcept {
+    return offset_x_;
+  }
+
+  /** 最大水平滚动偏移量。 */
+  [[nodiscard]] float max_scroll_x() const noexcept {
+    return limit_x_;
+  }
+
+  /** 最大垂直滚动偏移量。 */
   [[nodiscard]] float max_scroll() const noexcept {
-    return std::max(0.f, content_height_ - height());
+    return limit_y_;
   }
 
 protected:
@@ -159,19 +184,32 @@ protected:
 private:
   class ScrollLayout;
 
-  /** 获取扣除水平内边距和滚动条槽后的子控件视口。 */
-  [[nodiscard]] Rect viewport_bounds() const noexcept;
-
-  /** 获取本地滚动条轨道，内容未溢出或空间不足时为空。 */
-  [[nodiscard]] Rect scrollbar_track() const noexcept;
+  /**
+   * 获取轨道，内容未溢出时为空。
+   * @param horizontal 是否取水平轨道
+   * @return 轨道的本地坐标
+   */
+  [[nodiscard]] Rect scrollbar_track(bool horizontal) const noexcept;
 
   /**
-   * 获取本地滚动条滑块，绘制和拖动使用同一几何。
-   * @param track 非空的滚动条轨道
+   * 绘制和拖动共用滑块几何。
+   * @param track 非空轨道
+   * @param horizontal 是否取水平滑块
+   * @return 滑块的本地坐标
    */
-  [[nodiscard]] Rect scrollbar_thumb(const Rect &track) const noexcept;
+  [[nodiscard]] Rect scrollbar_thumb(const Rect &track, bool horizontal) const noexcept;
 
+  /**
+   * 更新垂直滚动动画。
+   * @param value 新偏移
+   */
   void set_scroll_offset(float value);
+
+  /**
+   * 更新水平滚动动画。
+   * @param value 新偏移
+   */
+  void set_scroll_offset_x(float value);
 
   void set_scrollbar_feedback(float value) noexcept {
     scrollbar_t_ = value;
@@ -189,18 +227,24 @@ private:
   Widget *viewport_;                                 // 固定视口，阻止命中滚动条槽内的内容
   Widget *content_ = nullptr;                        // 随滚动偏移移动的内容层
   Insets padding_;                                   // 滚动内容的内边距
-  float content_height_ = 0;                         // 包含上下内边距的内容总高度
+  ScrollAxes axes_ = ScrollAxes::Vertical;           // 可滚动方向
+  std::string reset_key_;                            // 上一次绑定的文档标识
+  float limit_x_ = 0;                                // 水平滚动范围
+  float limit_y_ = 0;                                // 垂直滚动范围
+  float offset_x_ = 0;                               // 当前水平偏移
+  float target_x_ = 0;                               // 水平动画目标
+  bool dragging_x_ = false;                          // 当前拖动的是水平滑块
   float scroll_offset_ = 0;                          // 当前滚动偏移量
   float target_scroll_offset_ = 0;                   // 滚轮动画目标偏移量
   float scrollbar_t_ = 0;                            // 滚动条高亮强度
   bool thumb_dragging_ = false;                      // 是否正在拖动滑块
   std::optional<std::uint32_t> fade_timer_;          // 一次性淡出定时器
   std::shared_ptr<bool> fade_token_;                 // 仅当前交互对应的回调有效
-  float thumb_drag_start_y_ = 0;                     // 拖动起始鼠标 y（视口坐标）
+  float thumb_drag_start_ = 0;                       // 拖动起点在所选轴上的坐标
   float drag_start_scroll_ = 0;                      // 拖动起始 scroll_offset_
   static constexpr float kBarWidth = 4;              // 滚动条宽度（激活前后一致）
   static constexpr float kBarPadding = 4;            // 滚动条边距
-  static constexpr float kMinThumbH = 24;            // 滑块最小高度
+  static constexpr float kMinThumbLength = 24;       // 滑块最小高度
   static constexpr float kScrollSpeed = 40;          // 滚轮速度（像素/档）
   static constexpr float kSmoothScrollMs = 200.0f;   // 滚轮动画时长
   static constexpr float kActivateMs = 160.0f;       // 滚动条激活动画时长
@@ -242,12 +286,16 @@ void ScrollArea::ScrollLayout::apply(Widget &parent) const {
       ordered_ = false;
       continue;
     }
-    if (!first) y += spacing_;
+    if (!first) {
+      y += spacing_;
+    }
     first = false;
 
     const auto desired = child->desired_size();
     const auto margin = child->margin();
-    if (margin.top < 0 || margin.bottom < 0) ordered_ = false;
+    if (margin.top < 0 || margin.bottom < 0) {
+      ordered_ = false;
+    }
     const auto &constraints = child->size_constraints();
     const auto height = constraints.clamp_height(desired.height);
     const auto available_width = std::max(0.f, parent.width() - margin.left - margin.right);
@@ -267,8 +315,12 @@ Size ScrollArea::ScrollLayout::measure(const Widget &parent) const {
   float height = 0.f;
   bool first = true;
   for (const auto *const child : parent.children()) {
-    if (!child->visible()) continue;
-    if (!first) height += spacing_;
+    if (!child->visible()) {
+      continue;
+    }
+    if (!first) {
+      height += spacing_;
+    }
     first = false;
 
     const auto desired = child->desired_size();
@@ -304,7 +356,9 @@ void ScrollArea::set_padding(const float padding) noexcept {
 }
 
 void ScrollArea::set_padding(const Insets &padding) noexcept {
-  if (padding_ == padding) return;
+  if (padding_ == padding) {
+    return;
+  }
   padding_ = padding;
   mark_layout_dirty();
 }
@@ -324,42 +378,73 @@ Size ScrollArea::measure_content() const {
   );
 }
 
-Rect ScrollArea::viewport_bounds() const noexcept {
-  const auto track = scrollbar_track();
-  const auto content_right = track.is_empty() ? width() : track.left - kBarPadding;
-  const auto content_width = std::max(0.f, content_right - padding_.left - padding_.right);
-  return Rect::make_xywh(padding_.left, 0.f, content_width, height());
+void ScrollArea::set_axes(const ScrollAxes axes) {
+  if (axes_ != axes) {
+    axes_ = axes;
+    mark_layout_dirty();
+  }
 }
 
-Rect ScrollArea::scrollbar_track() const noexcept {
-  const auto bar_width = std::min(kBarWidth, width() - kBarPadding);
-  if (max_scroll() <= 0.f || bar_width <= 0.f || height() <= 0.f) return Rect::make_empty();
-  return Rect::make_xywh(width() - kBarPadding - bar_width, 0.f, bar_width, height());
+void ScrollArea::set_reset_key(const std::string_view key) {
+  if (key == reset_key_) {
+    return;
+  }
+  reset_key_ = key;
+  animation_manager->cancel(this);
+  cancel_scrollbar_fade_out();
+  thumb_dragging_ = false;
+  scrollbar_t_ = 0.f;
+  target_x_ = target_scroll_offset_ = 0.f;
+  set_scroll_offset_x(0.f);
+  set_scroll_offset(0.f);
 }
 
-Rect ScrollArea::scrollbar_thumb(const Rect &track) const noexcept {
-  const auto track_height = track.height();
-  const auto natural_height = track_height * (track_height / content_height_);
-  const auto thumb_height = std::min(track_height, std::max(kMinThumbH, natural_height));
-  const auto thumb_y = (track_height - thumb_height) * (scroll_offset_ / max_scroll());
-  return Rect::make_xywh(track.left, track.top + thumb_y, track.width(), thumb_height);
+Rect ScrollArea::scrollbar_track(const bool horizontal) const noexcept {
+  const float thickness = std::min(kBarWidth, (horizontal ? height() : width()) - kBarPadding);
+  const float length = horizontal ? viewport_->width() : viewport_->height();
+  if ((horizontal ? limit_x_ : limit_y_) <= 0 || thickness <= 0 || length <= 0) {
+    return Rect::make_empty();
+  }
+  if (horizontal) {
+    return Rect::make_xywh(viewport_->x(), height() - kBarPadding - thickness, length, thickness);
+  }
+  return Rect::make_xywh(width() - kBarPadding - thickness, viewport_->y(), thickness, length);
+}
+
+Rect ScrollArea::scrollbar_thumb(const Rect &track, const bool horizontal) const noexcept {
+  const float length = horizontal ? track.width() : track.height();
+  const float limit = horizontal ? limit_x_ : limit_y_;
+  const float natural = length * length / (length + limit);
+  const float thumb = std::min(length, std::max(kMinThumbLength, natural));
+  const float position = (length - thumb) * ((horizontal ? offset_x_ : scroll_offset_) / limit);
+  if (horizontal) {
+    return Rect::make_xywh(track.left + position, track.top, thumb, track.height());
+  }
+  return Rect::make_xywh(track.left, track.top + position, track.width(), thumb);
 }
 
 bool ScrollArea::intercept_children(const float x, const float y) {
-  // 轨道与内容之间留出的间隔也由滚动区域接管，指针停在那里时不响应内容的点击
-  const auto track = scrollbar_track();
-  return !track.is_empty() && track.make_outset(kBarPadding, 0.f).contains(x, y);
+  const auto vertical = scrollbar_track(false);
+  const auto horizontal = scrollbar_track(true);
+  return (!vertical.is_empty() && vertical.make_outset(kBarPadding, 0.f).contains(x, y))
+         || (!horizontal.is_empty() && horizontal.make_outset(0.f, kBarPadding).contains(x, y));
 }
 
 bool ScrollArea::on_mouse_press(const MouseButton button, const float x, const float y) {
-  const auto track = scrollbar_track();
-  if (button != MouseButton::Left || thumb_dragging_ || track.is_empty()) return false;
-  if (!scrollbar_thumb(track).contains(x, y)) return false;
+  if (button != MouseButton::Left || thumb_dragging_) {
+    return false;
+  }
+  dragging_x_ = scrollbar_track(true).contains(x, y);
+  const auto track = scrollbar_track(dragging_x_);
+  if (track.is_empty() || !scrollbar_thumb(track, dragging_x_).contains(x, y)) {
+    return false;
+  }
   thumb_dragging_ = true;
-  thumb_drag_start_y_ = y;
+  thumb_drag_start_ = dragging_x_ ? x : y;
   // 终止进行中的滚轮动画和滚动条动画，拖动期间滚动位置只由滑块决定
   animation_manager->cancel(this);
-  drag_start_scroll_ = scroll_offset_;
+  drag_start_scroll_ = dragging_x_ ? offset_x_ : scroll_offset_;
+  target_x_ = offset_x_;
   target_scroll_offset_ = scroll_offset_;
   // 拖拽即时显示滚动条，并重置淡出计时
   cancel_scrollbar_fade_out();
@@ -370,7 +455,9 @@ bool ScrollArea::on_mouse_press(const MouseButton button, const float x, const f
 bool ScrollArea::on_mouse_release(const MouseButton button, float x, float y) {
   static_cast<void>(x);
   static_cast<void>(y);
-  if (button != MouseButton::Left || !thumb_dragging_) return false;
+  if (button != MouseButton::Left || !thumb_dragging_) {
+    return false;
+  }
   thumb_dragging_ = false;
   // 拖拽结束，进入延迟淡出阶段
   schedule_scrollbar_fade_out();
@@ -378,30 +465,51 @@ bool ScrollArea::on_mouse_release(const MouseButton button, float x, float y) {
 }
 
 bool ScrollArea::on_mouse_move(const float x, const float y) {
-  if (!thumb_dragging_) return false;
-  const auto track = scrollbar_track();
-  if (track.is_empty()) return true;
-  const auto travel = track.height() - scrollbar_thumb(track).height();
-  if (travel <= 0.f) return true;
-  const float dy = y - thumb_drag_start_y_;
-  set_scroll_offset(drag_start_scroll_ + dy * max_scroll() / travel);
-  target_scroll_offset_ = scroll_offset_;
+  if (!thumb_dragging_) {
+    return false;
+  }
+  const auto track = scrollbar_track(dragging_x_);
+  if (track.is_empty()) {
+    return true;
+  }
+  const auto thumb = scrollbar_thumb(track, dragging_x_);
+  const float travel =
+    dragging_x_ ? track.width() - thumb.width() : track.height() - thumb.height();
+  if (travel > 0.f) {
+    const float delta = ((dragging_x_ ? x : y) - thumb_drag_start_) / travel;
+    if (dragging_x_) {
+      set_scroll_offset_x(drag_start_scroll_ + delta * limit_x_);
+      target_x_ = offset_x_;
+    } else {
+      set_scroll_offset(drag_start_scroll_ + delta * limit_y_);
+      target_scroll_offset_ = scroll_offset_;
+    }
+  }
   return true;
 }
 
 bool ScrollArea::on_mouse_wheel(const float delta_x, const float delta_y) {
-  const float next = std::clamp(target_scroll_offset_ - delta_y * kScrollSpeed, 0.f, max_scroll());
-  if (std::abs(next - target_scroll_offset_) <= 0.01f) {
-    // 已经在滚动范围的边界上，把这次滚动交给外层的滚动区域
+  // 只有横向溢出时，普通鼠标的纵向滚轮也可浏览长行。到边界后继续向外传播。
+  const float dx = delta_x == 0 && limit_y_ == 0 ? delta_y : delta_x;
+  const float next_x = std::clamp(target_x_ - dx * kScrollSpeed, 0.f, limit_x_);
+  const float next_y = std::clamp(target_scroll_offset_ - delta_y * kScrollSpeed, 0.f, limit_y_);
+  const bool move_x = std::abs(next_x - target_x_) > 0.01f;
+  const bool move_y = std::abs(next_y - target_scroll_offset_) > 0.01f;
+  if (!move_x && !move_y) {
     return false;
   }
-
-  // 目标在上一档的目标上累积；动画中途再次滚动时从当前位置重新过渡，不会跳变
-  target_scroll_offset_ = next;
-  start_animation<&ScrollArea::set_scroll_offset>(
-    scroll_offset_, target_scroll_offset_, kSmoothScrollMs, CubicBezier::EaseOut()
-  );
-
+  if (move_x) {
+    target_x_ = next_x;
+    start_animation<&ScrollArea::set_scroll_offset_x>(
+      offset_x_, target_x_, kSmoothScrollMs, CubicBezier::EaseOut()
+    );
+  }
+  if (move_y) {
+    target_scroll_offset_ = next_y;
+    start_animation<&ScrollArea::set_scroll_offset>(
+      scroll_offset_, next_y, kSmoothScrollMs, CubicBezier::EaseOut()
+    );
+  }
   activate_scrollbar();
   return true;
 }
@@ -416,7 +524,9 @@ void ScrollArea::activate_scrollbar() noexcept {
 
 void ScrollArea::cancel_scrollbar_fade_out() noexcept {
   fade_token_.reset();
-  if (fade_timer_) timer::cancel(*fade_timer_);
+  if (fade_timer_) {
+    timer::cancel(*fade_timer_);
+  }
   fade_timer_.reset();
 }
 
@@ -425,9 +535,13 @@ void ScrollArea::schedule_scrollbar_fade_out() noexcept {
   fade_token_ = std::make_shared<bool>(true);
   fade_timer_ = timer::timeout(kFadeDelayMs, [this, token = std::weak_ptr(fade_token_)] {
     dispatcher.post([this, token] {
-      if (token.expired()) return;
+      if (token.expired()) {
+        return;
+      }
       fade_timer_.reset();
-      if (thumb_dragging_ || !attached_window() || scrollbar_t_ <= 0.f) return;
+      if (thumb_dragging_ || !attached_window() || scrollbar_t_ <= 0.f) {
+        return;
+      }
       start_animation<&ScrollArea::set_scrollbar_feedback>(
         scrollbar_t_, 0.f, kFadeMs, CubicBezier::EaseInOut()
       );
@@ -436,21 +550,27 @@ void ScrollArea::schedule_scrollbar_fade_out() noexcept {
 }
 
 void ScrollArea::paint(Canvas *canvas) {
-  const auto track = scrollbar_track();
-  if (track.is_empty()) return;
-  const auto radius = track.width() / 2.f;
+  if (limit_x_ == 0 && limit_y_ == 0) {
+    return;
+  }
   // 拖拽时强制满强度，其余时刻跟随激活动画值
   const float active_t = std::max(scrollbar_t_, thumb_dragging_ ? 1.0f : 0.0f);
 
   Paint track_paint;
   track_paint.set_color(from_argb(static_cast<Channel>(30.0f + active_t * 28.0f), 128, 128, 128));
   track_paint.set_anti_alias(true);
-  canvas->draw_round_rect(track, radius, radius, track_paint);
 
   Paint thumb_paint;
   thumb_paint.set_color(from_argb(static_cast<Channel>(112.0f + active_t * 76.0f), 128, 128, 128));
   thumb_paint.set_anti_alias(true);
-  canvas->draw_round_rect(scrollbar_thumb(track), radius, radius, thumb_paint);
+  for (const bool horizontal : { false, true }) {
+    const auto track = scrollbar_track(horizontal);
+    if (!track.is_empty()) {
+      const float radius = std::min(track.width(), track.height()) / 2.f;
+      canvas->draw_round_rect(track, radius, radius, track_paint);
+      canvas->draw_round_rect(scrollbar_thumb(track, horizontal), radius, radius, thumb_paint);
+    }
+  }
 }
 
 void ScrollArea::render(Canvas *canvas) {
@@ -464,7 +584,7 @@ void ScrollArea::render(Canvas *canvas) {
   // 内容只在视口内绘制；即使子控件的最小宽度更大，也不会画进滚动条槽。
   canvas->save();
   canvas->clip_rect(viewport);
-  canvas->translate(viewport.left, viewport.top + content_->y());
+  canvas->translate(viewport.left + content_->x(), viewport.top + content_->y());
 
   // 仅绘制可见子控件（y 区间与视口有交集）
   const auto &rows = content_->children();
@@ -477,7 +597,9 @@ void ScrollArea::render(Canvas *canvas) {
   }
   for (auto it = first; it != rows.end(); ++it) {
     auto *child = *it;
-    if (ordered && child->y() >= content_bottom) break;
+    if (ordered && child->y() >= content_bottom) {
+      break;
+    }
     if (!child->visible()) {
       continue;
     }
@@ -497,19 +619,40 @@ void ScrollArea::render(Canvas *canvas) {
 }
 
 void ScrollArea::layout_children() {
-  // 先确认是否溢出，子控件才能按预留滚动条槽后的宽度布局。
-  const auto rows_height = content_->desired_size().height;
-  content_height_ = padding_.top + rows_height + padding_.bottom;
-  const float limit = max_scroll();
-  scroll_offset_ = std::clamp(scroll_offset_, 0.f, limit);
-  target_scroll_offset_ = std::clamp(target_scroll_offset_, 0.f, limit);
+  const auto desired = content_->desired_size();
+  const float w = std::max(0.f, width() - padding_.left - padding_.right);
+  const float h = std::max(0.f, height() - padding_.top - padding_.bottom);
+  constexpr float gutter = kBarWidth + 2 * kBarPadding;
+  const bool allow_x = axes_ != ScrollAxes::Vertical;
+  const bool allow_y = axes_ != ScrollAxes::Horizontal;
 
-  viewport_->set_geometry(viewport_bounds());
-  content_->resize(viewport_->width(), rows_height);
+  // 先按原尺寸判断，再考虑另一侧滚动条占用的空间。每条滚动条只可能从无到有。
+  bool vertical = allow_y && desired.height > h;
+  const bool horizontal = allow_x && desired.width > w - (vertical ? gutter : 0.f);
+  vertical = vertical || (allow_y && horizontal && desired.height > h - gutter);
+  const float inner_w = std::max(0.f, w - (vertical ? gutter : 0.f));
+  const float inner_h = std::max(0.f, h - (horizontal ? gutter : 0.f));
+  limit_x_ = allow_x ? std::max(0.f, desired.width - inner_w) : 0.f;
+  limit_y_ = allow_y ? std::max(0.f, desired.height - inner_h) : 0.f;
+  offset_x_ = std::clamp(offset_x_, 0.f, limit_x_);
+  target_x_ = std::clamp(target_x_, 0.f, limit_x_);
+  scroll_offset_ = std::clamp(scroll_offset_, 0.f, limit_y_);
+  target_scroll_offset_ = std::clamp(target_scroll_offset_, 0.f, limit_y_);
+
+  viewport_->set_geometry(
+    padding_.left, 0.f, inner_w, std::max(0.f, height() - (horizontal ? gutter : 0.f))
+  );
+  content_->resize(inner_w + limit_x_, desired.height);
+  content_->set_x(-offset_x_);
   content_->set_y(padding_.top - scroll_offset_);
   viewport_->update_layout();
 
   scroll_changed.emit(scroll_offset_);
+}
+
+void ScrollArea::set_scroll_offset_x(const float value) {
+  offset_x_ = std::clamp(value, 0.f, limit_x_);
+  content_->set_x(-offset_x_);
 }
 
 void ScrollArea::set_scroll_offset(const float value) {
