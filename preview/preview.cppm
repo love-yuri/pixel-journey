@@ -1126,6 +1126,7 @@ struct WidgetSnapshot {
   std::optional<std::string> fontWeight;
   std::optional<std::string> text;
   std::optional<std::string> role;
+  std::optional<std::string> resetKey;
   bool operator==(const WidgetSnapshot &) const = default;
 };
 
@@ -1394,6 +1395,9 @@ compute_snapshot(const Json &node, const std::shared_ptr<Env> &env, PreviewConte
     snap.fontSize = *attr_size;
   }
   snap.role = read_attr_string(node, "role", env, ctx);
+  if (node.find("scroll")) {
+    snap.resetKey = read_attr_string(node, "reset-key", env, ctx);
+  }
 
   // 可见性与启用状态
   snap.enabled = read_attr_bool(node, "enabled", env, ctx).value_or(true);
@@ -1430,19 +1434,21 @@ compute_snapshot(const Json &node, const std::shared_ptr<Env> &env, PreviewConte
   }
 
   // 文本内容（静态文本在创建时已确定，表达式在此求值）
-  const auto *const text_node = node.find("text");
-  if (text_node) {
-    std::string text;
-    if (const auto *const stat = text_node->find("staticText"); stat && stat->is_string()) {
-      text = stat->string();
-      snap.text = text;
+  bool text_resolved = false;
+  if (const auto *const text_node = node.find("text")) {
+    if (const auto *const stat = text_node->find("staticText");
+        stat && stat->is_string() && !stat->string().empty()) {
+      snap.text = stat->string();
+      text_resolved = true;
     } else if (const auto *const expr = text_node->find("expr")) {
       snap.text = stringify(eval_expr(*expr, env, ctx));
-    } else {
-      snap.text = "";
+      text_resolved = true;
     }
-  } else if (const auto attr_text = read_attr_string(node, "text", env, ctx)) {
-    snap.text = *attr_text;
+  }
+  if (!text_resolved) {
+    if (const auto attr_text = read_attr_string(node, "text", env, ctx)) {
+      snap.text = *attr_text;
+    }
   }
   return snap;
 }
@@ -1550,6 +1556,338 @@ ui::components::ButtonVariant parse_button_variant(const std::string &variant) {
   return ui::components::ButtonVariant::Default;
 }
 
+std::uint32_t style_json_color(const Json &value) {
+  return static_cast<std::uint32_t>(static_cast<std::uint64_t>(value.number()));
+}
+
+ui::style::Length parse_style_length(const Json &value) {
+  if (value.is_object()) {
+    return ui::style::Length {
+      .value = static_cast<float>(value.get_number("value", 0.0)),
+      .percent = value.get_bool("percent", false),
+    };
+  }
+  return ui::style::Length { .value = static_cast<float>(value.number()), .percent = false };
+}
+
+ui::style::Transform parse_style_transform(const Json &value) {
+  ui::style::Transform transform;
+  transform.translate_x = static_cast<float>(value.get_number("translateX", 0.0));
+  transform.translate_y = static_cast<float>(value.get_number("translateY", 0.0));
+  transform.scale_x = static_cast<float>(value.get_number("scaleX", 1.0));
+  transform.scale_y = static_cast<float>(value.get_number("scaleY", 1.0));
+  transform.rotate = static_cast<float>(value.get_number("rotate", 0.0));
+  transform.skew_x = static_cast<float>(value.get_number("skewX", 0.0));
+  return transform;
+}
+
+ui::style::LinearGradient parse_style_gradient(const Json &value) {
+  ui::style::LinearGradient gradient;
+  gradient.angle = static_cast<float>(value.get_number("angle", 180.0));
+  for (const auto &stop : value.at("stops").array()) {
+    gradient.stops.push_back(
+      graphics::GradientStop {
+        .position = static_cast<float>(stop.get_number("position", 0.0)),
+        .color = style_json_color(stop.at("color")),
+      }
+    );
+  }
+  return gradient;
+}
+
+std::vector<ui::style::BoxShadow> parse_style_shadows(const Json &value) {
+  std::vector<ui::style::BoxShadow> shadows;
+  for (const auto &item : value.array()) {
+    shadows.push_back(
+      ui::style::BoxShadow {
+        .offset_x = static_cast<float>(item.get_number("x", 0.0)),
+        .offset_y = static_cast<float>(item.get_number("y", 0.0)),
+        .blur = static_cast<float>(item.get_number("blur", 0.0)),
+        .spread = static_cast<float>(item.get_number("spread", 0.0)),
+        .color = style_json_color(item.at("color")),
+      }
+    );
+  }
+  return shadows;
+}
+
+ui::style::Transition parse_style_transition(const Json &value) {
+  ui::style::Transition transition;
+  transition.duration_ms = static_cast<float>(value.get_number("durationMs", 0.0));
+  transition.delay_ms = static_cast<float>(value.get_number("delayMs", 0.0));
+  const auto &easing = value.at("easing");
+  transition.easing = ui::animation::CubicBezier(
+    static_cast<float>(easing.size() > 0 ? easing.at(0).number() : 0.25),
+    static_cast<float>(easing.size() > 1 ? easing.at(1).number() : 0.1),
+    static_cast<float>(easing.size() > 2 ? easing.at(2).number() : 0.25),
+    static_cast<float>(easing.size() > 3 ? easing.at(3).number() : 1.0)
+  );
+  return transition;
+}
+
+void apply_style_transitions(ui::style::Transitions &target, const Json &value) {
+  if (!value.is_object()) {
+    return;
+  }
+  for (const auto &[name, item] : value.object()) {
+    if (name == "transform") {
+      target.transform = parse_style_transition(item);
+    } else if (name == "box-shadow") {
+      target.box_shadow = parse_style_transition(item);
+    } else if (name == "filter") {
+      target.filter = parse_style_transition(item);
+    } else if (name == "background") {
+      target.background = parse_style_transition(item);
+    } else if (name == "border-color") {
+      target.border_color = parse_style_transition(item);
+    } else if (name == "opacity") {
+      target.opacity = parse_style_transition(item);
+    } else if (name == "radius") {
+      target.radius = parse_style_transition(item);
+    } else if (name == "left") {
+      target.left = parse_style_transition(item);
+    } else if (name == "right") {
+      target.right = parse_style_transition(item);
+    } else if (name == "top") {
+      target.top = parse_style_transition(item);
+    } else if (name == "bottom") {
+      target.bottom = parse_style_transition(item);
+    } else if (name == "width") {
+      target.width = parse_style_transition(item);
+    } else if (name == "height") {
+      target.height = parse_style_transition(item);
+    }
+  }
+}
+
+void apply_style_state_json(ui::style::StateStyle &target, const Json &value) {
+  if (!value.is_object()) {
+    return;
+  }
+  if (const auto *const gradient = value.find("gradient"); gradient && gradient->is_object()) {
+    target.gradient(parse_style_gradient(*gradient));
+  } else if (const auto *const background = value.find("background");
+             background && background->is_number()) {
+    target.background(style_json_color(*background));
+  }
+  if (const auto *const radius = value.find("radius"); radius && radius->is_number()) {
+    target.radius(static_cast<float>(radius->number()));
+  }
+  if (const auto *const border_width = value.find("borderWidth");
+      border_width && border_width->is_number()) {
+    const auto *const color = value.find("borderColor");
+    target.border(
+      color && color->is_number() ? style_json_color(*color) : 0xff000000u,
+      static_cast<float>(border_width->number())
+    );
+  } else if (const auto *const color = value.find("borderColor"); color && color->is_number()) {
+    target.border(style_json_color(*color), 1.0f);
+  }
+  if (const auto *const transform = value.find("transform"); transform && transform->is_object()) {
+    target.transform(parse_style_transform(*transform));
+  }
+  if (const auto *const shadows = value.find("boxShadows");
+      shadows && shadows->is_array()) {
+    target.box_shadow(parse_style_shadows(*shadows));
+  }
+  if (const auto *const brightness = value.find("brightness");
+      brightness && brightness->is_number()) {
+    target.brightness(static_cast<float>(brightness->number()));
+  }
+  if (const auto *const opacity = value.find("opacity"); opacity && opacity->is_number()) {
+    target.opacity(static_cast<float>(opacity->number()));
+  }
+  if (const auto *const state = value.find("animationPlayState"); state && state->is_string()) {
+    target.animation_paused(state->string() == "paused");
+  }
+  if (const auto *const duration = value.find("transitionDurationMs");
+      duration && duration->is_number()) {
+    target.transition_duration_override(static_cast<float>(duration->number()));
+  }
+  if (const auto *const delay = value.find("transitionDelayMs"); delay && delay->is_number()) {
+    target.transition_delay_override(static_cast<float>(delay->number()));
+  }
+  if (const auto *const left = value.find("left"); left && left->is_object()) {
+    target.position_left(parse_style_length(*left));
+  }
+  if (const auto *const right = value.find("right"); right && right->is_object()) {
+    target.position_right(parse_style_length(*right));
+  }
+  if (const auto *const top = value.find("top"); top && top->is_object()) {
+    target.position_top(parse_style_length(*top));
+  }
+  if (const auto *const bottom = value.find("bottom"); bottom && bottom->is_object()) {
+    target.position_bottom(parse_style_length(*bottom));
+  }
+  if (const auto *const width = value.find("widthLength"); width && width->is_object()) {
+    target.width(parse_style_length(*width));
+  }
+  if (const auto *const height = value.find("heightLength"); height && height->is_object()) {
+    target.height(parse_style_length(*height));
+  }
+}
+
+void apply_style_animation(ui::style::Style &style, const Json &value) {
+  ui::style::Animation animation;
+  animation.active = true;
+  animation.duration_ms = static_cast<float>(value.get_number("durationMs", 0.0));
+  animation.delay_ms = static_cast<float>(value.get_number("delayMs", 0.0));
+  animation.iterations = static_cast<int>(value.get_number("iterations", 1.0));
+  const auto &easing = value.at("easing");
+  animation.easing = ui::animation::CubicBezier(
+    static_cast<float>(easing.size() > 0 ? easing.at(0).number() : 0.0),
+    static_cast<float>(easing.size() > 1 ? easing.at(1).number() : 0.0),
+    static_cast<float>(easing.size() > 2 ? easing.at(2).number() : 1.0),
+    static_cast<float>(easing.size() > 3 ? easing.at(3).number() : 1.0)
+  );
+  for (const auto &frame_json : value.at("frames").array()) {
+    ui::style::Keyframe frame;
+    frame.offset = static_cast<float>(frame_json.get_number("offset", 0.0));
+    const auto &style_json = frame_json.at("style");
+    if (const auto *const transform = style_json.find("transform");
+        transform && transform->is_object()) {
+      frame.transform = parse_style_transform(*transform);
+    }
+    if (const auto *const opacity = style_json.find("opacity");
+        opacity && opacity->is_number()) {
+      frame.opacity = static_cast<float>(opacity->number());
+    }
+    if (const auto *const brightness = style_json.find("brightness");
+        brightness && brightness->is_number()) {
+      frame.brightness = static_cast<float>(brightness->number());
+    }
+    animation.frames.push_back(frame);
+  }
+  style.add_animation(std::move(animation));
+}
+
+void apply_style_decoration_json(ui::style::DecorationStyle &deco, const Json &value) {
+  if (!value.is_object()) {
+    return;
+  }
+  deco.present = value.get_bool("present", false);
+  deco.inherit_radius = value.get_bool("inheritRadius", false);
+  apply_style_state_json(deco.base, value.at("base"));
+  for (const auto &[name, item] : value.at("states").object()) {
+    if (name == "hover") {
+      apply_style_state_json(deco.hover, item);
+    } else if (name == "active") {
+      apply_style_state_json(deco.active, item);
+    } else if (name == "disabled") {
+      apply_style_state_json(deco.disabled, item);
+    }
+  }
+  apply_style_transitions(deco.transitions, value.at("transitions"));
+}
+
+std::optional<ui::style::Style> parse_rich_style(const Json &node, const std::string &kind) {
+  const auto *const style_json = node.find("style");
+  if (!style_json || !style_json->is_object()) {
+    return std::nullopt;
+  }
+  const auto &base = style_json->at("base");
+  auto has = [&](const std::string_view key) {
+    const auto *const value = base.find(key);
+    return value && !value->is_null();
+  };
+  const auto &dynamic = style_json->at("dynamic");
+  const auto overflow = base.get_string("overflow");
+  const bool clip = base.get_string("overflowX", overflow) == "hidden"
+                    || base.get_string("overflowY", overflow) == "hidden";
+  bool rich = has("gradient") || has("boxShadows") || has("transform") || has("brightness")
+              || has("opacity") || clip || has("cursor")
+              || ((kind == "label" || node.find("scroll")) &&
+                  (has("background") || has("radius") || has("padding")
+                   || dynamic.find("background") || dynamic.find("radius") || dynamic.find("padding")))
+              || base.get_string("display") == "inline-flex"
+              || style_json->at("states").size() > 0 || style_json->at("transitions").size() > 0
+              || style_json->at("animations").size() > 0 || style_json->find("before") != nullptr
+              || style_json->find("after") != nullptr;
+  if (const auto *const border = base.find("borderWidth"); border && border->number() > 0) {
+    rich = true;
+  }
+  if (const auto *const position = base.find("position");
+      position && position->is_string()
+      && (position->string() == "relative" || position->string() == "absolute")) {
+    rich = true;
+  }
+  if (!rich) {
+    return std::nullopt;
+  }
+
+  ui::style::Style style;
+  apply_style_state_json(style.normal(), base);
+  if (const auto *const padding = base.find("padding");
+      padding && padding->is_array() && padding->size() >= 4) {
+    style.padding(
+      ui::layout::Insets {
+        static_cast<float>(padding->at(0).number()),
+        static_cast<float>(padding->at(1).number()),
+        static_cast<float>(padding->at(2).number()),
+        static_cast<float>(padding->at(3).number()),
+      }
+    );
+  }
+  if (clip) {
+    style.overflow_hidden(true);
+  }
+  if (const auto *const cursor = base.find("cursor"); cursor && cursor->is_string()) {
+    if (cursor->string() == "pointer") {
+      style.cursor_pointer();
+    } else if (cursor->string() == "text") {
+      style.cursor_text();
+    } else if (cursor->string() == "move") {
+      style.cursor_move();
+    } else if (cursor->string() == "not-allowed") {
+      style.cursor_not_allowed();
+    } else {
+      style.cursor_default();
+    }
+  }
+  if (kind != "container") {
+    const std::string justify = base.get_string("justifyContent", "");
+    if (justify == "center") {
+      style.justify(ui::layout::HorizontalAlignment::Center);
+    } else if (justify == "flex-end") {
+      style.justify(ui::layout::HorizontalAlignment::Right);
+    }
+    const std::string align = base.get_string("alignItems", "");
+    if (align == "center") {
+      style.align(ui::layout::VerticalAlignment::Center);
+    } else if (align == "flex-start") {
+      style.align(ui::layout::VerticalAlignment::Top);
+    } else if (align == "flex-end") {
+      style.align(ui::layout::VerticalAlignment::Bottom);
+    }
+  }
+  apply_style_transitions(style.transitions, style_json->at("transitions"));
+  for (const auto &[name, item] : style_json->at("states").object()) {
+    if (name == "hover") {
+      apply_style_state_json(style.hover(), item);
+    } else if (name == "active") {
+      apply_style_state_json(style.active(), item);
+    } else if (name == "disabled") {
+      apply_style_state_json(style.disabled(), item);
+    }
+  }
+  if (const auto *const before = style_json->find("before"); before && before->is_object()) {
+    apply_style_decoration_json(style.before_decoration, *before);
+  }
+  if (const auto *const after = style_json->find("after"); after && after->is_object()) {
+    apply_style_decoration_json(style.after_decoration, *after);
+  }
+  for (const auto &animation : style_json->at("animations").array()) {
+    apply_style_animation(style, animation);
+  }
+  if (style_json->get_bool("reducedMotionDisableAnimation", false)) {
+    style.disable_animation_on_reduced_motion(true);
+  }
+  if (style_json->get_bool("reducedMotionDisableTransition", false)) {
+    style.disable_transition_on_reduced_motion(true);
+  }
+  return style;
+}
+
 /** 把 IR 节点构建成原生控件并绑定动态属性。 */
 class Builder {
 public:
@@ -1581,13 +1919,56 @@ public:
     if (kind == "list") {
       return build_list(node, env, parent, path, group);
     }
+
+    auto rich_style = parse_rich_style(node, kind);
+    if (rich_style) {
+      auto *const wrapper = new ui::style::StyleBox(parent);
+      wrapper->set_style(*rich_style);
+      const bool inline_flex = node.at("style").at("base").get_string("display") == "inline-flex";
+      const auto &dynamic = node.at("style").at("dynamic");
+      const bool bg = dynamic.find("background") != nullptr;
+      const bool radius = dynamic.find("radius") != nullptr;
+      const bool padding = dynamic.find("padding") != nullptr;
+      bind_node_effect(
+        node, env, group, [wrapper, inline_flex, bg, radius, padding](const WidgetSnapshot &snap) {
+          apply_common_widget(*wrapper, snap);
+          if (bg || radius || padding) {
+            auto style = wrapper->style();
+            if (bg) {
+              style.normal().background(snap.background.value_or(0u));
+            }
+            if (radius) {
+              style.normal().radius(snap.radius.value_or(0.f));
+            }
+            if (padding) {
+              const auto p = snap.padding.value_or(Insets {});
+              style.padding(ui::layout::Insets { p.left, p.top, p.right, p.bottom });
+            }
+            wrapper->set_style(style);
+          }
+          if (inline_flex && !snap.width) {
+            wrapper->set_horizontal_alignment(ui::layout::HorizontalAlignment::Left);
+            wrapper->set_vertical_alignment(ui::layout::VerticalAlignment::Top);
+          }
+        }
+      );
+      if (kind == "label") {
+        (void)build_label(node, env, wrapper, path, group, true);
+      } else if (kind == "button") {
+        (void)build_button(node, env, wrapper, path, group, true);
+      } else {
+        (void)build_container(node, env, wrapper, path, group, true);
+      }
+      return wrapper;
+    }
+
     if (kind == "label") {
-      return build_label(node, env, parent, path, group);
+      return build_label(node, env, parent, path, group, false);
     }
     if (kind == "button") {
-      return build_button(node, env, parent, path, group);
+      return build_button(node, env, parent, path, group, false);
     }
-    return build_container(node, env, parent, path, group);
+    return build_container(node, env, parent, path, group, false);
   }
 
   /**
@@ -1642,7 +2023,8 @@ private:
     const std::shared_ptr<Env> &env,
     Widget *parent,
     const std::string &path,
-    const std::shared_ptr<EffectGroup> &group
+    const std::shared_ptr<EffectGroup> &group,
+    bool rich
   ) {
     const auto &style = node.at("style");
     const std::string direction =
@@ -1663,23 +2045,32 @@ private:
     ) {
       needs_border = true;
     }
+    if (rich) {
+      needs_border = false;
+    }
 
     // 计算初始布局参数
     const auto base = style.at("base");
     // 初始 padding/gap 通过临时环境求值一次
     const WidgetSnapshot initial = compute_snapshot(node, env, ctx_);
     ui::layout::Insets padding {};
-    if (!needs_border && initial.padding) {
+    if (!rich && !needs_border && initial.padding) {
       padding = ui::layout::Insets {
         initial.padding->left, initial.padding->top, initial.padding->right, initial.padding->bottom
       };
     }
     const auto &justify = base.get_string("justifyContent", "flex-start");
+    ui::components::ScrollArea *viewport = nullptr;
+    const auto axis = node.get_string("scroll");
+    if (!axis.empty()) {
+      viewport = new ui::components::ScrollArea(parent);
+      using ui::components::ScrollAxes;
+      viewport->set_axes(axis == "x" ? ScrollAxes::Horizontal :
+                         axis == "both" ? ScrollAxes::Both : ScrollAxes::Vertical);
+      parent = viewport;
+    }
     Widget *const outer =
       needs_border ? static_cast<Widget *>(new ui::components::Border(parent)) : new Widget(parent);
-    if (needs_border) {
-      // Border 的单子控件容器承担横纵布局
-    }
     Widget *const box = needs_border ? new Widget(outer) : outer;
     ui::layout::Layout<Widget> *layout = nullptr;
     if (direction == "row") {
@@ -1712,22 +2103,29 @@ private:
     }
 
     auto border = needs_border ? static_cast<ui::components::Border *>(outer) : nullptr;
-    bind_node_effect(node, env, group, [outer, box, layout, border](const WidgetSnapshot &snap) {
-      apply_common_widget(*outer, snap);
-      if (border) {
-        border->set_background(snap.background.value_or(0x00000000u));
-        border->set_radius(snap.radius.value_or(0.f));
-        if (snap.padding) {
-          border->set_padding(
-            ui::layout::Insets {
-              snap.padding->left, snap.padding->top, snap.padding->right, snap.padding->bottom }
-          );
+    auto *const host = viewport ? viewport : outer;
+    bind_node_effect(
+      node, env, group, [host, layout, border, rich, viewport](const WidgetSnapshot &snap) {
+        if (viewport && snap.resetKey) {
+          viewport->set_reset_key(*snap.resetKey);
         }
+        if (!rich) {
+          apply_common_widget(*host, snap);
+        }
+        if (border) {
+          border->set_background(snap.background.value_or(0x00000000u));
+          border->set_radius(snap.radius.value_or(0.f));
+          if (snap.padding) {
+            border->set_padding(
+              ui::layout::Insets {
+                snap.padding->left, snap.padding->top, snap.padding->right, snap.padding->bottom }
+            );
+          }
+        }
+        layout->set_spacing(snap.gap.value_or(0.f));
       }
-      layout->set_spacing(snap.gap.value_or(0.f));
-      (void)box;
-    });
-    return outer;
+    );
+    return host;
   }
 
   Widget *build_label(
@@ -1735,19 +2133,22 @@ private:
     const std::shared_ptr<Env> &env,
     Widget *parent,
     const std::string &path,
-    const std::shared_ptr<EffectGroup> &group
+    const std::shared_ptr<EffectGroup> &group,
+    bool rich = false
   ) {
     const WidgetSnapshot initial = compute_snapshot(node, env, ctx_);
     auto *const label = new ui::components::Label(initial.text.value_or(""), parent);
     PreviewContext *const ctx_ptr = &ctx_;
     const Json node_copy = node;
     auto previous = std::make_shared<std::optional<WidgetSnapshot>>();
-    ctx_.add_effect(group, [ctx_ptr, node_copy, env, label, previous]() {
+    ctx_.add_effect(group, [ctx_ptr, node_copy, env, label, previous, rich]() {
       WidgetSnapshot snap = compute_snapshot(node_copy, env, *ctx_ptr);
       if (*previous && **previous == snap) {
         return;
       }
-      apply_common_widget(*label, snap);
+      if (!rich) {
+        apply_common_widget(*label, snap);
+      }
       const std::string role = snap.role.value_or("Body");
       const bool had_style =
         *previous && ((*previous)->color.has_value() || (*previous)->fontSize.has_value());
@@ -1784,7 +2185,8 @@ private:
     const std::shared_ptr<Env> &env,
     Widget *parent,
     const std::string &path,
-    const std::shared_ptr<EffectGroup> &group
+    const std::shared_ptr<EffectGroup> &group,
+    bool rich = false
   ) {
     const WidgetSnapshot initial = compute_snapshot(node, env, ctx_);
     const std::string variant_text =
@@ -1797,12 +2199,14 @@ private:
     PreviewContext *const ctx_ptr = &ctx_;
     const Json node_copy = node;
     auto previous = std::make_shared<std::optional<WidgetSnapshot>>();
-    ctx_.add_effect(group, [ctx_ptr, node_copy, env, button, variant, previous]() {
+    ctx_.add_effect(group, [ctx_ptr, node_copy, env, button, variant, previous, rich]() {
       WidgetSnapshot snap = compute_snapshot(node_copy, env, *ctx_ptr);
       if (*previous && **previous == snap) {
         return;
       }
-      apply_common_widget(*button, snap);
+      if (!rich) {
+        apply_common_widget(*button, snap);
+      }
       const bool appearance_changed =
         !*previous || (*previous)->background != snap.background
         || (*previous)->foreground != snap.foreground || (*previous)->fontSize != snap.fontSize
@@ -1811,11 +2215,11 @@ private:
         // 先按当前主题恢复样式，再覆盖 CSS 指定字段，撤销动态类时回到主题默认值
         button->set_variant(variant);
         ui::views::ButtonAppearance appearance;
-        appearance.background = snap.background;
+        appearance.background = rich ? std::optional<std::uint32_t>(0x00000000u) : snap.background;
         appearance.foreground = snap.foreground;
         appearance.font_size = snap.fontSize;
         appearance.radius = snap.radius;
-        if (snap.padding) {
+        if (!rich && snap.padding) {
           appearance.padding = ui::layout::Insets {
             snap.padding->left, snap.padding->top, snap.padding->right, snap.padding->bottom
           };

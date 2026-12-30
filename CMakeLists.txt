@@ -38,3 +38,8 @@ endif()
 
 # 包含编译器选项
 include(cmake/compiler_options.cmake)
+
+# 独立的原生预览器只在框架仓库顶层且非 Android 构建时提供
+if (NOT ANDROID AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  add_subdirectory(preview)
+endif ()
