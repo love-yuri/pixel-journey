@@ -914,7 +914,7 @@ Value eval_expr(const Json &expr, const std::shared_ptr<Env> &env, PreviewContex
       return Value::from_number(b == 0.0 ? 0.0 : a / b);
     }
     if (op == "%") {
-      return Value::from_number(b == 0.0 ? 0.0 : std::fmod(a, b));
+      return Value::from_number(std::fmod(a, b));
     }
     return Value::null();
   }
