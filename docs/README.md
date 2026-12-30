@@ -14,8 +14,6 @@
 | [鼠标事件分发](mouse-dispatch.md) | 从平台后端到控件处理器的完整链路：帧内缓冲与合并、宿主分派、命中、悬停切换、各事件的传播规则、按键与指针捕获、重绘与指针形状、生命周期 |
 | [主题](theme.md) | `ColorTokens` / `Metrics` 令牌、`Themed<>` 混入、主题化控件接入方式 |
 | [控件样式](ui-style.md) | `ButtonStyle` / `ButtonStyles` 四态样式与自定义快照 |
-| [Vue 单文件组件](vue/README.md) | 使用文档入口：快速 Demo、示例工程、命令与预览器；含 [CSS 语法](vue/css.md)、[Vue 语法](vue/vue-syntax.md)、[TypeScript 语法](vue/typescript.md)、[Tailwind 语法](vue/tailwind.md) |
-| [Vue 支持指南](vue.md) | 单文件组件、ref 绑定、样式子集、yuc 源码生成、CLion 补全与原生预览的设计与验收约定 |
 | [DSL 总览](dsl/README.md) | 挂载、通用属性、`ref`、绑定、`custom`、`dump`、错误与节点索引 |
 | [信号](signal.md) | `connect` / `forwarded_signal` / `bind` 的写法、`Scope`、生命周期、线程 |
 | [动画](animation.md) | `start_animation` 与 `animation_manager` 的用法、缓动曲线、去重与取消 |
@@ -44,13 +42,6 @@ docs/
 ├── window.md        # 窗口、平台抽象层、事件循环
 ├── mouse-dispatch.md # 鼠标事件分发链路
 ├── theme.md         # 主题令牌与 Themed<>
-├── vue.md           # Vue 单文件组件设计与验收指南
-├── vue/             # Vue 使用文档
-│   ├── README.md    # 快速 Demo、示例工程、命令与预览器
-│   ├── css.md       # 支持的 CSS 语法
-│   ├── vue-syntax.md # 支持的 Vue 语法
-│   ├── typescript.md # Vue 中的 TypeScript 语法
-│   └── tailwind.md  # 支持的 Tailwind 语法
 ├── ui-style.md      # 按钮样式
 ├── signal.md        # 信号槽
 ├── animation.md     # 动画

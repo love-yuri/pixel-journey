@@ -2,6 +2,8 @@
 
 从零构建的 C++23 UI 框架，基于 Vulkan 与自研 2D 渲染器 yuri.graphics 实现高性能渲染，目标是打造一个可复用的桌面 UI 系统。
 
+Vue 单文件组件、CSS 和 Tailwind 的用法与交互示例见 [hello-yuri-ui 的 README](https://github.com/love-yuri/hello-yuri-ui#readme)。
+
 > 项目起因：QWidget 绘制复杂界面性能不足，QML 又不够灵活，于是决定自己从底层开始造一个。
 
 ## 技术栈
