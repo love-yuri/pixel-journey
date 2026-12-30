@@ -88,6 +88,18 @@ public:
    */
   void set_role(LabelRole role);
 
+  /**
+   * 覆盖粗体设置，保留角色字号与颜色。
+   * @param bold 是否使用粗体字体
+   */
+  void set_bold(bool bold);
+
+  /**
+   * 设置字符间距，并使期望尺寸失效。
+   * @param spacing 字符间距（逻辑像素）
+   */
+  void set_letter_spacing(float spacing);
+
   /** 获取当前文字角色。 */
   [[nodiscard]] LabelRole role() const noexcept {
     return role_;
@@ -129,6 +141,8 @@ private:
   RenderText render_text_;                 // 字体节点
   LabelRole role_ = LabelRole::Body;       // 文字角色
   std::optional<Font> custom_font_;        // 显式设置的字体
+  std::optional<bool> bold_override_;      // 显式粗体覆盖
+  std::optional<float> letter_spacing_;    // 显式字符间距
 };
 
 Label::Label(const std::string_view text, Widget *parent) : Widget(parent), render_text_(text) {
@@ -173,6 +187,30 @@ void Label::set_role(const LabelRole role) {
   restyle();
 }
 
+void Label::set_bold(const bool bold) {
+  if (bold_override_ == bold) {
+    return;
+  }
+  bold_override_ = bold;
+  Font next = render_text_.font();
+  if (!custom_font_) {
+    next.set_typeface((bold ? font::bold_font() : font::default_font()).typeface());
+  }
+  render_text_.set_font(next);
+  mark_layout_dirty();
+}
+
+void Label::set_letter_spacing(const float spacing) {
+  if (letter_spacing_ == spacing) {
+    return;
+  }
+  letter_spacing_ = spacing;
+  Font next = render_text_.font();
+  next.set_letter_spacing(spacing);
+  render_text_.set_font(next);
+  mark_layout_dirty();
+}
+
 LabelStyle Label::make_style(const Theme &theme) const {
   const auto &theme_colors = theme.colors;
   const auto &metrics = theme.metrics;
@@ -198,14 +236,16 @@ LabelStyle Label::make_style(const Theme &theme) const {
 }
 
 void Label::on_style_changed() {
+  const bool bold = bold_override_.value_or(style_.bold);
   const Font *base = &font::default_font();
   if (custom_font_) {
     base = &*custom_font_;
-  } else if (style_.bold) {
+  } else if (bold) {
     base = &font::bold_font();
   }
   Font resolved = *base;
   resolved.set_size(style_.font_size);
+  resolved.set_letter_spacing(letter_spacing_.value_or(0.0f));
   render_text_.set_font(resolved);
   render_text_.set_color(style_.color);
   mark_layout_dirty();

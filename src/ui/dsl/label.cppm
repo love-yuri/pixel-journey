@@ -93,6 +93,18 @@ public:
   TextNode &&role(LabelRole role) && noexcept;
 
   /**
+   * 设置是否使用粗体字体。
+   * @param value 是否粗体
+   */
+  TextNode &&bold(bool value = true) && noexcept;
+
+  /**
+   * 设置字符间距。
+   * @param value 字符间距（逻辑像素）
+   */
+  TextNode &&letter_spacing(float value) && noexcept;
+
+  /**
    * 设置固定文字。
    * @param text 标签文字
    */
@@ -136,6 +148,8 @@ private:
   std::optional<graphics::Font> font_;             // 自定义字体
   std::optional<graphics::Color> color_;           // 文字颜色
   std::optional<layout::Alignment> content_align_; // 内容对齐
+  std::optional<bool> bold_;                       // 粗体覆盖
+  std::optional<float> letter_spacing_;            // 字符间距
   detail::RefSlot<Label> ref_;                     // 控件指针回写槽位
 };
 
@@ -184,6 +198,16 @@ TextNode &&TextNode::role(const LabelRole role) && noexcept {
   return std::move(*this);
 }
 
+TextNode &&TextNode::bold(const bool value) && noexcept {
+  bold_ = value;
+  return std::move(*this);
+}
+
+TextNode &&TextNode::letter_spacing(const float value) && noexcept {
+  letter_spacing_ = value;
+  return std::move(*this);
+}
+
 Create TextNode::take() && {
   return [props = take_props(),
           text = std::move(text_),
@@ -192,6 +216,8 @@ Create TextNode::take() && {
           color = color_,
           content_align = content_align_,
           role = role_,
+          bold = bold_,
+          letter_spacing = letter_spacing_,
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new components::Label(text, &parent);
     if (role) self->set_role(*role);
@@ -199,6 +225,8 @@ Create TextNode::take() && {
     if (font_size) self->set_font_size(*font_size);
     if (color) self->set_color(*color);
     if (content_align) self->set_context_alignment(*content_align);
+    if (bold) self->set_bold(*bold);
+    if (letter_spacing) self->set_letter_spacing(*letter_spacing);
     props.apply(*self);
     ref.assign(self);
     return self;

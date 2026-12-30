@@ -1115,6 +1115,8 @@ struct WidgetSnapshot {
   std::optional<std::string> valign, halign;
   std::optional<std::uint32_t> background, foreground, color;
   std::optional<float> fontSize, gap, radius;
+  std::optional<float> letterSpacing;
+  std::optional<std::string> fontWeight;
   std::optional<std::string> text;
   std::optional<std::string> role;
   bool operator==(const WidgetSnapshot &) const = default;
@@ -1371,6 +1373,11 @@ compute_snapshot(const Json &node, const std::shared_ptr<Env> &env, PreviewConte
   snap.color = dyn_color("color", base_color("color"));
   snap.fontSize = dyn_number("fontSize", base_num("fontSize"));
   snap.radius = dyn_number("radius", base_num("radius"));
+  if (const auto *const weight = base.find("fontWeight"); weight && weight->is_string()) {
+    snap.fontWeight = weight->string();
+  }
+
+  snap.letterSpacing = dyn_number("letterSpacing", base_num("letterSpacing"));
 
   // 显式按钮/文本属性
   if (const auto attr_color = read_attr_string(node, "color", env, ctx)) {
@@ -1747,6 +1754,12 @@ private:
       }
       if (snap.fontSize) {
         label->set_font_size(*snap.fontSize);
+      }
+      if (snap.fontWeight) {
+        label->set_bold(*snap.fontWeight == "bold");
+      }
+      if (snap.letterSpacing) {
+        label->set_letter_spacing(*snap.letterSpacing);
       }
       if (snap.text) {
         label->set_text(*snap.text);

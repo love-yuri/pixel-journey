@@ -52,6 +52,11 @@ public:
    */
   void set_font_size(float size);
 
+  /** 获取当前使用的字体。 */
+  [[nodiscard]] const Font &font() const noexcept {
+    return font_;
+  }
+
   /**
    * 替换字体，并更新绘制缓存。
    * @param font 新字体

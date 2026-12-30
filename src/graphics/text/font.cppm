@@ -210,6 +210,16 @@ public:
     return static_cast<std::uint16_t>(std::clamp(std::lround(size_), 1l, 4095l));
   }
 
+  /** 获取字符间距（逻辑像素）。 */
+  [[nodiscard]] float letter_spacing() const noexcept {
+    return letter_spacing_;
+  }
+
+  /** 设置字符间距（逻辑像素）。 */
+  void set_letter_spacing(const float spacing) noexcept {
+    letter_spacing_ = spacing;
+  }
+
   /** 获取字体面指针。 */
   [[nodiscard]] const TypefacePtr &typeface() const noexcept {
     return typeface_;
@@ -262,9 +272,10 @@ public:
 
 private:
   TypefacePtr typeface_;  // 底层字体面
-  float size_ = 14.0f;    // 字号（像素）
-  bool hinted_ = true;    // 是否启用 hinting
-  bool subpixel_ = false; // 是否启用水平亚像素定位
+  float size_ = 14.0f;          // 字号（像素）
+  float letter_spacing_ = 0.0f; // 字符间距（逻辑像素）
+  bool hinted_ = true;          // 是否启用 hinting
+  bool subpixel_ = false;       // 是否启用水平亚像素定位
 };
 
 /** 预排版好的单个字形图元（直接包含图集 UV，绘制时零查表）。 */
@@ -625,7 +636,7 @@ float Font::measure_text(const std::string_view text, Rect *const out_bounds) co
       max_y = std::max(max_y, gy1);
       has_ink = true;
     }
-    pen_x += g.advance_x;
+    pen_x += g.advance_x + letter_spacing_;
   }
 
   if (out_bounds != nullptr) {
@@ -711,6 +722,7 @@ float TextBlob::bake(
       };
       pen += face->glyph(logical).advance_x * scale;
     }
+    pen += font_.letter_spacing() * scale;
   }
   return pen;
 }
