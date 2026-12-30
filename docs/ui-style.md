@@ -105,3 +105,12 @@ new components::Label("yuri is yes", box);
   与色标查找表采样；阴影使用缓存的白模遮罩按颜色合成，避免每帧重新模糊。
 - 减少动态效果：`disable_animation_on_reduced_motion()` / `disable_transition_on_reduced_motion()` 配合
   `prefers_reduced_motion()`（Windows 读取系统动画设置，其它平台读取 `YURI_REDUCED_MOTION`）。
+
+## 调试与无窗口快照
+
+- C++ 调试接口：`style::set_style_debug_state(style::DebugState::Hover | Active | Disabled | Normal)`
+  可强制全局 `StyleBox` 状态；`style::refresh_style_debug_state(root)` 对已有控件树重新应用。
+- 离屏截图：`yuri.ui.capture` 提供 `advance(host)`、`seek_animations(host, ms)`、`capture` 与
+  `save_capture`，可把动画/过渡推进到指定毫秒后直接渲染读回，不需要窗口或交换链。
+- 预览器 `yuri-ui-preview` 与编译器 `yuc snapshot` 已封装这些能力，支持 `--state` / `--states`
+  批量状态图和 `--time-ms` 时间推进，详见 `yuc/README.md`。

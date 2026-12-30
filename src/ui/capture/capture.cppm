@@ -27,6 +27,15 @@ export namespace yuri::ui {
 void advance(WindowBase &host);
 
 /**
+ * 调试快照：把帧时钟向前推进指定毫秒并把宿主的动画采样到该时刻，
+ * 不等待真实时间流逝；之后 capture() 渲染的就是该时刻的画面。
+ * 仅用于离屏调试与测试，不要在正常运行的事件循环里调用。
+ * @param host 控件树宿主
+ * @param milliseconds 向前推进的毫秒数，非正数时不做任何事
+ */
+void seek_animations(WindowBase &host, double milliseconds);
+
+/**
  * 把宿主的控件树和覆盖层按当前布局离屏渲染成一帧并读回。绘制顺序与真实帧一致：
  * 先完成布局、让浮层跟上几何，再按内容缩放绘制控件树和可见覆盖层。
  * 不经过交换链，宿主不需要可见；本函数不推进动画，隐藏的宿主先按需调用 advance()。
@@ -54,6 +63,16 @@ namespace yuri::ui {
 
 void advance(WindowBase &host) {
   profiling::frame_clock.update();
+  if (host.animating()) {
+    animation_manager->update_for(&host);
+  }
+}
+
+void seek_animations(WindowBase &host, const double milliseconds) {
+  if (!(milliseconds > 0.0)) {
+    return;
+  }
+  profiling::frame_clock.now += static_cast<std::uint64_t>(std::llround(milliseconds * 1000.0));
   if (host.animating()) {
     animation_manager->update_for(&host);
   }

@@ -2887,15 +2887,30 @@ struct Options {
   std::string component;
   std::string snapshot;
   std::string metadata;
+  std::vector<std::string> states;
+  long long time_ms = 0;
   int width = 0;
   int height = 0;
   bool verbose = false;
+  bool dump_tree = false;
+  bool list_components = false;
 };
 
 void print_usage() {
-  std::cout << "用法：\n"
-            << "  yuri-ui-preview --ir <ir.json> [--component <id>] [--snapshot <out.png>]\n"
-            << "  yuri-ui-preview [--host 127.0.0.1] [--port 37921] [--metadata <yuri-ui.json>]\n";
+  std::cout
+    << "用法：\n"
+    << "  yuri-ui-preview --ir <ir.json> [--component <id>] [--snapshot <out.png>]\n"
+    << "      [--state normal|hover|active|disabled] [--states normal,hover,active,disabled]\n"
+    << "      [--time-ms <毫秒>] [--width <n>] [--height <n>] [--dump-tree]\n"
+    << "  yuri-ui-preview --ir <ir.json> --list-components\n"
+    << "  yuri-ui-preview [--host 127.0.0.1] [--port 37921] [--metadata <yuri-ui.json>]\n"
+    << "\n"
+    << "无窗口调试：\n"
+    << "  --state <状态>   强制控件树内全部 StyleBox 使用指定状态，可重复指定\n"
+    << "  --states <列表>  逗号分隔多个状态，每个状态生成一张带状态后缀的快照\n"
+    << "  --time-ms <毫秒> 快照前虚拟推进关键帧/过渡时间，无需等待真实时间或打开窗口\n"
+    << "  --dump-tree      打印控件树类型、几何和可见性，便于无窗口核对布局\n"
+    << "  --list-components 列出 IR 中的组件 id 与类名，便于配合 --component 使用\n";
 }
 
 std::optional<Options> parse_options(const int argc, char **argv) {
@@ -2956,6 +2971,48 @@ std::optional<Options> parse_options(const int argc, char **argv) {
         return std::nullopt;
       }
       options.height = std::stoi(value);
+    } else if (arg == "--state") {
+      std::string value;
+      if (!next(value)) {
+        return std::nullopt;
+      }
+      options.states.push_back(value);
+    } else if (arg == "--states") {
+      std::string value;
+      if (!next(value)) {
+        return std::nullopt;
+      }
+      std::size_t start = 0;
+      while (start <= value.size()) {
+        const auto comma = value.find(',', start);
+        const auto end = comma == std::string::npos ? value.size() : comma;
+        if (end > start) {
+          options.states.push_back(value.substr(start, end - start));
+        }
+        if (comma == std::string::npos) {
+          break;
+        }
+        start = comma + 1;
+      }
+    } else if (arg == "--time-ms") {
+      std::string value;
+      if (!next(value)) {
+        return std::nullopt;
+      }
+      try {
+        options.time_ms = std::stoll(value);
+      } catch (...) {
+        std::cerr << std::format("[preview] --time-ms 需要整数毫秒：{}\n", value);
+        return std::nullopt;
+      }
+      if (options.time_ms < 0) {
+        std::cerr << "[preview] --time-ms 不能为负数\n";
+        return std::nullopt;
+      }
+    } else if (arg == "--dump-tree") {
+      options.dump_tree = true;
+    } else if (arg == "--list-components") {
+      options.list_components = true;
     } else if (arg == "--verbose") {
       options.verbose = true;
     } else {
@@ -2998,25 +3055,97 @@ int run_main(const int argc, char **argv) {
       return 2;
     }
 
+    if (options.list_components) {
+      for (const auto &[id, block] : ir.at("blocks").object()) {
+        std::cout << std::format("{}  {}\n", id, block.get_string("className"));
+      }
+      if (options.snapshot.empty()) {
+        return 0;
+      }
+    }
+
     if (!options.snapshot.empty()) {
-      auto content_widget = std::make_unique<Widget>();
-      content_widget->set_layout(new ui::layout::LayersLayout());
-      PreviewHost host(std::move(content_widget));
-      host.on_resize(720, 480);
-      doc.set_content(&host.content());
-      doc.context().requestRedraw = [&host] {
-        host.request_redraw();
+      std::vector<std::string> states = options.states;
+      if (states.empty()) {
+        states.emplace_back("normal");
+      }
+      const bool multiple = states.size() > 1;
+      const auto parse_debug_state =
+        [](const std::string &name, std::optional<ui::style::DebugState> &out) -> bool {
+        if (name == "normal") {
+          out = std::nullopt;
+        } else if (name == "hover") {
+          out = ui::style::DebugState::Hover;
+        } else if (name == "active") {
+          out = ui::style::DebugState::Active;
+        } else if (name == "disabled") {
+          out = ui::style::DebugState::Disabled;
+        } else {
+          return false;
+        }
+        return true;
       };
-      if (!doc.load_full(ir, options.component)) {
-        return 1;
+      const auto with_state_suffix =
+        [](const std::string &path, const std::string &state, const bool suffix) -> std::string {
+        if (!suffix) {
+          return path;
+        }
+        const auto dot = path.find_last_of('.');
+        const auto slash = path.find_last_of("/\\");
+        if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) {
+          return path + "." + state;
+        }
+        return path.substr(0, dot) + "." + state + path.substr(dot);
+      };
+
+      for (const std::string &state : states) {
+        std::optional<ui::style::DebugState> debug_state;
+        if (!parse_debug_state(state, debug_state)) {
+          std::cerr << std::format(
+            "[preview] 未知状态 {}，可选 normal、hover、active、disabled\n", state
+          );
+          return 2;
+        }
+        auto content_widget = std::make_unique<Widget>();
+        content_widget->set_layout(new ui::layout::LayersLayout());
+        PreviewHost host(std::move(content_widget));
+        host.on_resize(720, 480);
+        PreviewDocument state_doc;
+        state_doc.context().load_metadata(options.metadata);
+        state_doc.context().verbose = options.verbose;
+        if (options.width > 0 || options.height > 0) {
+          state_doc.set_size_override(options.width, options.height);
+        }
+        state_doc.set_content(&host.content());
+        state_doc.context().requestRedraw = [&host] {
+          host.request_redraw();
+        };
+        // 强制状态在构建前生效，避免无窗口快照还要等待过渡或模拟点击。
+        ui::style::set_style_debug_state(debug_state);
+        if (!state_doc.load_full(ir, options.component)) {
+          ui::style::set_style_debug_state(std::nullopt);
+          return 1;
+        }
+        const auto [width, height] = state_doc.preview_size();
+        host.on_resize(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
+        if (options.time_ms > 0) {
+          ui::seek_animations(host, static_cast<double>(options.time_ms));
+        }
+        if (options.dump_tree) {
+          host.content().update_layout();
+          std::cout << ui::dsl::dump(host.content());
+        }
+        const std::string out_path = with_state_suffix(options.snapshot, state, multiple);
+        if (!ui::save_capture(host, out_path, 0xffffffffu, 1.f)) {
+          ui::style::set_style_debug_state(std::nullopt);
+          std::cerr << std::format("[preview] 写入快照失败 {}\n", out_path);
+          return 2;
+        }
+        std::cout << std::format(
+          "[preview] 快照已保存 {}（state={}，time-ms={}）\n", out_path, state, options.time_ms
+        );
+        ui::style::set_style_debug_state(std::nullopt);
       }
-      const auto [width, height] = doc.preview_size();
-      host.on_resize(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height));
-      if (!ui::save_capture(host, options.snapshot, 0xffffffffu, 1.f)) {
-        std::cerr << std::format("[preview] 写入快照失败 {}\n", options.snapshot);
-        return 2;
-      }
-      std::cout << std::format("[preview] 快照已保存 {}\n", options.snapshot);
       return 0;
     }
 
