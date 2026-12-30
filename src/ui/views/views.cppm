@@ -10,6 +10,8 @@ import yuri.graphics.types;
 import yuri.ui.core;
 import yuri.ui.components;
 import yuri.ui.layout;
+import yuri.ui.dsl;
+import yuri.ui.style;
 
 export namespace yuri::ui::views {
 
@@ -333,6 +335,31 @@ template <std::size_t N, typename Resolve>
       });
     }
   );
+}
+
+/**
+ * 用统一原生样式包裹子节点，返回可直接交给 dsl::custom 的创建函数。
+ * @param spec 样式描述
+ * @param child 子节点或创建函数
+ * @return 创建并挂载 StyleBox 和子节点的函数
+ */
+template <dsl::Buildable T>
+dsl::Create style_wrap(style::Style spec, T &&child) {
+  dsl::Create child_create;
+  if constexpr (std::convertible_to<T, dsl::Create>) {
+    child_create = dsl::Create(std::forward<T>(child));
+  } else {
+    child_create = std::move(child).take();
+  }
+  auto shared = std::make_shared<const style::Style>(std::move(spec));
+  return [shared, child = std::move(child_create)](Widget &parent) mutable -> Widget * {
+    auto *const box = new style::StyleBox(&parent);
+    box->set_style(*shared);
+    if (child) {
+      child(*box);
+    }
+    return box;
+  };
 }
 
 } // namespace yuri::ui::views

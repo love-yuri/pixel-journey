@@ -49,7 +49,7 @@ void forget_widget(const Widget &widget) noexcept;
  * @param widget 需要重绘的控件
  * @return 宿主的帧请求入口
  */
-AnimationSink *frame_sink(const Widget &widget) noexcept;
+export AnimationSink *frame_sink(const Widget &widget) noexcept;
 
 /**
  * 使覆盖层在下一次排列时重新定位。覆盖层由宿主持有、不属于控件树，控件树的布局变化

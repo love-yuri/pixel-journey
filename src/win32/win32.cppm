@@ -333,6 +333,7 @@ constexpr UINT kSpiGetWorkArea = SPI_GETWORKAREA;                      // 查询
 constexpr DWORD kMonitorDefaultToNearest = MONITOR_DEFAULTTONEAREST;   // 取最近的显示器
 constexpr DWORD kMonitorDefaultToNull = MONITOR_DEFAULTTONULL;         // 无相交显示器时返回空句柄
 constexpr UINT kSpiGetHighContrast = SPI_GETHIGHCONTRAST;              // 查询对比度主题
+constexpr UINT kSpiGetClientAreaAnimation = SPI_GETCLIENTAREAANIMATION; // 查询系统动画开关
 constexpr DWORD kHcfHighContrastOn = HCF_HIGHCONTRASTON;               // 已开启高对比度
 constexpr int kColorWindow = COLOR_WINDOW;                             // 系统窗口底色
 constexpr int kColorWindowText = COLOR_WINDOWTEXT;                     // 系统窗口文字

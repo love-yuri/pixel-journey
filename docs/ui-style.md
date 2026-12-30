@@ -59,3 +59,49 @@ button->set_style(styles);
 样式数值按调用者提供的值应用。按钮的宽高、min/max、margin 和对齐继续由 Widget 的布局 API 管理；改变状态样式保留这些外部尺寸设置。
 
 `ButtonState`、`ButtonStyle` 和 `ButtonStyles` 与 `Button` 一起定义在 `src/ui/components/button.cppm`，属于 `yuri::ui::components` 命名空间。导入 `yuri.ui.components` 或 `yuri.ui` 即可使用。
+
+---
+
+# 统一原生样式系统（`yuri.ui.style`）
+
+`StyleBox` 与 `Style` 是 CSS / Tailwind 与纯 C++ 共用的样式执行层，位于 `src/ui/style/style.cppm`。
+普通控件不创建 `StyleBox` 时不会增加任何字段或执行路径；需要状态、过渡、关键帧、伪元素、渐变或
+阴影等扩展能力时才显式包装。
+
+```cpp
+using namespace yuri::ui;
+
+auto style = style::build_style([](style::Style &s) {
+  s.normal().gradient(style::LinearGradient{
+      .angle = 135.0f,
+      .stops = {
+        { .position = 0.0f, .color = 0xffff6ec4u },
+        { .position = 1.0f, .color = 0xff7873f5u },
+      },
+    }).radius(999.0f);
+  s.hover().translate_y(-6.0f).scale(1.03f).brightness(1.08f);
+  s.active().translate_y(-2.0f).scale(0.97f);
+  s.transition_transform({ 250.0f, 0.0f, animation::CubicBezier(0.34f, 1.56f, 0.64f, 1.0f) });
+  s.transition_background({ 250.0f, 0.0f, animation::CubicBezier::Ease() });
+  s.padding(layout::Insets{ 28.0f, 12.0f });
+  s.align(layout::VerticalAlignment::Center);
+  s.justify(layout::HorizontalAlignment::Center);
+  s.cursor_pointer();
+});
+
+auto *box = new style::StyleBox(parent);
+box->set_style(style);
+new components::Label("yuri is yes", box);
+```
+
+- 状态：`normal()` / `hover()` / `active()` / `focus()` / `disabled()` 各自覆盖属性；状态变化只重绘，不触发布局。
+- 过渡：`Transitions` 按属性分组，状态变化时为存在的属性启动动画；可通过状态的
+  `transition_duration_override()` 覆盖目标状态时长。
+- 关键帧：`Animation` 支持 `transform`、`opacity`、`brightness` 的关键帧时间轴、贝塞尔缓动与无限循环；
+  暂停时停止驱动并把属性交回状态样式，空闲时不产生重绘。
+- 伪元素：`before_decoration` / `after_decoration` 提供绝对定位、百分比尺寸、渐变、阴影、变换与过渡；
+  `overflow_hidden(true)` 裁剪内容与 `::before`，`::after` 绘制在裁剪之外。
+- 性能：变换与状态动画只在 `Canvas` 中应用矩阵，不修改控件几何；线性渐变在 GPU 着色器中完成投影
+  与色标查找表采样；阴影使用缓存的白模遮罩按颜色合成，避免每帧重新模糊。
+- 减少动态效果：`disable_animation_on_reduced_motion()` / `disable_transition_on_reduced_motion()` 配合
+  `prefers_reduced_motion()`（Windows 读取系统动画设置，其它平台读取 `YURI_REDUCED_MOTION`）。

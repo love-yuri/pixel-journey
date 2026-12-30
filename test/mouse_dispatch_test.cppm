@@ -11,8 +11,10 @@ import yuri.ui.layout;
 import yuri.ui.dsl;
 import yuri.ui.render;
 import yuri.ui.runtime;
+import yuri.ui.style;
 import yuri.ui.theme;
 import yuri.ui.views;
+import yuri.profiling;
 import yuri.platform;
 
 using namespace yuri;
@@ -4113,6 +4115,147 @@ void test_dsl_overlays() {
   dispatcher.process_pending();
 }
 
+/** 读取 StyleBox 渲染出的首个图元颜色。 */
+std::uint32_t style_first_color(ui::style::StyleBox &box) {
+  graphics::Canvas canvas;
+  canvas.begin(200.f, 80.f);
+  box.render(&canvas);
+  const auto quads = canvas.draw_list().quads();
+  require(!quads.empty(), "样式背景没有产生图元");
+  return quads.front().color;
+}
+
+/** 样式状态、过渡与关键帧动画离开 GPU 也能通过绘制列表验证。 */
+void test_style_runtime() {
+  const auto previous_now = profiling::frame_clock.now;
+  struct Restore {
+    std::uint64_t now;
+    ~Restore() {
+      profiling::frame_clock.now = now;
+    }
+  } restore { previous_now };
+  struct MotionRestore {
+    ~MotionRestore() {
+      ui::style::set_prefers_reduced_motion(std::nullopt);
+    }
+  } motion_restore;
+
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 200, 80);
+  profiling::frame_clock.now = 1'000'000;
+
+  auto *const box = new ui::style::StyleBox(&root);
+  box->set_style(ui::style::build_style([](ui::style::Style &style) {
+    style.normal().background(0xffff0000u).radius(10.0f);
+    style.hover().background(0xff0000ffu).translate_y(-6.0f);
+    style.active().background(0xff00ff00u);
+    style.transition_background(
+      ui::style::Transition { .duration_ms = 100.0f, .easing = ui::animation::CubicBezier::Linear() }
+    );
+  }));
+  box->set_geometry(0, 0, 200, 80);
+
+  require(style_first_color(*box) == 0xffff0000u, "默认状态背景为红色");
+
+  root.send_mouse_event(MouseEventType::Move, 100, 40);
+  require(style_first_color(*box) == 0xffff0000u, "过渡起始帧保持原背景");
+  profiling::frame_clock.now += 50'000;
+  animation_manager->update_for(frame_sink(*box));
+  const auto mid = style_first_color(*box);
+  require(
+    graphics::color_alpha(mid) == 255 && graphics::color_red(mid) > 110
+      && graphics::color_red(mid) < 145 && graphics::color_blue(mid) > 110
+      && graphics::color_blue(mid) < 145 && graphics::color_green(mid) < 5,
+    "背景过渡中途为红蓝混合"
+  );
+  profiling::frame_clock.now += 60'000;
+  animation_manager->update_for(frame_sink(*box));
+  require(style_first_color(*box) == 0xff0000ffu, "过渡完成后为悬停蓝色");
+
+  root.send_mouse_event(MouseEventType::LeftPressed, 100, 40);
+  profiling::frame_clock.now += 120'000;
+  animation_manager->update_for(frame_sink(*box));
+  require(style_first_color(*box) == 0xff00ff00u, "按下状态背景为绿色");
+  root.send_mouse_event(MouseEventType::LeftReleased, 100, 40);
+  root.send_mouse_event(MouseEventType::Leave, -2, -2);
+
+  // 关键帧动画驱动变换；悬停暂停关键帧后由状态样式接管。
+  profiling::frame_clock.now = 2'000'000;
+  auto *const animated = new ui::style::StyleBox(&root);
+  animated->set_style(ui::style::build_style([](ui::style::Style &style) {
+    style.normal().background(0xff223344u);
+    style.hover().translate_y(-6.0f).animation_paused(true);
+    ui::style::Animation animation;
+    animation.active = true;
+    animation.duration_ms = 1000.0f;
+    animation.iterations = -1;
+    animation.easing = ui::animation::CubicBezier::Linear();
+    animation.frames.push_back(
+      ui::style::Keyframe { .offset = 0.0f, .transform = ui::style::Transform { .translate_y = 0.0f } }
+    );
+    animation.frames.push_back(
+      ui::style::Keyframe { .offset = 0.5f, .transform = ui::style::Transform { .translate_y = -10.0f } }
+    );
+    animation.frames.push_back(
+      ui::style::Keyframe { .offset = 1.0f, .transform = ui::style::Transform { .translate_y = 0.0f } }
+    );
+    style.add_animation(std::move(animation));
+  }));
+  animated->set_geometry(100, 0, 80, 40);
+
+  auto animated_top = [&]() {
+    graphics::Canvas canvas;
+    canvas.begin(200.f, 80.f);
+    animated->render(&canvas);
+    const auto quads = canvas.draw_list().quads();
+    require(!quads.empty(), "动画背景缺少图元");
+    return quads.front().bounds[1];
+  };
+  require(animated_top() > -0.5f, "关键帧起始位移为零");
+  profiling::frame_clock.now += 250'000;
+  animation_manager->update_for(frame_sink(*animated));
+  const float quarter = animated_top();
+  require(quarter < -4.0f && quarter > -6.5f, "关键帧四分之一周期接近 -5");
+
+  root.send_mouse_event(MouseEventType::Move, 120, 20);
+  const float hovered = animated_top();
+  require(hovered < -5.5f && hovered > -6.5f, "悬停后由状态样式位移 -6");
+  profiling::frame_clock.now += 200'000;
+  animation_manager->update_for(frame_sink(*animated));
+  const float still_hovered = animated_top();
+  require(std::abs(still_hovered - hovered) < 0.05f, "暂停期间关键帧不再推进");
+  root.send_mouse_event(MouseEventType::Leave, -2, -2);
+
+  // 减少动态效果时，过渡与关键帧都直接禁用。
+  ui::style::set_prefers_reduced_motion(true);
+  profiling::frame_clock.now = 3'000'000;
+  auto *const calm = new ui::style::StyleBox(&root);
+  calm->set_style(ui::style::build_style([](ui::style::Style &style) {
+    style.normal().background(0xffff0000u);
+    style.hover().background(0xff0000ffu).translate_y(-6.0f);
+    style.transition_background(
+      ui::style::Transition { .duration_ms = 500.0f, .easing = ui::animation::CubicBezier::Linear() }
+    );
+    style.disable_transition_on_reduced_motion(true);
+    style.disable_animation_on_reduced_motion(true);
+    ui::style::Animation animation;
+    animation.active = true;
+    animation.duration_ms = 1000.0f;
+    animation.iterations = -1;
+    animation.frames.push_back(
+      ui::style::Keyframe { .offset = 0.0f, .transform = ui::style::Transform { .translate_y = 0.0f } }
+    );
+    animation.frames.push_back(
+      ui::style::Keyframe { .offset = 0.5f, .transform = ui::style::Transform { .translate_y = -10.0f } }
+    );
+    style.add_animation(std::move(animation));
+  }));
+  calm->set_geometry(0, 0, 80, 40);
+  root.send_mouse_event(MouseEventType::Move, 20, 20);
+  require(style_first_color(*calm) == 0xff0000ffu, "减少动态效果时过渡立即到位");
+}
+
 struct TestCase {
 public:
   std::string_view id;   // 命令行选择用例时使用的稳定标识
@@ -4253,6 +4396,7 @@ constexpr std::array kTestCases {
              "动画向所属宿主请求重绘",
              test_animation_requests_redraw_for_host },
   TestCase { "animation_cancelled", "宿主销毁时取消动画", test_animation_cancelled_with_host },
+  TestCase { "style_runtime", "样式状态、过渡与关键帧动画", test_style_runtime },
 }; // 不依赖窗口或 GPU 的鼠标与滚轮回归用例
 
 } // namespace

@@ -133,6 +133,30 @@ public:
     const void *source = nullptr
   );
 
+  /**
+   * 直接加入一个自定义动画实现；与已有动画目标相同时替换旧动画。
+   * @param animation 自定义动画
+   * @param sink 动画的帧请求方，每帧向它请求重绘，可为空
+   * @param source 动画所属控件，控件销毁时自动取消
+   */
+  void start(
+    std::unique_ptr<IAnimation> animation,
+    AnimationSink *sink = nullptr,
+    const void *source = nullptr
+  ) {
+    enqueue(std::move(animation), sink, source);
+  }
+
+  /**
+   * 按完整目标标识移除动画，不影响同对象上的其他动画。
+   * @param target 目标标识
+   */
+  void stop(const AnimationTarget &target) noexcept {
+    discard([target](const IAnimation &animation) {
+      return animation.target() == target;
+    });
+  }
+
 private:
   /** 按宿主筛选并推进动画，最后一帧也请求重绘。 */
   void advance(const AnimationSink *sink, bool all);
