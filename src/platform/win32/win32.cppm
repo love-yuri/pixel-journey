@@ -978,6 +978,7 @@ public:
   bool wait(std::optional<std::chrono::milliseconds> timeout) override;
   void wake() noexcept override;
   [[nodiscard]] bool is_alive() const noexcept override;
+  [[nodiscard]] bool clipboard_set_text(std::string_view text) noexcept override;
   [[nodiscard]] std::unique_ptr<NativeWindow>
   create_window(const WindowDesc &desc, WindowHandler &handler) override;
 
@@ -1078,6 +1079,10 @@ bool Win32Display::wait(const std::optional<std::chrono::milliseconds> timeout) 
 
 void Win32Display::wake() noexcept {
   if (wake_event_ != nullptr) ::win32::SetEvent(wake_event_);
+}
+
+bool Win32Display::clipboard_set_text(const std::string_view text) noexcept {
+  return ::win32::clipboard_set_text(text);
 }
 
 bool Win32Display::is_alive() const noexcept {

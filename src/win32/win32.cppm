@@ -714,6 +714,54 @@ using ::WaitForSingleObject;
 }
 
 /**
+ * 将 UTF-8 文本写入系统剪贴板（CF_UNICODETEXT）。
+ * @param text UTF-8 文本
+ * @return 写入成功时为真
+ */
+[[nodiscard]] inline bool clipboard_set_text(const std::string_view text) noexcept {
+  if (!std::in_range<int>(text.size()) || text.contains('\0')) {
+    return false;
+  }
+  const auto size = static_cast<int>(text.size());
+  const int length =
+    size ? MultiByteToWideChar(kCpUtf8, MB_ERR_INVALID_CHARS, text.data(), size, nullptr, 0) : 0;
+  if (size && !length) {
+    return false;
+  }
+
+  // 先准备完整的 UTF-16 数据，转换或分配失败时保留原剪贴板。
+  const SIZE_T bytes = (static_cast<SIZE_T>(length) + 1) * sizeof(wchar_t);
+  HGLOBAL memory = ::GlobalAlloc(GMEM_MOVEABLE, bytes);
+  if (!memory) {
+    return false;
+  }
+  auto *const wide = static_cast<wchar_t *>(::GlobalLock(memory));
+  if (!wide) {
+    ::GlobalFree(memory);
+    return false;
+  }
+  const bool converted =
+    !size
+    || MultiByteToWideChar(kCpUtf8, MB_ERR_INVALID_CHARS, text.data(), size, wide, length)
+         == length;
+  wide[length] = L'\0';
+  ::GlobalUnlock(memory);
+
+  // EmptyClipboard 会把所有权移交给 OpenClipboard 指定的窗口，不能传空句柄。
+  const HWND owner = ::GetActiveWindow();
+  if (!converted || !owner || !::OpenClipboard(owner)) {
+    ::GlobalFree(memory);
+    return false;
+  }
+  const bool ok = ::EmptyClipboard() && ::SetClipboardData(CF_UNICODETEXT, memory);
+  ::CloseClipboard();
+  if (!ok) {
+    ::GlobalFree(memory);
+  }
+  return ok;
+}
+
+/**
  * 读取环境变量并按 UTF-8 返回其值；不存在时返回空值。
  * 通过宽字符 API 避免 CRT 的 getenv 弃用警告。
  * @param name 环境变量名（UTF-8）

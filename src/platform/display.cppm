@@ -44,6 +44,15 @@ public:
   /** 连接是否仍然可用；显示服务断开后为假，事件循环应随之退出。 */
   [[nodiscard]] virtual bool is_alive() const noexcept = 0;
 
+  /**
+   * 由 UI 线程将文本交给系统剪贴板。
+   * @param text UTF-8 文本
+   * @return 系统接收成功时为真，未实现的后端返回假
+   */
+  [[nodiscard]] virtual bool clipboard_set_text(std::string_view text) noexcept {
+    return false;
+  }
+
   /** 当前平台是否支持同时创建多个顶层窗口。 */
   [[nodiscard]] virtual bool supports_multiple_windows() const noexcept {
     return true;

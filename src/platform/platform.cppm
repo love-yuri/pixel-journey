@@ -25,6 +25,14 @@ void set_default_display(Display *display) noexcept;
  */
 [[nodiscard]] Display *default_display() noexcept;
 
+/**
+ * 通过当前平台连接复制文本。
+ * @preview copyText
+ * @param text UTF-8 文本
+ * @return 写入成功时为真
+ */
+[[nodiscard]] bool clipboard_set_text(std::string_view text) noexcept;
+
 } // namespace yuri::platform
 
 namespace yuri::platform {
@@ -37,6 +45,11 @@ void set_default_display(Display *display) noexcept {
 
 Display *default_display() noexcept {
   return default_display_instance;
+}
+
+bool clipboard_set_text(const std::string_view text) noexcept {
+  auto *display = default_display();
+  return display && display->clipboard_set_text(text);
 }
 
 } // namespace yuri::platform

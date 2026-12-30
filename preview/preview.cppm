@@ -672,7 +672,7 @@ struct PreviewContext {
   }
 
   /** 执行元数据登记的命令预览动作。 */
-  void
+  Value
   run_command(const std::string &module, const std::string &name, const std::vector<Value> &args) {
     if (hasMetadata) {
       const auto &actions =
@@ -680,6 +680,14 @@ struct PreviewContext {
       if (actions.is_array()) {
         for (const auto &action : actions.array()) {
           const std::string type = action.get_string("type");
+          if (type == "copyText") {
+            // 预览仅模拟复制，避免预览中的脚本改写用户的剪贴板。
+            const bool valid = !args.empty() && args.front().kind == Value::Kind::String;
+            if (valid) {
+              log_event("已模拟复制文本");
+            }
+            return Value::from_bool(valid);
+          }
           const std::string target = action.get_string("name");
           auto cell = app_cell(module, target);
           if (type == "toggleState") {
@@ -706,9 +714,9 @@ struct PreviewContext {
             cell->set(std::move(value));
           }
         }
-        return;
       }
     }
+    return Value::null();
   }
 
   /** 打印事件日志。 */
@@ -956,8 +964,7 @@ Value eval_expr(const Json &expr, const std::shared_ptr<Env> &env, PreviewContex
       return Value::null();
     }
     if (kind == "command") {
-      ctx.run_command(call.get_string("module"), call.get_string("name"), args);
-      return Value::null();
+      return ctx.run_command(call.get_string("module"), call.get_string("name"), args);
     }
     return Value::null();
   }
@@ -2138,6 +2145,10 @@ public:
     if (!new_blocks->contains(root)) {
       ctx_.log_error(std::format("UI IR 中找不到根组件 {}", root));
       return false;
+    }
+    if (const auto *meta = ir.find("previewMetadata"); meta && meta->is_object()) {
+      ctx_.metadata = *meta;
+      ctx_.hasMetadata = true;
     }
     return install(std::move(*new_blocks), root, build);
   }
