@@ -25,7 +25,8 @@ Linux 配置时还需添加 `-DCMAKE_CXX_COMPILER=clang++`。Windows 使用对�
 
 在示例工程的 `examples/CMakeLists.txt` 中先显式
 `include("${YURI_SOURCE_DIR}/cmake/yuri-ui-views.cmake")`，再调用 `yuri_add_views(yuri_demo FILES app.vue)`，
-生成的 C++ 模块默认位于源码树的 `examples/generated/` 下。
+生成的视图模块默认位于项目根目录下的 `generated/cppm/`。手写 C++ 模块的导出声明位于
+`generated/types/`，可单独运行 `yuc types` 更新。两类文件都由 `yuc` 增量生成。
 修改组件后重新构建即可更新 demo，也可运行 `cmake --build build --target yuri_demo_watch` 持续生成源码。
 单独预览示例页面时可以直接使用 `yuc check` / `yuc watch --preview` 或 `yuri-ui-preview --ir`：
 

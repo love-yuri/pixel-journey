@@ -7,8 +7,8 @@
 #
 # 可选：
 #   ROOT <dir>          组件模块名和输出相对路径的根目录，默认为当前源码目录
-#   OUTPUT_DIRECTORY <dir>  生成源码目录，默认为 <ROOT>/generated
-#   METADATA <file>     原生组件/API 元数据，默认框架目录的 metadata/yuri-ui.json
+#   OUTPUT_DIRECTORY <dir>  生成源码目录，默认为项目根目录的 generated/cppm
+#   METADATA <file>     Vue 控件、SDK 和样式元数据
 #   YUC <yuc>           宿主机 yuc 可执行文件；未指定时使用缓存变量 YUC_EXECUTABLE 或 PATH
 #   SHORTHAND           兼容旧版脚本的 void 函数声明写法
 
@@ -22,7 +22,7 @@ function(yuri_add_views target)
     set(ARG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
   endif()
   if(NOT ARG_OUTPUT_DIRECTORY)
-    set(ARG_OUTPUT_DIRECTORY "${ARG_ROOT}/generated")
+    set(ARG_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/generated/cppm")
   endif()
   if(NOT ARG_METADATA)
     get_filename_component(
@@ -80,9 +80,17 @@ function(yuri_add_views target)
 
   # 配置时生成源码，首次打开项目时 IDE 和模块扫描器就能读到完整文件集。
   set(state "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${target}.views")
+  # depfile 追踪已知文件的改动，目录清单负责发现新增、删除或改名的模块。
+  get_filename_component(framework "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
+  foreach(source_root IN ITEMS "${PROJECT_SOURCE_DIR}/src" "${framework}/src")
+    file(GLOB_RECURSE native_files CONFIGURE_DEPENDS
+      "${source_root}/*.cppm" "${source_root}/*.ixx" "${source_root}/*.mpp"
+      "${source_root}/*.cpp" "${source_root}/*.cc" "${source_root}/*.cxx")
+  endforeach()
   set(script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/yuri-generate-views.cmake")
   set(arguments
     "-Dstate=${state}" "-Dtarget=${target}" "-Dout_dir=${out_dir}"
+    "-Dapp_src=${PROJECT_SOURCE_DIR}/src" "-Dframework_src=${framework}/src"
     "-Dyuc=${yuc_command}" "-Droot_dir=${root_dir}" "-Dmetadata=${metadata_file}"
     "-Dflags=${yuc_flags}" -P "${script}" -- ${abs_files}
   )
@@ -105,9 +113,24 @@ function(yuri_add_views target)
     list(APPEND all_outputs "${out_dir}/${relative}")
   endforeach()
 
+  set(type_files)
+  # 同一个项目的多个视图目标共享 C++ 声明，Ninja 只允许一个规则拥有该输出。
+  get_property(registered_types GLOBAL PROPERTY YUC_REGISTERED_TYPES)
+  string(JSON type_count LENGTH "${manifest}" typeFiles)
+  if(type_count GREATER 0)
+    math(EXPR type_last "${type_count} - 1")
+    foreach(i RANGE ${type_last})
+      string(JSON path GET "${manifest}" typeFiles ${i})
+      file(TO_CMAKE_PATH "${path}" path)
+      if(NOT path IN_LIST registered_types)
+        list(APPEND type_files "${path}")
+      endif()
+    endforeach()
+    set_property(GLOBAL APPEND PROPERTY YUC_REGISTERED_TYPES ${type_files})
+  endif()
   add_custom_command(
     OUTPUT "${plan}"
-    BYPRODUCTS ${all_outputs}
+    BYPRODUCTS ${all_outputs} ${type_files}
     COMMAND ${generate}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     DEPENDS "${script}" "${metadata_file}" "${yuc_command}"
@@ -128,7 +151,14 @@ function(yuri_add_views target)
   )
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${plan}")
 
-  target_sources(${target} PUBLIC FILE_SET CXX_MODULES TYPE CXX_MODULES
+  # 生成源码单独成组，避免和应用默认模块集的 src/ 形成嵌套 BASE_DIRS。
+  get_target_property(target_type ${target} TYPE)
+  set(visibility PUBLIC)
+  if(target_type STREQUAL "EXECUTABLE")
+    # 应用视图可导入目标的私有原生模块，无需向其他目标发布。
+    set(visibility PRIVATE)
+  endif()
+  target_sources(${target} ${visibility} FILE_SET yuri_generated_views TYPE CXX_MODULES
     BASE_DIRS "${out_dir}" FILES ${all_outputs}
   )
   set_property(TARGET ${target} PROPERTY CXX_SCAN_FOR_MODULES ON)

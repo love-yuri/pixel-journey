@@ -8,6 +8,7 @@
     "noEmit": true,
     "paths": {
       "yuri-ui": ["./types/yuri-ui.d.ts"],
+      "@yuri/*": ["./generated/types/yuri-*", "../../generated/types/yuri-*"],
       "@app/*": ["./generated/types/app-*", "../../generated/types/app-*"]
     }
   },

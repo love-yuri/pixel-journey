@@ -170,6 +170,5 @@
       "spacingUnit": 4,
       "utilities": ["flex", "flex-col", "flex-row", "flex-1", "items-center", "items-start", "items-end", "justify-center", "gap-*", "p-*", "px-*", "py-*", "w-*", "h-*", "rounded-*", "rounded-xl", "text-*", "bg-*", "overflow-*", "overflow-x-*", "overflow-y-*"]
     }
-  },
-  "modules": {}
+  }
 }
