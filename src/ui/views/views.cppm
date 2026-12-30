@@ -5,6 +5,7 @@
 export module yuri.ui.views;
 
 import std;
+import yuri.core;
 import yuri.graphics.types;
 import yuri.ui.core;
 import yuri.ui.components;
@@ -259,33 +260,79 @@ struct ButtonAppearance {
   std::optional<float> radius;               // 圆角
   std::optional<float> font_size;            // 字号
   std::optional<layout::Insets> padding;     // 内容内边距
+
+  bool operator==(const ButtonAppearance &) const = default;
+
+  /** 将当前覆盖值应用到四种按钮状态。 */
+  void apply_to(components::ButtonStyles &styles) const {
+    for (auto *style : { &styles.normal, &styles.hovered, &styles.pressed, &styles.disabled }) {
+      if (background) {
+        style->background = *background;
+      }
+      if (foreground) {
+        style->foreground = *foreground;
+      }
+      if (radius) {
+        style->radius = *radius;
+      }
+      if (font_size) {
+        style->font_size = *font_size;
+      }
+      if (padding) {
+        style->padding = *padding;
+      }
+    }
+  }
 };
 
 /** 将外观覆盖应用到按钮的四态样式。 */
-inline void apply_button_appearance(components::Button &button, const ButtonAppearance &appearance) {
+inline void
+apply_button_appearance(components::Button &button, const ButtonAppearance &appearance) {
   auto styles = button.style();
-  const auto apply = [&appearance](components::ButtonStyle &style) {
-    if (appearance.background) {
-      style.background = *appearance.background;
-    }
-    if (appearance.foreground) {
-      style.foreground = *appearance.foreground;
-    }
-    if (appearance.radius) {
-      style.radius = *appearance.radius;
-    }
-    if (appearance.font_size) {
-      style.font_size = *appearance.font_size;
-    }
-    if (appearance.padding) {
-      style.padding = *appearance.padding;
-    }
-  };
-  apply(styles.normal);
-  apply(styles.hovered);
-  apply(styles.pressed);
-  apply(styles.disabled);
+  appearance.apply_to(styles);
   button.set_style(styles);
+}
+
+/**
+ * 同一按钮的动态样式共用一次订阅。条件共享输入时只刷新一次，外观未变时保留布局缓存。
+ * @param button 接收样式的按钮
+ * @param conditions 按生成顺序去重后的条件
+ * @param resolve 按各字段的规则优先级计算最终覆盖值
+ */
+template <std::size_t N, typename Resolve>
+[[nodiscard]] Scope bind_button_appearance(
+  components::Button &button,
+  std::array<Expression<bool>, N> conditions,
+  Resolve resolve
+) {
+  std::vector<Dependency> dependencies;
+  std::array<std::function<bool()>, N> readers;
+  for (std::size_t i = 0; i < N; ++i) {
+    detail::merge_dependencies(dependencies, conditions[i].dependencies());
+    readers[i] = std::move(conditions[i]).reader();
+  }
+  Expression<ButtonAppearance> appearance(
+    [readers = std::move(readers), resolve = std::move(resolve)] {
+      std::array<bool, N> active;
+      for (std::size_t i = 0; i < N; ++i) {
+        active[i] = readers[i]();
+      }
+      return resolve(active);
+    },
+    std::move(dependencies)
+  );
+  return appearance.bind(
+    [&button,
+     previous = std::optional<ButtonAppearance> {}](const ButtonAppearance &value) mutable {
+      if (previous == value)
+        return;
+      previous = value;
+      // 从当前主题重新生成四态样式，取消某个类时不会残留旧的覆盖值。
+      button.set_style_override([value](components::ButtonStyles &styles, const auto &) {
+        value.apply_to(styles);
+      });
+    }
+  );
 }
 
 } // namespace yuri::ui::views

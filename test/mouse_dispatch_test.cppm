@@ -11,6 +11,7 @@ import yuri.ui.layout;
 import yuri.ui.dsl;
 import yuri.ui.render;
 import yuri.ui.runtime;
+import yuri.ui.theme;
 import yuri.ui.views;
 import yuri.platform;
 
@@ -3703,6 +3704,52 @@ void test_scroll_axes() {
   require_near(area->scroll_offset(), 0, "窗口增大后复位垂直偏移");
 }
 
+/** 共用输入的动态按钮样式只刷新一次，未命中的字段应当回退到当前主题。 */
+void test_button_appearance_binding() {
+  Property<int> page(0);
+  Property<bool> highlighted(false);
+  Button button("目录");
+  int calls = 0;
+  auto binding = views::bind_button_appearance(
+    button,
+    std::array { page == 1, page == 2, views::value_expression(highlighted.expression()) },
+    [&calls](const auto &active) {
+      ++calls;
+      views::ButtonAppearance result;
+      if (active[0]) {
+        result.background = 0xff001122u;
+        result.padding = layout::Insets(12.f);
+      }
+      if (active[1]) {
+        result.font_size = 24.f;
+      }
+      if (active[2]) {
+        result.background = 0xff334455u;
+      }
+      return result;
+    }
+  );
+  require(calls == 1, "挂载只回放一次");
+  button.update_layout();
+  page.set(3);
+  require(calls == 2 && !button.is_layout_dirty(), "相同外观跳过布局");
+  page.set(1);
+  require(calls == 3 && button.style().disabled.background == 0xff001122u, "共享输入只刷新一次");
+  highlighted.set(true);
+  require(button.style().hovered.background == 0xff334455u, "后匹配的规则覆盖前面的背景");
+  button.set_variant(ButtonVariant::Primary);
+  require(button.style().pressed.background == 0xff334455u, "切换变体保留覆盖值");
+  page.set(2);
+  highlighted.set(false);
+  const auto expected = make_button_styles(ButtonVariant::Primary, theme::theme());
+  require(button.style().normal.padding == expected.normal.padding, "撤销内边距覆盖");
+  require(button.style().hovered.background == expected.hovered.background, "恢复悬停背景");
+  require_near(button.style().pressed.font_size, 24.f, "保留生效的字号");
+  binding = Scope {};
+  page.set(1);
+  require(calls == 6, "释放绑定后断开全部订阅");
+}
+
 /** 下标主键允许原文重复，保留空行与末尾的换行。 */
 void test_indexed_lines() {
   Widget root;
@@ -4079,6 +4126,7 @@ constexpr std::array kTestCases {
   TestCase { "dsl_expressions", "属性表达式", test_dsl_expressions },
   TestCase { "dsl_member_slots", "组件成员槽", test_dsl_member_slots },
   TestCase { "dsl_branches", "条件分支", test_dsl_branches },
+  TestCase { "button_appearance_binding", "动态按钮样式", test_button_appearance_binding },
   TestCase { "dsl_lists", "列表同步", test_dsl_lists },
   TestCase { "dsl_lazy_column", "虚拟列表", test_dsl_lazy_column },
   TestCase { "dsl_overlays", "声明式浮层", test_dsl_overlays },
