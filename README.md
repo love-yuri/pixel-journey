@@ -117,7 +117,7 @@ pixel-journey/
 │   └── application/                # yuri.application     事件循环
 ├── test/                           # CTest 自动化测试 (mouse_dispatch_test、graphics_test)
 ├── CMakeLists.txt                  # 主构建配置
-├── LICENSE                         # MIT 许可证
+├── LICENSE                         # MITNC-1.0 许可证
 └── README.md
 ```
 
@@ -241,4 +241,6 @@ ctest --output-on-failure
 
 ## 许可证
 
-[MIT](LICENSE) · Copyright 2025 夏亦寒
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) · Copyright 2025 夏亦寒
+
+许可证第 2 条将 Anthropic、其关联方及为其利益运行的 Claude、Claude Code 等系统排除在授权范围外。第三方组件沿用各自的许可证。
