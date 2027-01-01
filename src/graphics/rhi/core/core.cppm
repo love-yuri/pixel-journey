@@ -152,6 +152,15 @@ public:
   /** 返回当前设备所实现的底层图形后端类型。 */
   [[nodiscard]] virtual BackendType backend_type() const noexcept = 0;
 
+  [[nodiscard]] bool supports_scene() const noexcept {
+    return backend_type() == BackendType::Direct3D11 || backend_type() == BackendType::OpenGLES3;
+  }
+
+  /** 在设备线程、两帧之间请求重建后端资源。供恢复与生命周期测试使用。 */
+  virtual bool request_recovery() {
+    return false;
+  }
+
   /** 返回当前设备使用的 GPU 适配器名称。 */
   [[nodiscard]] virtual std::string_view adapter_name() const noexcept {
     return {};

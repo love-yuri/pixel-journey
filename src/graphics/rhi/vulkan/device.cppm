@@ -1405,6 +1405,7 @@ void VulkanDeviceCore::record_draw_list(
   for (std::size_t index = 0; index < batches.size(); ++index) {
     const auto &batch = batches[index];
     switch (batch.kind) {
+      case BatchKind::QuadScene: break; // Vulkan 暂不提供三维场景能力，保留原 UI。
       case BatchKind::BeginLayer: {
         const Rect target_rect =
           Rect::make_wh(static_cast<float>(extent.width), static_cast<float>(extent.height));

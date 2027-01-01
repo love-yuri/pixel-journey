@@ -5,6 +5,7 @@
 export module yuri.graphics.rhi.dx11:device;
 
 import :shaders;
+import :scene_pass;
 import win32;
 import yuri.graphics.types;
 import yuri.graphics.text;
@@ -171,7 +172,9 @@ public:
     if (win32::failed(fence_->SetEventOnCompletion(value_, event_))) {
       return false;
     }
-    static_cast<void>(win32::WaitForSingleObject(event_, win32::kInfinite));
+    if (win32::WaitForSingleObject(event_, 2000) != 0 || fence_->GetCompletedValue() < value_) {
+      return false;
+    }
     waited_value_ = value_;
     return true;
   }
@@ -228,6 +231,10 @@ public:
   }
 
   /** 返回当前选中的 GPU 适配器名称（UTF-8）。 */
+  [[nodiscard]] bool removed() const noexcept {
+    return win32::failed(device_->GetDeviceRemovedReason());
+  }
+
   [[nodiscard]] std::string_view adapter_name() const noexcept {
     return adapter_name_;
   }
@@ -360,6 +367,7 @@ private:
   win32::ComPtr<win32::ID3D11BlendState> premul_blend_;     // 预乘 Alpha 混合状态
   win32::ComPtr<win32::ID3D11BlendState> opaque_blend_;     // 关闭混合（覆盖写入）状态
   win32::ComPtr<win32::ID3D11RasterizerState> rasterizer_;  // 无剔除实心光栅化状态
+  ScenePass scenes_;
   win32::ComPtr<win32::ID3D11DepthStencilState> depth_off_; // 关闭深度与模板测试状态
   win32::ComPtr<win32::ID3D11SamplerState> linear_sampler_; // 双线性无 mipmap 采样器
   win32::ComPtr<win32::ID3D11SamplerState> mipmap_sampler_; // 三线性带 mipmap 采样器
@@ -583,6 +591,19 @@ Dx11DeviceCore::Dx11DeviceCore() {
     );
   }
 
+  if (
+    win32::succeeded(
+      device_->QueryInterface(win32::iid_of<win32::ID3D11Device5>(), device5_.put_void())
+    )
+    && win32::succeeded(
+      context_->QueryInterface(win32::iid_of<win32::ID3D11DeviceContext4>(), context4_.put_void())
+    )
+  ) {
+    idle_fence_ = GpuFence(device5_.get());
+  } else {
+    device5_.reset();
+    context4_.reset();
+  }
   // 创建用于 wait_idle 的事件查询
   const win32::D3D11_QUERY_DESC event_desc { win32::D3D11_QUERY_EVENT, 0 };
   check_hr(device_->CreateQuery(&event_desc, idle_query_.put()), "创建 D3D11 同步查询");
@@ -1118,10 +1139,26 @@ void Dx11DeviceCore::record_draw_list(
   retire_unused_layers();
   sync_glyph_atlas();
 
+  scenes_.prepare(
+    device_.get(),
+    context_.get(),
+    premul_blend_.get(),
+    mipmap_sampler_.get(),
+    draw_list,
+    counters_,
+    [this](const ImagePtr &img) {
+      return ensure_image_texture(img);
+    }
+  );
   const auto batches = draw_list.batches();
+  // 图片和渐变色标共用纹理缓存，上传和绑定必须使用同一判断。
+  const auto has_image = [](const DrawBatch &batch) noexcept {
+    return (batch.kind == BatchKind::QuadImage || batch.kind == BatchKind::QuadGradient)
+           && batch.image != nullptr;
+  };
   std::size_t layer_begin_count = 0;
   for (const auto &batch : batches) {
-    if ((batch.kind == BatchKind::QuadImage || batch.kind == BatchKind::QuadGradient) && batch.image) {
+    if (has_image(batch)) {
       static_cast<void>(ensure_image_texture(batch.image));
     } else if (batch.kind == BatchKind::BeginLayer) {
       ++layer_begin_count;
@@ -1366,10 +1403,12 @@ void Dx11DeviceCore::record_draw_list(
           quad_vb_bound = true;
           mesh_vb_bound = false;
         }
-        const bool is_image = (batch.kind == BatchKind::QuadImage && batch.image != nullptr);
-        const bool has_image = ((batch.kind == BatchKind::QuadImage || batch.kind == BatchKind::QuadGradient) && batch.image != nullptr);
         win32::ID3D11ShaderResourceView *const target_srv =
-          has_image ? images_.at(batch.image->id()).srv.get() : atlas_srv_.get();
+          batch.scene_frame ? scenes_.view(batch) :
+          has_image(batch)  ? images_.at(batch.image->id()).srv.get() :
+                              atlas_srv_.get();
+        // 只有普通图片使用 mipmap，渐变色标和场景纹理保持线性采样。
+        const bool is_image = batch.kind == BatchKind::QuadImage && batch.image != nullptr;
         win32::ID3D11SamplerState *const target_sampler =
           is_image ? mipmap_sampler_.get() : linear_sampler_.get();
         if (bound_sampler != target_sampler) {
@@ -1409,7 +1448,7 @@ void Dx11DeviceCore::record_draw_list(
 }
 
 void Dx11DeviceCore::wait_idle() {
-  if (!context_) {
+  if (!context_ || removed()) {
     return;
   }
   if (idle_fence_.is_valid()) {
@@ -1426,6 +1465,9 @@ void Dx11DeviceCore::wait_idle() {
   context_->Flush();
   win32::BOOL done = win32::kFalse;
   while (context_->GetData(idle_query_.get(), &done, sizeof(done), 0) == win32::kSFalse) {
+    if (removed()) {
+      return;
+    }
     std::this_thread::yield();
   }
 }

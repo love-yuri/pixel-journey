@@ -136,7 +136,7 @@ Dx11OffscreenTarget::~Dx11OffscreenTarget() {
 }
 
 void Dx11OffscreenTarget::wait_slot(OffscreenSlot &slot) const {
-  if (!slot.submitted) {
+  if (!slot.submitted || core_.removed()) {
     return;
   }
   slot.submitted = false;
@@ -146,7 +146,7 @@ void Dx11OffscreenTarget::wait_slot(OffscreenSlot &slot) const {
   win32::BOOL done = win32::kFalse;
   // 首次查询允许冲刷命令队列，后续轮询不再重复冲刷
   win32::HRESULT hr = ctx->GetData(slot.fence_query.get(), &done, sizeof(done), 0);
-  while (hr == win32::kSFalse) {
+  while (hr == win32::kSFalse && !core_.removed()) {
     std::this_thread::yield();
     hr = ctx->GetData(
       slot.fence_query.get(), &done, sizeof(done), win32::D3D11_ASYNC_GETDATA_DONOTFLUSH
@@ -155,7 +155,7 @@ void Dx11OffscreenTarget::wait_slot(OffscreenSlot &slot) const {
 }
 
 std::optional<float> Dx11OffscreenTarget::take_slot_gpu_ms(OffscreenSlot &slot) const {
-  if (!slot.query_pending) {
+  if (!slot.query_pending || core_.removed()) {
     return std::nullopt;
   }
   slot.query_pending = false;

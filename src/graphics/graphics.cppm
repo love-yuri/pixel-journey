@@ -5,6 +5,7 @@
 export module yuri.graphics;
 
 export import yuri.graphics.types;
+export import yuri.graphics.scene;
 export import yuri.graphics.geometry;
 export import yuri.graphics.text;
 export import yuri.graphics.canvas;

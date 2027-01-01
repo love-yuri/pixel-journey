@@ -829,6 +829,7 @@ get_environment_variable(const std::string_view name) noexcept {
 using ::ID3D11Asynchronous;
 using ::ID3D11BlendState;
 using ::ID3D11Buffer;
+using ::ID3D11DepthStencilView;
 using ::ID3D11DepthStencilState;
 using ::ID3D11Device;
 using ::ID3D11DeviceContext;
@@ -914,6 +915,14 @@ using ::DXGI_SWAP_EFFECT;
 
 // 常用枚举值直接引入 win32 命名空间
 using ::D3D11_ASYNC_GETDATA_DONOTFLUSH;
+using ::D3D11_BIND_DEPTH_STENCIL;
+using ::D3D11_BIND_INDEX_BUFFER;
+using ::D3D11_CLEAR_DEPTH;
+using ::D3D11_DEPTH_WRITE_MASK_ALL;
+using ::D3D11_DEPTH_WRITE_MASK_ZERO;
+using ::D3D11_COMPARISON_LESS_EQUAL;
+using ::DXGI_FORMAT_D24_UNORM_S8_UINT;
+using ::DXGI_FORMAT_R32G32B32_FLOAT;
 using ::D3D11_BIND_CONSTANT_BUFFER;
 using ::D3D11_BIND_RENDER_TARGET;
 using ::D3D11_BIND_SHADER_RESOURCE;

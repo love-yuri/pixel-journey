@@ -3,6 +3,120 @@ export module yuri.graphics.rhi.gles:shaders;
 
 namespace yuri::graphics::rhi::gles::shaders {
 
+constexpr char kSceneVertGlsl[] = R"glsl(#version 300 es
+precision highp float;
+uniform vec4 u[8];
+layout(location=0) in vec3 pos;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec4 color;
+layout(location=3) in vec4 surface;
+layout(location=4) in vec2 uv;
+layout(location=5) in vec4 ax;
+layout(location=6) in vec4 ay;
+layout(location=7) in vec4 az;
+layout(location=8) in vec4 tint;
+layout(location=9) in vec4 channels;
+out vec3 v_world;
+out vec3 v_norm;
+out vec4 v_col;
+out vec4 v_surf;
+out vec3 v_tex;
+void main() {
+  vec3 p = vec3(ax.w,ay.w,az.w) + ax.xyz*pos.x + ay.xyz*pos.y + az.xyz*pos.z;
+  vec3 v = p - u[0].xyz;
+  float z = dot(v,u[3].xyz);
+  vec4 clipPos = vec4(dot(v,u[1].xyz)*u[1].w + z*u[4].x,
+                          dot(v,u[2].xyz)*u[2].w + z*u[4].y, z*u[4].z+u[4].w,z);
+  v_world = p;
+  v_norm = normalize(ax.xyz*(normal.x/max(dot(ax.xyz,ax.xyz),0.000001))
+                   + ay.xyz*(normal.y/max(dot(ay.xyz,ay.xyz),0.000001))
+                   + az.xyz*(normal.z/max(dot(az.xyz,az.xyz),0.000001)));
+  v_col = color * tint;
+  v_surf = surface;
+  v_tex = vec3(uv,channels.w);
+  if (surface.w >= 3.5 && surface.w < 6.5) {
+    v_surf.z *= surface.w < 4.5 ? channels.x : (surface.w < 5.5 ? channels.y : channels.z);
+  }
+  gl_Position = vec4(clipPos.x,-clipPos.y,clipPos.z*2.0-clipPos.w,clipPos.w);
+}
+)glsl";
+
+constexpr char kSceneFragGlsl[] = R"glsl(#version 300 es
+precision highp float;
+uniform vec4 u[8];
+uniform highp sampler2D baseColor;
+in vec3 v_world;
+in vec3 v_norm;
+in vec4 v_col;
+in vec4 v_surf;
+in vec3 v_tex;
+out vec4 resultColor;
+void main() {
+  vec4 base = v_col;
+  float cut = v_tex.z;
+  if (cut >= 2.0) {
+    vec4 mapColor = texture(baseColor,v_tex.xy);
+    base *= vec4(mapColor.rgb/max(mapColor.a,0.0001),mapColor.a);
+    cut -= 2.0;
+  }
+  if (cut > 0.0 && base.a < cut) discard;
+  float mode = v_surf.w;
+  vec3 view = u[0].xyz - v_world;
+  float dist = length(view);
+  vec3 V = view / max(dist,0.001);
+  float fog = smoothstep(u[7].x,u[7].y,dist);
+  vec3 rgb = base.rgb;
+  if (mode > 1.5 && mode < 2.5) {
+    vec2 q = abs(v_tex.xy*2.0-1.0);
+    vec2 q2 = q*q;
+    base.a *= 1.0-smoothstep(0.03,1.0,dot(q2,q2));
+    base.a *= 1.0-fog;
+  } else if (mode > 2.5 && mode < 3.5) {
+    fog=max(fog,smoothstep(u[7].x,u[7].x+34.0,dist));
+    float pool = exp(-0.014*dot(v_world.xz,v_world.xz));
+    float sheen = pow(max(0.0,1.0-abs(V.y)),3.0);
+    rgb += pool * vec3(0.018,0.032,0.050) + sheen*vec3(0.025,0.037,0.055);
+  } else if (mode > 6.5) {
+    vec3 N = normalize(v_norm);
+    vec3 R = reflect(-V,N);
+    float fresnel = 0.065 + 0.60*pow(1.0-clamp(dot(N,V),0.0,1.0),4.0);
+    float sky = smoothstep(0.03,0.90,R.y);
+    float pane = 1.0-smoothstep(0.02,0.35,abs(R.y+0.16*R.x-0.57));
+    float high = smoothstep(0.60,1.0,R.y);
+    float softbox = pow(max(dot(R,vec3(-0.38,0.87,0.31)),0.0),24.0);
+    vec3 reflected = vec3(0.39,0.52,0.69)*(0.26 + 0.75*sky + 0.44*pane);
+    rgb = base.rgb*(1.0-fresnel) + reflected*fresnel + vec3(0.87,0.91,1.0)*(0.12*softbox + 0.06*pane);
+    rgb += vec3(0.93,0.93,0.94)*(0.29*high + 0.055*smoothstep(-0.23,0.26,R.y));
+  } else if (mode < 0.5 || mode > 3.5) {
+    vec3 N = normalize(v_norm);
+    vec3 L = u[5].xyz;
+    float diffuse = clamp(dot(N,L)*0.78+0.22,0.0,1.0);
+    float sky = clamp(N.y*0.5+0.5,0.0,1.0);
+    float rough = clamp(v_surf.x,0.04,1.0);
+    float metal = v_surf.y;
+    vec3 albedo = rgb*rgb;
+    float ndv = clamp(dot(N,V),0.0,1.0);
+    float rim = pow(1.0-ndv,3.0);
+    float ndh = max(0.0,dot(N,normalize(V+L)));
+    float spec = pow(ndh,mix(160.0,5.0,rough*rough));
+    float refl = reflect(-V,N).y;
+    float windowBand = smoothstep(-0.08,0.08,refl)*(1.0-smoothstep(0.1,0.48,refl));
+    float gloss = (1.0-rough)*(1.0-rough);
+    vec3 ambient = mix(vec3(0.43,0.47,0.60),vec3(1.06,1.07,1.16),sky);
+    vec3 lit = albedo*(ambient*u[5].w + vec3(0.48,0.46,0.44)*diffuse);
+    lit += (0.015 + gloss*0.63)*spec*mix(vec3(1.0,1.0,1.0),albedo,metal*0.6);
+    lit += vec3(0.80,0.91,1.0)*(rim*(0.027+gloss*0.33)+windowBand*gloss*0.21);
+    float stripLight = smoothstep(0.32,0.80,refl) * (1.0-smoothstep(0.81,0.97,refl));
+    lit += vec3(0.78,0.90,1.0) * gloss*(0.40*stripLight+0.15*sky*sky*sky*rim);
+    lit += albedo * v_surf.z;
+    rgb = sqrt(max(lit,vec3(0.0,0.0,0.0)));
+  }
+  if (mode > 0.5 && mode < 1.5) fog=max(fog,smoothstep(u[7].x+3.0,u[7].x+31.0,dist));
+  rgb = mix(rgb,u[6].rgb,fog);
+  resultColor = vec4(clamp(rgb,0.0,1.0)*base.a,base.a);
+}
+)glsl";
+
 constexpr char kQuadVertGlsl[] = R"glsl(#version 300 es
 precision highp float;
 precision highp int;

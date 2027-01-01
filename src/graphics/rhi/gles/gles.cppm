@@ -11,6 +11,7 @@ export module yuri.graphics.rhi.gles;
 
 import std;
 export import :shaders;
+export import :scene_pass;
 import yuri.graphics.rhi.core;
 import yuri.graphics.types;
 import yuri.graphics.text;
@@ -141,6 +142,7 @@ private:
     Rect bounds;            // 裁剪后的图层边界
   };
 
+  ScenePass scenes_;
   GLuint quad_ = 0, mesh_ = 0, blur_ = 0; // 绘制管线
   GLuint external_ = 0;                   // 可选的外部纹理管线
   GLint external_view_ = -1, texture_matrix_ = -1;
@@ -422,6 +424,9 @@ void Renderer::blur(Layer &layer, const float sigma) {
 void Renderer::draw(const Target &target, const DrawList &list, profiling::FrameCounters &stats) {
   counters_ = {};
   sync_textures();
+  scenes_.prepare(list, counters_, link_program, [this](const ImagePtr &image) {
+    return image_texture(image);
+  });
   const auto instances = list.quads();
   const auto vertices = list.mesh_vertices();
   counters_.quad_count = instances.size();
@@ -499,6 +504,9 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
       }
       case BatchKind::EndLayer:
         if (depth) finish();
+        break;
+      case BatchKind::QuadScene:
+        quads(buffers_[0], batch.first, batch.count, scenes_.texture(batch));
         break;
       case BatchKind::Mesh:
         glBindVertexArray(vaos_[1]);
@@ -644,7 +652,7 @@ public:
     ANativeWindow_release(window_);
   }
 
-  /** ???????????????????? */
+  /** 根据原生窗口尺寸重建表面，保留可用的上下文。 */
   void recreate(const std::uint32_t w, const std::uint32_t h) override {
     width_ = w ? w : ANativeWindow_getWidth(window_);
     height_ = h ? h : ANativeWindow_getHeight(window_);
@@ -658,7 +666,7 @@ public:
     pending_interval_ = true;
   }
 
-  /** ???????????? */
+  /** 绑定窗口表面。 */
   Canvas *begin_frame(bool) override {
     if (!surface_ || !ctx_->activate(surface_)) {
       release();
@@ -672,7 +680,7 @@ public:
     return &canvas_;
   }
 
-  /** ?????????????????? */
+  /** 合成画布内容并呈现，丢失上下文时请求重建。 */
   bool end_frame(bool) override {
     if (!surface_ || !ctx_->activate(surface_)) {
       release();
@@ -855,6 +863,11 @@ public:
 
   BackendType backend_type() const noexcept override {
     return BackendType::OpenGLES3;
+  }
+
+  bool request_recovery() override {
+    ctx_->reset();
+    return true;
   }
 
   std::string_view adapter_name() const noexcept override {

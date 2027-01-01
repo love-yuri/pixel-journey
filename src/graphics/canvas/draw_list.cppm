@@ -5,6 +5,7 @@
 export module yuri.graphics.canvas:draw_list;
 
 import yuri.graphics.types;
+import yuri.graphics.scene;
 import std;
 
 export namespace yuri::graphics {
@@ -117,6 +118,7 @@ static_assert(sizeof(PathVertex) == 48, "PathVertex 必须精确为 48 字节以
 /** 绘制批次类型。 */
 enum class BatchKind : std::uint8_t {
   QuadAtlas,  // SDF 形状与 R8 字形图集（默认单次合批）
+  QuadScene,  // 在当前设备预先渲染的三维场景，按原提交顺序采样
   QuadImage,  // 绑定指定 RGBA8 纹理图片的批次
   QuadGradient, // 绑定线性渐变色标查找表的实例批次
   Mesh,       // 抗锯齿填充三角形网格
@@ -136,6 +138,7 @@ struct DrawBatch {
   float alpha = 1.0f;                    // 图层整体不透明度
   float clip_radius = 0.0f;              // 图层合成时的最大圆角裁剪半径（像素）
   std::uint32_t clip_flags = 0;          // 图层合成时的四角相对圆角半径
+  scene::FramePtr scene_frame {};
   ImagePtr image {};                     // QuadImage 批次引用的图片对象
 };
 
@@ -267,6 +270,18 @@ public:
         DrawBatch { .kind = BatchKind::QuadGradient, .first = index, .count = 1, .image = lut }
       );
     }
+  }
+
+  void push_scene_quad(const QuadInstance &quad, const scene::FramePtr &frame, Rect mapped) {
+    const auto index = static_cast<std::uint32_t>(quads_.size());
+    quads_.push_back(quad);
+    batches_.push_back(
+      { .kind = BatchKind::QuadScene,
+        .first = index,
+        .count = 1,
+        .bounds = mapped,
+        .scene_frame = frame }
+    );
   }
 
   /**

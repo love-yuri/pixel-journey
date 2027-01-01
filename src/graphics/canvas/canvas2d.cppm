@@ -5,6 +5,7 @@
 export module yuri.graphics.canvas:canvas;
 
 import :draw_list;
+import yuri.graphics.scene;
 import yuri.graphics.types;
 import yuri.graphics.text;
 import yuri.graphics.geometry;
@@ -182,6 +183,9 @@ public:
     std::span<const GradientStop> stops,
     float opacity = 1.0f
   );
+
+  /** 在 UI 中绘制独立的 GPU 三维目标，尺寸取映射到设备像素后的矩形。 */
+  void draw_scene(const scene::FramePtr &frame, const Rect &dst, float opacity = 1.f);
 
   /** 在目标矩形绘制栅格图像。 */
   void draw_image_rect(const ImagePtr &image, const Rect &dst, float opacity = 1.0f);
@@ -1051,6 +1055,23 @@ void Canvas::draw_linear_gradient(
   quad.radius_stroke = pack_radius_stroke(radius, 0.0f);
   quad.type_clip = pack_type_clip(PrimitiveType::LinearGradient, max_clip_radius());
   draw_list_.push_gradient_quad(quad, lut);
+}
+
+void Canvas::draw_scene(const scene::FramePtr &frame, const Rect &dst, const float opacity) {
+  if (!frame || dst.is_empty()) {
+    return;
+  }
+  const Rect mapped = current_.matrix.map_rect(dst);
+  const float alpha = std::clamp(opacity * current_.opacity, 0.f, 1.f);
+  if (mapped.intersect(current_.clip_rect).is_empty() || !(alpha > 0.f)) {
+    return;
+  }
+  QuadInstance quad { .bounds = { mapped.left, mapped.top, mapped.right, mapped.bottom },
+                      .uv_rect = { 0, 0, 1, 1 },
+                      .color = with_alpha_f(colors::white, alpha),
+                      .type_clip = pack_type_clip(PrimitiveType::Image, max_clip_radius()) };
+  fill_clip(quad);
+  draw_list_.push_scene_quad(quad, frame, mapped);
 }
 
 void Canvas::draw_image_rect(const ImagePtr &image, const Rect &dst, const float opacity) {
