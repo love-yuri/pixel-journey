@@ -116,7 +116,8 @@ public:
              Widget &parent
            ) mutable {
       auto *host = new Widget(&parent);
-      host->set_layout(new layout::VBoxLayout());
+      // 条件本身不引入主轴。让当前分支按照父容器分配的区域排版，避免 flex: 0 的滚动视口高度归零。
+      host->set_layout(new layout::LayersLayout());
       props.apply(*host);
       host->events().append(source.bind(
         [cases, host, keep, active = cases->size(), pages = std::vector<Widget *>(cases->size())](

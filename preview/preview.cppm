@@ -2116,15 +2116,22 @@ private:
     if (!axis.empty()) {
       viewport = new ui::components::ScrollArea(parent);
       using ui::components::ScrollAxes;
-      viewport->set_axes(axis == "x" ? ScrollAxes::Horizontal :
-                         axis == "both" ? ScrollAxes::Both : ScrollAxes::Vertical);
+      viewport->set_axes(
+        axis == "x"    ? ScrollAxes::Horizontal :
+        axis == "both" ? ScrollAxes::Both :
+                         ScrollAxes::Vertical
+      );
       parent = viewport;
     }
     Widget *const outer =
       needs_border ? static_cast<Widget *>(new ui::components::Border(parent)) : new Widget(parent);
     Widget *const box = needs_border ? new Widget(outer) : outer;
     ui::layout::Layout<Widget> *layout = nullptr;
-    if (direction == "row") {
+    if (node.get_string("sourceTag") == "Layers") {
+      layout = new ui::layout::LayersLayout();
+      box->set_layout(layout);
+      layout->set_padding(padding);
+    } else if (direction == "row") {
       auto horizontal = ui::layout::HorizontalAlignment::Stretch;
       if (justify == "center") {
         horizontal = ui::layout::HorizontalAlignment::Center;
@@ -2511,7 +2518,7 @@ private:
     const std::shared_ptr<EffectGroup> &group
   ) {
     auto *const host = new Widget(parent);
-    host->set_layout(new ui::layout::VBoxLayout());
+    host->set_layout(new ui::layout::LayersLayout());
     host->set_flex(0.f);
     const auto &branch = node.at("branch");
     const Json cases = branch.at("cases");
