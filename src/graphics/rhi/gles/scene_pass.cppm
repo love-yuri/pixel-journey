@@ -1,6 +1,8 @@
 // GLES 3.1 的离屏场景。对象只属于一个 EGL 上下文，不跨 generation 删除旧句柄。
 module;
+#include <EGL/egl.h>
 #include <GLES3/gl31.h>
+#include <GLES2/gl2ext.h>
 #include <android/log.h>
 #include <cstddef>
 export module yuri.graphics.rhi.gles:scene_pass;
@@ -15,6 +17,12 @@ import yuri.profiling;
 namespace yuri::graphics::rhi::gles {
 
 class ScenePass {
+  /** 当前上下文中可选的直接多重采样纹理入口。 */
+  struct Multisample {
+    PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC texture = nullptr; // 颜色纹理
+    PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC storage = nullptr;  // 多采样深度
+  };
+
   struct Target {
     GLuint resolved = 0, draw = 0, texture = 0;
     GLuint color = 0, depth = 0;
@@ -33,11 +41,15 @@ class ScenePass {
       *this = {};
     }
 
-    bool attach(GLuint &buffer, GLenum type, GLenum format) {
+    bool attach(GLuint &buffer, GLenum type, GLenum format, const Multisample *ext = nullptr) {
       glGenRenderbuffers(1, &buffer);
       glBindRenderbuffer(GL_RENDERBUFFER, buffer);
       if (samples > 1) {
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, format, w, h);
+        if (ext) {
+          ext->storage(GL_RENDERBUFFER, samples, format, w, h);
+        } else {
+          glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, format, w, h);
+        }
         GLint actual = 0;
         glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_SAMPLES, &actual);
         if (actual != samples) {
@@ -50,7 +62,7 @@ class ScenePass {
       return glGetError() == GL_NO_ERROR;
     }
 
-    bool allocate(int count, GLenum depth_format) {
+    bool allocate(int count, GLenum depth_format, const Multisample *ext) {
       samples = count;
       glGenTextures(1, &texture);
       glBindTexture(GL_TEXTURE_2D, texture);
@@ -61,6 +73,21 @@ class ScenePass {
       glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
       glGenFramebuffers(1, &resolved);
       glBindFramebuffer(GL_FRAMEBUFFER, resolved);
+      if (ext) {
+        // 驱动可能将 2 倍采样向上取整，颜色与深度都必须满足本次采样预算。
+        draw = resolved;
+        ext->texture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0, count);
+        GLint actual = 0;
+        glGetFramebufferAttachmentParameteriv(
+          GL_FRAMEBUFFER,
+          GL_COLOR_ATTACHMENT0,
+          GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_SAMPLES_EXT,
+          &actual
+        );
+        return glGetError() == GL_NO_ERROR && actual == count
+               && attach(depth, GL_DEPTH_ATTACHMENT, depth_format, ext)
+               && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+      }
       glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
       if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         return false;
@@ -78,7 +105,7 @@ class ScenePass {
              && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     }
 
-    void resize(int width, int height, unsigned budget, int limit) {
+    void resize(int width, int height, unsigned budget, int limit, const Multisample &ext) {
       if (w == width && h == height && requested == budget && resolved) {
         return;
       }
@@ -86,18 +113,34 @@ class ScenePass {
         if (n > limit || (n > 1 && unsigned(n) > budget)) {
           continue;
         }
-        for (GLenum format : { GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT16 }) {
-          Target next;
-          next.w = width;
-          next.h = height;
-          next.requested = budget;
-          if (next.allocate(n, format)) {
-            release();
-            *this = std::move(next);
-            return;
+        for (const bool direct : { true, false }) {
+          if (direct && (n == 1 || !ext.texture || !ext.storage)) {
+            continue;
           }
-          next.release();
-          glGetError(); // 清除当前候选格式的错误，再尝试较低规格。
+          for (GLenum format : { GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT16 }) {
+            Target next;
+            next.w = width;
+            next.h = height;
+            next.requested = budget;
+            if (next.allocate(n, format, direct ? &ext : nullptr)) {
+              if (!resolved || samples != n || (draw == resolved) != (next.draw == next.resolved)) {
+                __android_log_print(
+                  ANDROID_LOG_INFO,
+                  "YuriGLES",
+                  "Scene MSAA %d, resolve=%s",
+                  n,
+                  direct ? "implicit" :
+                  n > 1  ? "blit" :
+                           "none"
+                );
+              }
+              release();
+              *this = std::move(next);
+              return;
+            }
+            next.release();
+            glGetError(); // 不让失败的扩展探测影响标准 GLES 附件。
+          }
         }
       }
       throw std::runtime_error("GLES 三维颜色/深度附件不可用");
@@ -179,6 +222,7 @@ class ScenePass {
   std::unordered_map<const DrawBatch *, GLuint> views_;
   std::unordered_map<const scene::Mesh *, Geometry> meshes_;
   std::vector<Geometry> spare_; // 同一上下文内回收的动态网格对象
+  Multisample msaa_;            // 不跨上下文缓存扩展入口
   scene::Prepared work_;
   std::vector<scene::Instance> uploaded_; // 实例缓冲中的实际内容，按本上下文共享的缓冲比较
   GLuint program_ = 0, instances_ = 0;
@@ -332,12 +376,14 @@ class ScenePass {
       );
       first += g->instances.size();
     }
-    if (t.samples > 1) {
+    // 直接采样纹理在离开绘制目标时隐式解析，绝不能丢弃其颜色附件。
+    const bool blit = t.draw != t.resolved;
+    if (blit) {
       glBindFramebuffer(GL_DRAW_FRAMEBUFFER, t.resolved);
       glBlitFramebuffer(0, 0, t.w, t.h, 0, 0, t.w, t.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
     constexpr GLenum attachments[] { GL_DEPTH_ATTACHMENT, GL_COLOR_ATTACHMENT0 };
-    glInvalidateFramebuffer(GL_READ_FRAMEBUFFER, t.samples > 1 ? 2 : 1, attachments);
+    glInvalidateFramebuffer(GL_READ_FRAMEBUFFER, blit ? 2 : 1, attachments);
     glBindVertexArray(0);
     glDepthMask(GL_TRUE);
     glDisable(GL_DEPTH_TEST);
@@ -347,6 +393,16 @@ class ScenePass {
   }
 
 public:
+  /** 为已声明多采样纹理扩展的当前 EGL 上下文加载入口。 */
+  void load_msaa_extension() {
+    msaa_.texture = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC>(
+      eglGetProcAddress("glFramebufferTexture2DMultisampleEXT")
+    );
+    msaa_.storage = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC>(
+      eglGetProcAddress("glRenderbufferStorageMultisampleEXT")
+    );
+  }
+
   template <typename Lookup>
   void prepare(
     const DrawList &list,
@@ -378,7 +434,7 @@ public:
         slots_.emplace_back();
       }
       auto &t = slots_[used++];
-      t.resize(w, h, f->samples, max_samples_);
+      t.resize(w, h, f->samples, max_samples_, msaa_);
       if (t.rendered.lock() != f) {
         paint(t, *f, lookup);
         t.rendered = f;

@@ -199,11 +199,20 @@ private:
 Renderer::Renderer() {
   using namespace shaders;
   quad_ = link_program(kQuadVertGlsl, kQuadFragGlsl);
+  bool direct = false;
   GLint extensions = 0;
   glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
   for (GLint i = 0; i < extensions; ++i) {
     const auto *name = reinterpret_cast<const char *>(glGetStringi(GL_EXTENSIONS, i));
-    if (!name || std::string_view(name) != "GL_OES_EGL_image_external_essl3") continue;
+    if (!name) {
+      continue;
+    }
+    if (std::string_view(name) == "GL_EXT_multisampled_render_to_texture") {
+      direct = true;
+    }
+    if (std::string_view(name) != "GL_OES_EGL_image_external_essl3") {
+      continue;
+    }
     try {
       std::string fragment(kQuadFragGlsl);
       fragment.insert(fragment.find('\n') + 1, "#define EXTERNAL_IMAGE 1\n");
@@ -214,7 +223,6 @@ Renderer::Renderer() {
     } catch (const std::runtime_error &) {
       // link_program 已记录驱动诊断。保留正常的桌面管线。
     }
-    break;
   }
   mesh_ = link_program(kMeshVertGlsl, kMeshFragGlsl);
   blur_ = link_program(kBlurVertGlsl, kBlurFragGlsl);
@@ -250,6 +258,12 @@ Renderer::Renderer() {
   if (const auto error = glGetError(); error != GL_NO_ERROR) {
     throw std::runtime_error(std::format("GLES 3.1 顶点布局初始化失败，GL 错误 {:#x}", error));
   }
+  if (direct) {
+    scenes_.load_msaa_extension();
+  }
+  __android_log_print(
+    ANDROID_LOG_INFO, "YuriGLES", "GLES 3.1 vertex binding, MSAA texture extension=%d", direct
+  );
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glEnable(GL_BLEND);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
