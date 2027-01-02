@@ -7,6 +7,7 @@ export module yuri.graphics.rhi.dx11:offscreen;
 import :device;
 import win32;
 import yuri.graphics.rhi.core;
+import yuri.graphics.types;
 import yuri.graphics.canvas;
 import std;
 
@@ -52,6 +53,8 @@ public:
   [[nodiscard]] float take_gpu_frame_ms() noexcept override;
 
 private:
+  [[nodiscard]] ImagePtr detach_texture() override;
+
   /** 单个离屏帧槽位持有的纹理、RTV、完成事件查询与 GPU 时间戳查询。 */
   struct OffscreenSlot {
     win32::ComPtr<win32::ID3D11Texture2D> texture;    // 离屏 BGRA8 渲染目标纹理
@@ -111,6 +114,10 @@ Dx11OffscreenTarget::Dx11OffscreenTarget(
   tex_desc.SampleDesc.Count = 1;
   tex_desc.Usage = win32::D3D11_USAGE_DEFAULT;
   tex_desc.BindFlags = win32::D3D11_BIND_RENDER_TARGET;
+  // 单帧快照可直接转交给下一次绘制，多缓冲基准目标保持原来的绑定方式。
+  if (slot_count == 1) {
+    tex_desc.BindFlags |= win32::D3D11_BIND_SHADER_RESOURCE;
+  }
 
   const win32::D3D11_QUERY_DESC event_desc { win32::D3D11_QUERY_EVENT, 0 };
   const win32::D3D11_QUERY_DESC disjoint_desc { win32::D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
@@ -242,6 +249,19 @@ void Dx11OffscreenTarget::wait_idle() {
       gpu_frame_ms_ = *ms;
     }
   }
+}
+
+ImagePtr Dx11OffscreenTarget::detach_texture() {
+  if (!has_submitted_ || frame_active_ || slots_.size() != 1 || core_.removed()) {
+    return {};
+  }
+  auto &slot = slots_.front();
+  auto image = core_.retain_snapshot(slot.texture, width_, height_);
+  // 纹理由设备缓存保活，下一帧在同一命令流中采样，无需阻塞 UI 线程等待 GPU。
+  if (image && !slot.query_pending) {
+    slot.submitted = false;
+  }
+  return image;
 }
 
 void Dx11OffscreenTarget::ensure_readback_texture() {

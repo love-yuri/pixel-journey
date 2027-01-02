@@ -585,6 +585,36 @@ void test_alpha_layer() {
   require(surface.pixel(24, 6) == 0xFFFFFFFFu, "图层外的绘制不受影响");
 }
 
+/** 快照接管原离屏目标后仍可采样，BGRA 采样颜色和方向需与 CPU 读回一致。 */
+void test_texture_snapshot() {
+  const auto capture = [](Color base, unsigned slots) {
+    auto target = rhi::default_device().create_offscreen_target(90, 40, slots);
+    auto *c = target->begin_frame();
+    c->clear(base);
+    Paint p;
+    p.set_color(colors::blue);
+    c->draw_rect(Rect::make_xywh(0, 0, 30, 16), p);
+    target->submit(false);
+    return rhi::OffscreenTarget::into_texture(std::move(target));
+  };
+  auto first = capture(colors::red, 1);
+  auto second = capture(colors::white, 2);
+  require(first && second, "单帧和多缓冲快照均可绘制");
+  Surface surface(180, 40);
+  surface.draw([&](Canvas *c) {
+    c->draw_image_rect(first, Rect::make_wh(90, 40));
+    c->draw_image_rect(second, Rect::make_xywh(90, 0, 90, 40));
+  });
+  first.reset();
+  second.reset();
+  surface.readback();
+  require(
+    surface.pixel(5, 5) == colors::blue && surface.pixel(95, 5) == colors::blue
+      && surface.pixel(75, 25) == colors::red && surface.pixel(165, 25) == colors::white,
+    "快照纹理相互独立，创建目标销毁后保持可用"
+  );
+}
+
 /**
  * 验证不透明清屏下图层之前的内容仍然保留。真实窗口的背景色不透明；图层若跟着用它清屏，
  * 合成时就会把图层范围内之前画好的内容整片盖掉。
@@ -1170,6 +1200,7 @@ constexpr std::array kTestCases {
   TestCase { "stroke_edge_coverage", test_stroke_edge_coverage },
   TestCase { "blur_layer_sequence", test_blur_layer_sequence },
   TestCase { "alpha_layer", test_alpha_layer },
+  TestCase { "texture_snapshot", test_texture_snapshot },
   TestCase { "layer_over_opaque_clear", test_layer_over_opaque_clear },
   TestCase { "quads_after_mesh", test_quads_after_mesh },
   TestCase { "nested_alpha_layer", test_nested_alpha_layer },

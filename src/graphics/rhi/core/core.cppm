@@ -142,6 +142,39 @@ public:
 
   /** 取出最近完成的 GPU 帧耗时（毫秒），不可用时返回负值。 */
   [[nodiscard]] virtual float take_gpu_frame_ms() noexcept = 0;
+
+  /** 获取可读的 RGBA 单层快照。 */
+  [[nodiscard]] ImagePtr read_image() {
+    const std::size_t row_bytes = static_cast<std::size_t>(width()) * 4u;
+    std::vector<std::uint8_t> pixels(row_bytes * height());
+    wait_idle();
+    if (!readback_rgba(pixels.data(), row_bytes)) {
+      return {};
+    }
+    return Image::from_premultiplied_rgba(
+      static_cast<int>(width()), static_cast<int>(height()), std::move(pixels)
+    );
+  }
+
+  /**
+   * 接管一次性目标，返回仅供同设备 Canvas 采样的句柄，禁止读取其像素或尺寸。
+   * 消费目标的所有权，防止之后的 begin_frame 覆盖被引用的纹理。
+   * 后端不能共享时退回普通像素快照。
+   */
+  [[nodiscard]] static ImagePtr into_texture(std::unique_ptr<OffscreenTarget> target) {
+    if (!target) {
+      return {};
+    }
+    if (auto texture = target->detach_texture()) {
+      return texture;
+    }
+    return target->read_image();
+  }
+
+protected:
+  [[nodiscard]] virtual ImagePtr detach_texture() {
+    return {};
+  }
 };
 
 /** 渲染设备抽象接口（负责创建交换链、离屏目标与生命周期同步）。 */

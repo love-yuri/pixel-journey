@@ -258,6 +258,13 @@ public:
     const DrawList &draw_list
   );
 
+  /** 把离屏颜色纹理交给图片缓存，同一即时上下文可直接采样，无需读回。 */
+  [[nodiscard]] ImagePtr retain_snapshot(
+    win32::ComPtr<win32::ID3D11Texture2D> &texture,
+    std::uint32_t width,
+    std::uint32_t height
+  );
+
   /** 刷新即时上下文并等待已提交 GPU 工作完成。 */
   void wait_idle();
 
@@ -937,6 +944,28 @@ void Dx11DeviceCore::sync_glyph_atlas() {
     atlas.pixels().data() + static_cast<std::size_t>(dirty->y) * width;
   counters_.upload_bytes += static_cast<std::uint64_t>(width) * dirty->height;
   context_->UpdateSubresource(atlas_texture_.get(), 0, &box, src, width, 0);
+}
+
+ImagePtr Dx11DeviceCore::retain_snapshot(
+  win32::ComPtr<win32::ID3D11Texture2D> &texture,
+  const std::uint32_t width,
+  const std::uint32_t height
+) {
+  GpuTexture cached;
+  if (
+    !texture
+    || win32::failed(device_->CreateShaderResourceView(texture.get(), nullptr, cached.srv.put()))
+  ) {
+    return {};
+  }
+  // CPU 侧只为 DrawList 提供唯一标识和生命周期，设备丢失后采样透明占位。
+  auto key = Image::from_premultiplied_rgba(1, 1, std::vector<std::uint8_t>(4u));
+  cached.texture = std::move(texture);
+  cached.owner = key;
+  cached.width = width;
+  cached.height = height;
+  images_.emplace(key->id(), std::move(cached));
+  return key;
 }
 
 void Dx11DeviceCore::prune_image_textures() noexcept {

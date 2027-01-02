@@ -46,6 +46,43 @@ void seek_animations(WindowBase &host, double milliseconds);
  */
 [[nodiscard]] ImagePtr capture(WindowBase &host, Color background, float scale = 0.f);
 
+/** 用于过渡动画的只读快照。显卡可直接共享时不在 CPU 端保留全屏像素。 */
+class Snapshot {
+public:
+  Snapshot() = default;
+
+  explicit Snapshot(ImagePtr texture) : texture_(std::move(texture)) {
+  }
+
+  explicit operator bool() const noexcept {
+    return bool(texture_);
+  }
+
+  void reset() noexcept {
+    texture_.reset();
+  }
+
+  void draw(Canvas *canvas, const Rect &dst, float opacity = 1.f) const {
+    canvas->draw_image_rect(texture_, dst, opacity);
+  }
+
+  void draw_radial(
+    Canvas *canvas,
+    const Rect &dst,
+    Point origin,
+    float radius,
+    bool outside = false
+  ) const {
+    canvas->draw_radial_image(texture_, dst, origin, radius, outside);
+  }
+
+private:
+  ImagePtr texture_;
+};
+
+/** 与 capture 采用相同布局和覆盖层，返回仅供绘制的快照。需要保存或检查像素时使用 capture。 */
+[[nodiscard]] Snapshot snapshot(WindowBase &host, Color background, float scale = 0.f);
+
 /**
  * 捕获宿主的当前画面并保存为 PNG，覆盖已存在的文件。
  * @param host 控件树宿主
@@ -78,15 +115,14 @@ void seek_animations(WindowBase &host, const double milliseconds) {
   }
 }
 
-ImagePtr capture(WindowBase &host, const Color background, const float scale) {
+std::unique_ptr<rhi::OffscreenTarget>
+render_snapshot(WindowBase &host, const Color background, const float scale) {
   const float density = scale > 0.f ? scale : host.scale();
   const auto width = static_cast<std::uint32_t>(std::lround(host.content_width() * density));
   const auto height = static_cast<std::uint32_t>(std::lround(host.content_height() * density));
   if (width == 0u || height == 0u) {
     return nullptr;
   }
-  const std::size_t row_bytes = static_cast<std::size_t>(width) * 4u;
-  std::vector<std::uint8_t> pixels(row_bytes * height);
   std::unique_ptr<rhi::OffscreenTarget> target;
   try {
     target = rhi::default_device().create_offscreen_target(width, height, 1);
@@ -111,15 +147,23 @@ ImagePtr capture(WindowBase &host, const Color background, const float scale) {
   }
   canvas->restore();
   target->submit(false);
-  target->wait_idle();
-  if (!target->readback_rgba(pixels.data(), row_bytes)) {
-    return nullptr;
-  }
-  return Image::from_rgba(static_cast<int>(width), static_cast<int>(height), pixels, true);
+  return target;
+}
+
+Snapshot snapshot(WindowBase &host, const Color background, const float scale) {
+  return Snapshot(rhi::OffscreenTarget::into_texture(render_snapshot(host, background, scale)));
+}
+
+ImagePtr capture(WindowBase &host, const Color background, const float scale) {
+  auto target = render_snapshot(host, background, scale);
+  return target ? target->read_image() : nullptr;
 }
 
 bool save_capture(
-  WindowBase &host, const std::string_view path, const Color background, const float scale
+  WindowBase &host,
+  const std::string_view path,
+  const Color background,
+  const float scale
 ) {
   const auto image = capture(host, background, scale);
   return image && image->save_png(path);
