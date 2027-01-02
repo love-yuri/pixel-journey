@@ -243,6 +243,15 @@ public:
    */
   void draw_image_rect(const ImagePtr &image, const Rect &dst, Color tint, float opacity);
 
+  /** 以归一化的源纹理区域绘制一个切片。相邻同图切片由 DrawList 合为一个批次。 */
+  void draw_image_uv(
+    const ImagePtr &image,
+    const Rect &uv,
+    const Rect &dst,
+    Color tint,
+    float opacity = 1.f
+  );
+
   /**
    * 用独立的圆角矩形遮罩绘制图像。矩形视口内只提交一个纹理实例，
    * 遮罩可越过视口边界，适用于圆形揭示与窗口转场。
@@ -1183,7 +1192,17 @@ void Canvas::draw_image_rect(
   const Color tint,
   const float opacity
 ) {
-  if (!image || dst.is_empty() || current_.clip_rect.is_empty()) {
+  draw_image_uv(image, Rect::make_wh(1.f, 1.f), dst, tint, opacity);
+}
+
+void Canvas::draw_image_uv(
+  const ImagePtr &image,
+  const Rect &uv,
+  const Rect &dst,
+  const Color tint,
+  const float opacity
+) {
+  if (!image || uv.is_empty() || dst.is_empty() || current_.clip_rect.is_empty()) {
     return;
   }
   const float alpha = std::clamp(
@@ -1200,8 +1219,10 @@ void Canvas::draw_image_rect(
   quad.bounds[2] = mapped.right;
   quad.bounds[3] = mapped.bottom;
   fill_clip(quad);
-  quad.uv_rect[2] = 1.0f;
-  quad.uv_rect[3] = 1.0f;
+  quad.uv_rect[0] = uv.left;
+  quad.uv_rect[1] = uv.top;
+  quad.uv_rect[2] = uv.right;
+  quad.uv_rect[3] = uv.bottom;
   quad.color = with_alpha_f(tint, alpha);
   quad.type_clip = pack_type_clip(PrimitiveType::Image, max_clip_radius());
   draw_list_.push_image_quad(quad, image);

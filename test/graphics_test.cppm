@@ -9,6 +9,7 @@ export module yuri.test.graphics;
 import std;
 import yuri.graphics;
 import yuri.ui.components;
+import yuri.ui.style;
 import yuri.ui.render;
 import yuri.core;
 
@@ -250,6 +251,51 @@ void test_image_mask() {
   require(
     single && single->level_count() == 1 && image->level_count() == 3, "原尺寸纹理无需额外 mip 层级"
   );
+}
+
+/** 放大卡片的阴影时，边缘与四角应保持原来的半径与模糊宽度，拼接处不能透出底色。 */
+void test_shadow_slices() {
+  ui::style::Style style;
+  style.normal().radius(12.f).box_shadow({ { .blur = 10.f, .color = 0xffffffff } });
+  ui::style::StyleBox full, compact, strip;
+  for (auto *box : { &full, &compact, &strip }) {
+    box->set_style(style);
+  }
+  full.set_geometry(20, 20, 270, 114);
+  compact.set_geometry(20, 174, 128, 78);
+  strip.set_geometry(20, 290, 270, 18);
+  Surface surface(320, 336);
+  surface.draw([&](Canvas *c) {
+    for (auto *box : { &full, &compact, &strip }) {
+      box->update_layout();
+      box->render(c);
+    }
+  });
+  surface.readback();
+  auto alpha = [&](int x, int y) {
+    return static_cast<int>(surface.alpha(x, y));
+  };
+  require(
+    alpha(110, 75) == 255 && alpha(110, 19) > 65 && alpha(110, 19) < 160
+      && alpha(20, 20) < alpha(110, 19),
+    "卡片阴影的圆角和模糊过渡"
+  );
+  for (int y = 4; y < 54; ++y) {
+    for (int x = 4; x < 54; ++x) {
+      require(std::abs(alpha(x, y) - alpha(x, y + 154)) <= 1, "放大后圆角形状不变");
+      require(std::abs(alpha(x, y) - alpha(309 - x, 153 - y)) <= 1, "九切片对角对称");
+    }
+  }
+  for (int x = 48; x <= 261; ++x) {
+    require(alpha(x, 76) == 255 && std::abs(alpha(x, 19) - alpha(120, 19)) <= 1, "九切片横向无缝");
+    require(
+      alpha(x, 299) > 190 && std::abs(alpha(x, 299) - alpha(120, 299)) <= 1,
+      "仅拉伸水平方向的短条阴影"
+    );
+  }
+  for (int y = 48; y <= 105; ++y) {
+    require(std::abs(alpha(19, y) - alpha(19, 75)) <= 1, "九切片纵向无缝");
+  }
 }
 
 /** 平移、换色与裁剪复用网格，缩放、描边或路径变化后必须重建。 */
@@ -1191,6 +1237,7 @@ constexpr std::array kTestCases {
   TestCase { "glyph_updates", test_glyph_updates },
   TestCase { "scaled_text", test_scaled_text },
   TestCase { "image_mask", test_image_mask },
+  TestCase { "shadow_slices", test_shadow_slices },
   TestCase { "cached_path", test_cached_path },
   TestCase { "path_fill_and_stroke", test_path_fill_and_stroke },
   TestCase { "rotate_and_oval", test_rotate_and_oval },

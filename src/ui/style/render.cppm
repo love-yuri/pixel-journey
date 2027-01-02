@@ -28,8 +28,10 @@ void draw_shadows(
 ) {
   for (const auto &shadow : shadows) {
     Color color = scale_alpha(shadow.color, opacity_scale);
-    const float shadow_radius =
-      radius > 0.0f ? std::max(0.0f, radius + shadow.spread) : 0.0f;
+    if (!graphics::color_alpha(color)) {
+      continue;
+    }
+    const float shadow_radius = radius > 0.0f ? std::max(0.0f, radius + shadow.spread) : 0.0f;
     const Rect shadow_rect = Rect::make_xywh(
       rect.left + shadow.offset_x - shadow.spread,
       rect.top + shadow.offset_y - shadow.spread,
@@ -52,17 +54,37 @@ void draw_shadows(
       continue;
     }
     const float pad_logical = mask.pad_px / dpr;
-    canvas.draw_image_rect(
-      mask.image,
-      Rect::make_xywh(
-        shadow_rect.left - pad_logical,
-        shadow_rect.top - pad_logical,
-        shadow_rect.width() + pad_logical * 2.0f,
-        shadow_rect.height() + pad_logical * 2.0f
-      ),
-      color,
-      1.0f
-    );
+    const Rect dst = shadow_rect.make_outset(pad_logical, pad_logical);
+    if (!mask.corner_x && !mask.corner_y) {
+      canvas.draw_image_rect(mask.image, dst, color, 1.f);
+      continue;
+    }
+    // 九切片的边缘按设备像素保留，直边与中心仅延展恒定区域。片间共享边界坐标。
+    const auto split = [&](float a, float b, float fixed) {
+      const float span = std::min((b - a) * .5f, fixed / dpr);
+      return std::array { a, a + span, b - span, b };
+    };
+    const auto x = split(dst.left, dst.right, mask.corner_x);
+    const auto y = split(dst.top, dst.bottom, mask.corner_y);
+    const float u = mask.corner_x / static_cast<float>(mask.image->width());
+    const float v = mask.corner_y / static_cast<float>(mask.image->height());
+    const std::array us { 0.f, u, 1.f - u, 1.f }, vs { 0.f, v, 1.f - v, 1.f };
+    for (int row = 0; row < 3; ++row) {
+      if (y[row] >= y[row + 1]) {
+        continue;
+      }
+      for (int col = 0; col < 3; ++col) {
+        if (x[col] >= x[col + 1]) {
+          continue;
+        }
+        canvas.draw_image_uv(
+          mask.image,
+          Rect { us[col], vs[row], us[col + 1], vs[row + 1] },
+          Rect { x[col], y[row], x[col + 1], y[row + 1] },
+          color
+        );
+      }
+    }
   }
 }
 

@@ -36,6 +36,8 @@ struct ShadowKeyHash {
 struct ShadowMask {
   graphics::ImagePtr image; // 遮罩图像
   float pad_px = 0.0f;      // 四周模糊留白（设备像素）
+  float corner_x = 0.f;     // 左右保留宽度，零表示该方向不拉伸
+  float corner_y = 0.f;     // 上下保留高度
 };
 
 /** 对单通道浮点图执行一次水平盒式模糊。 */
@@ -109,22 +111,35 @@ ShadowMask shadow_mask(
   const float radius_px,
   const float sigma_px
 ) {
-  const int w = std::max(1, static_cast<int>(std::lround(width_px)));
-  const int h = std::max(1, static_cast<int>(std::lround(height_px)));
-  const int radius_q = std::max(0, static_cast<int>(std::lround(radius_px * 2.0f)));
+  const int actual_w = std::max(1, static_cast<int>(std::lround(width_px)));
+  const int actual_h = std::max(1, static_cast<int>(std::lround(height_px)));
+  const int radius_q =
+    std::clamp(static_cast<int>(std::lround(radius_px * 2.0f)), 0, std::min(actual_w, actual_h));
   const int sigma_q = std::max(0, static_cast<int>(std::lround(sigma_px * 2.0f)));
-  const float pad = sigma_q > 0 ? std::ceil(3.0f * static_cast<float>(sigma_q) * 0.5f) + 2.0f : 1.0f;
+  const float pad =
+    sigma_q > 0 ? std::ceil(3.0f * static_cast<float>(sigma_q) * 0.5f) + 2.0f : 1.0f;
   const int pad_i = static_cast<int>(pad);
+  // 三次盒式模糊影响距离不超过三倍半径。中段是恒定截面，只保留两个采样点。
+  const int edge = (radius_q + 1) / 2 + pad_i;
+  const int w = std::min(actual_w, 2 * edge + 2);
+  const int h = std::min(actual_h, 2 * edge + 2);
+  const float fixed = static_cast<float>(edge + pad_i);
+  const auto mask = [&](const ImagePtr &image) {
+    return ShadowMask { image, pad, w < actual_w ? fixed : 0.f, h < actual_h ? fixed : 0.f };
+  };
   ShadowKey key { .width = w, .height = h, .radius_q = radius_q, .sigma_q = sigma_q };
 
   struct CacheEntry {
-    ShadowKey key;
     graphics::ImagePtr image;
-    float pad;
+    std::size_t stamp;
   };
+
+  constexpr std::size_t budget = 2u * 1024u * 1024u;
   thread_local std::unordered_map<ShadowKey, CacheEntry, ShadowKeyHash> cache;
-  if (const auto it = cache.find(key); it != cache.end()) {
-    return ShadowMask { it->second.image, it->second.pad };
+  thread_local std::size_t bytes = 0, clock = 0;
+  if (auto it = cache.find(key); it != cache.end()) {
+    it->second.stamp = ++clock;
+    return mask(it->second.image);
   }
 
   const int out_w = w + pad_i * 2;
@@ -165,20 +180,27 @@ ShadowMask shadow_mask(
 
   std::vector<std::uint8_t> pixels(alpha.size() * 4u);
   for (std::size_t i = 0; i < alpha.size(); ++i) {
-    const auto value = static_cast<std::uint8_t>(
-      std::clamp(std::round(alpha[i] * 255.0f), 0.0f, 255.0f)
-    );
+    const auto value =
+      static_cast<std::uint8_t>(std::clamp(std::round(alpha[i] * 255.0f), 0.0f, 255.0f));
     pixels[i * 4u] = value;
     pixels[i * 4u + 1u] = value;
     pixels[i * 4u + 2u] = value;
     pixels[i * 4u + 3u] = value;
   }
-  auto image = graphics::Image::from_rgba(out_w, out_h, pixels, true);
-  if (cache.size() > 256) {
-    cache.clear();
+  const auto cost = pixels.size();
+  auto image = graphics::Image::from_premultiplied_rgba(out_w, out_h, std::move(pixels));
+  if (image && cost <= budget) {
+    while (bytes + cost > budget || cache.size() >= 128) {
+      const auto oldest = std::ranges::min_element(cache, {}, [](const auto &entry) {
+        return entry.second.stamp;
+      });
+      bytes -= oldest->second.image->pixels().size();
+      cache.erase(oldest);
+    }
+    cache.emplace(key, CacheEntry { image, ++clock });
+    bytes += cost;
   }
-  cache.emplace(key, CacheEntry { key, image, pad });
-  return ShadowMask { image, pad };
+  return mask(image);
 }
 
 } // namespace yuri::ui::style::detail
