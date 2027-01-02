@@ -66,9 +66,15 @@ NavigationView::NavigationView(Widget *parent) :
 
 bool NavigationView::add_page(const std::string_view id, Widget &page, Button &button) {
   const auto &children = navigation_->children();
-  if (std::ranges::find(children, &button) == children.end()) return false;
-  if (std::ranges::find(links_, &button, &Link::button) != links_.end()) return false;
-  if (!pages_->add_page(id, page)) return false;
+  if (std::ranges::find(children, &button) == children.end()) {
+    return false;
+  }
+  if (std::ranges::find(links_, &button, &Link::button) != links_.end()) {
+    return false;
+  }
+  if (!pages_->add_page(id, page)) {
+    return false;
+  }
   auto &link = links_.emplace_back(*pages_, std::string(id), &button);
   connect<&Link::activate>(button.clicked, &link);
   return true;

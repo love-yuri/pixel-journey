@@ -282,17 +282,17 @@ private:
 
   /** 录制期间已打开的离屏图层。 */
   struct ActiveLayer {
-    std::size_t slot_index = 0; // 图层纹理在池中的下标
-    Rect bounds {};             // 图层在设备像素空间中的范围
-    Rect clip {};               // 合成时的裁剪矩形
-    float sigma = 0.0f;         // 模糊半径（设备像素）
-    float alpha = 1.0f;         // 整体不透明度
-    float clip_radius = 0.0f;   // 合成时的最大圆角裁剪半径
+    std::size_t slot_index = 0;   // 图层纹理在池中的下标
+    Rect bounds {};               // 图层在设备像素空间中的范围
+    Rect clip {};                 // 合成时的裁剪矩形
+    float sigma = 0.0f;           // 模糊半径（设备像素）
+    float alpha = 1.0f;           // 整体不透明度
+    float clip_radius = 0.0f;     // 合成时的最大圆角裁剪半径
     std::uint32_t clip_flags = 0; // 合成时的四角相对圆角半径
-    float uv_width = 1.0f;      // 实际使用区域占纹理宽度的比例
-    float uv_height = 1.0f;     // 实际使用区域占纹理高度的比例
-    std::uint32_t width = 0;    // 实际使用区域的宽度
-    std::uint32_t height = 0;   // 实际使用区域的高度
+    float uv_width = 1.0f;        // 实际使用区域占纹理宽度的比例
+    float uv_height = 1.0f;       // 实际使用区域占纹理高度的比例
+    std::uint32_t width = 0;      // 实际使用区域的宽度
+    std::uint32_t height = 0;     // 实际使用区域的高度
   };
 
   /** 创建预编译着色器与输入布局。 */
@@ -364,9 +364,9 @@ private:
   win32::ComPtr<win32::ID3D11VertexShader> blur_vs_;    // Blur 顶点着色器
   win32::ComPtr<win32::ID3D11PixelShader> blur_ps_;     // Blur 片元着色器
 
-  win32::ComPtr<win32::ID3D11BlendState> premul_blend_;     // 预乘 Alpha 混合状态
-  win32::ComPtr<win32::ID3D11BlendState> opaque_blend_;     // 关闭混合（覆盖写入）状态
-  win32::ComPtr<win32::ID3D11RasterizerState> rasterizer_;  // 无剔除实心光栅化状态
+  win32::ComPtr<win32::ID3D11BlendState> premul_blend_;    // 预乘 Alpha 混合状态
+  win32::ComPtr<win32::ID3D11BlendState> opaque_blend_;    // 关闭混合（覆盖写入）状态
+  win32::ComPtr<win32::ID3D11RasterizerState> rasterizer_; // 无剔除实心光栅化状态
   ScenePass scenes_;
   win32::ComPtr<win32::ID3D11DepthStencilState> depth_off_; // 关闭深度与模板测试状态
   win32::ComPtr<win32::ID3D11SamplerState> linear_sampler_; // 双线性无 mipmap 采样器
@@ -401,11 +401,15 @@ constexpr std::size_t kMinCompositeBytes = 4096; // 图层合成动态缓冲初�
 
 /** 把 UTF-16 适配器名转换为 UTF-8，用于日志输出与筛选。 */
 std::string narrow_wide(const std::wstring_view text) {
-  if (text.empty()) return {};
+  if (text.empty()) {
+    return {};
+  }
   const int len = win32::WideCharToMultiByte(
     win32::kCpUtf8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr
   );
-  if (len <= 0) return {};
+  if (len <= 0) {
+    return {};
+  }
   std::string out(static_cast<std::size_t>(len), '\0');
   win32::WideCharToMultiByte(
     win32::kCpUtf8, 0, text.data(), static_cast<int>(text.size()), out.data(), len, nullptr, nullptr
@@ -415,8 +419,12 @@ std::string narrow_wide(const std::wstring_view text) {
 
 /** 大小写不敏感子串判断，用于按环境变量 YURI_GPU 匹配适配器名称。 */
 bool contains_icase(const std::string_view haystack, const std::string_view needle) noexcept {
-  if (needle.empty()) return true;
-  if (needle.size() > haystack.size()) return false;
+  if (needle.empty()) {
+    return true;
+  }
+  if (needle.size() > haystack.size()) {
+    return false;
+  }
   const auto to_lower = [](const char ch) noexcept {
     return static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
   };
@@ -428,7 +436,9 @@ bool contains_icase(const std::string_view haystack, const std::string_view need
         break;
       }
     }
-    if (match) return true;
+    if (match) {
+      return true;
+    }
   }
   return false;
 }
@@ -509,8 +519,7 @@ Dx11DeviceCore::Dx11DeviceCore() {
       continue;
     }
     std::string name = narrow_wide(desc.Description);
-    const bool preferred =
-      gpu_filter && !gpu_filter->empty() && contains_icase(name, *gpu_filter);
+    const bool preferred = gpu_filter && !gpu_filter->empty() && contains_icase(name, *gpu_filter);
     const auto position = preferred ? adapters.begin() : adapters.end();
     adapters.insert(position, adapter);
     // 插入之后 position 可能失效，优先的适配器同样排在名称列表的最前

@@ -83,7 +83,9 @@ void ProgressBar::layout_children() {
 
 void ProgressBar::paint(Canvas *canvas) {
   track_.draw(canvas);
-  if (progress_ > 0.0f) fill_.draw(canvas);
+  if (progress_ > 0.0f) {
+    fill_.draw(canvas);
+  }
 }
 
 } // namespace yuri::ui::components

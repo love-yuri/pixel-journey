@@ -96,7 +96,9 @@ public:
   }
 
   void add_widget(Widget *widget) override {
-    if (children_.size() >= 2) return;
+    if (children_.size() >= 2) {
+      return;
+    }
     Widget::add_widget(widget);
     mark_layout_dirty();
   }
@@ -160,7 +162,9 @@ protected:
 
 public:
   void paint(Canvas *canvas) override {
-    if (!handle_visible_ || children_.size() < 2) return;
+    if (!handle_visible_ || children_.size() < 2) {
+      return;
+    }
     canvas->draw_rect(
       Rect::make_xywh(
         std::min(split_position_, width()) - handle_width_ / 2.f, 0, handle_width_, height()
@@ -223,7 +227,9 @@ void Splitter::on_mouse_leave(const float x, const float y) {
   static_cast<void>(x);
   static_cast<void>(y);
   // 按住分隔条拖出命中范围后分隔条仍然加粗、指针保持调整形状，直到松开
-  if (dragging_) return;
+  if (dragging_) {
+    return;
+  }
   set_near_handle(false);
 }
 
@@ -240,7 +246,9 @@ bool Splitter::on_mouse_move(const float x, const float y) {
 bool Splitter::on_mouse_press(const MouseButton button, const float x, const float y) {
   static_cast<void>(y);
   // 只有指针停在分隔条上时本控件才会收到按下，面板上的按下直接由面板处理
-  if (button != MouseButton::Left || dragging_ || !near_handle(x)) return false;
+  if (button != MouseButton::Left || dragging_ || !near_handle(x)) {
+    return false;
+  }
   dragging_ = true;
   set_near_handle(true);
   return true;
@@ -248,7 +256,9 @@ bool Splitter::on_mouse_press(const MouseButton button, const float x, const flo
 
 bool Splitter::on_mouse_release(const MouseButton button, const float x, const float y) {
   static_cast<void>(y);
-  if (button != MouseButton::Left || !dragging_) return false;
+  if (button != MouseButton::Left || !dragging_) {
+    return false;
+  }
   dragging_ = false;
   set_near_handle(near_handle(x));
   return true;
@@ -266,7 +276,9 @@ void Splitter::set_near_handle(const bool near) {
 void SplitterLayout::apply(Widget &parent) const {
   const auto &children = parent.children();
   const auto count = std::min(children.size(), std::size_t { 2 });
-  if (count == 0) return;
+  if (count == 0) {
+    return;
+  }
 
   const auto parent_width = std::max(0.f, parent.width());
   const auto &splitter = static_cast<const Splitter &>(parent);
@@ -275,7 +287,9 @@ void SplitterLayout::apply(Widget &parent) const {
     count == 1 ? parent_width : std::clamp(splitter.split_position(), 0.f, parent_width);
   for (std::size_t index = 0; index < count; ++index) {
     auto &child = *children[index];
-    if (!child.visible()) continue;
+    if (!child.visible()) {
+      continue;
+    }
 
     const auto panel_x = index == 0 ? 0.f : split;
     const auto panel_width = index == 0 ? split : parent_width - split;
@@ -307,7 +321,9 @@ Size SplitterLayout::measure(const Widget &parent) const {
   const auto count = std::min(children.size(), std::size_t { 2 });
   for (std::size_t index = 0; index < count; ++index) {
     const auto &child = *children[index];
-    if (!child.visible()) continue;
+    if (!child.visible()) {
+      continue;
+    }
     const auto desired = child.desired_size();
     const auto margin = child.margin();
     const auto &constraints = child.size_constraints();

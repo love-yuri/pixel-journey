@@ -347,24 +347,36 @@ void VulkanSwapchain::destroy_resources() noexcept {
 
   for (auto &slot : slots_) {
     core_.destroy_upload_ring(slot.upload);
-    if (slot.fence) dev.destroyFence(slot.fence);
-    if (slot.image_available) dev.destroySemaphore(slot.image_available);
-    if (slot.cmd_pool) dev.destroyCommandPool(slot.cmd_pool);
+    if (slot.fence) {
+      dev.destroyFence(slot.fence);
+    }
+    if (slot.image_available) {
+      dev.destroySemaphore(slot.image_available);
+    }
+    if (slot.cmd_pool) {
+      dev.destroyCommandPool(slot.cmd_pool);
+    }
   }
   slots_.clear();
 
   for (const auto sem : render_finished_) {
-    if (sem) dev.destroySemaphore(sem);
+    if (sem) {
+      dev.destroySemaphore(sem);
+    }
   }
   render_finished_.clear();
 
   for (const auto fb : framebuffers_) {
-    if (fb) dev.destroyFramebuffer(fb);
+    if (fb) {
+      dev.destroyFramebuffer(fb);
+    }
   }
   framebuffers_.clear();
 
   for (const auto view : views_) {
-    if (view) dev.destroyImageView(view);
+    if (view) {
+      dev.destroyImageView(view);
+    }
   }
   views_.clear();
   images_.clear();
@@ -380,8 +392,12 @@ void VulkanSwapchain::destroy_resources() noexcept {
 
 void VulkanSwapchain::recreate(const std::uint32_t width, const std::uint32_t height) {
   // 非零的尺寸才会替换，方便只更新一个方向
-  if (width > 0) buffer_width_ = width;
-  if (height > 0) buffer_height_ = height;
+  if (width > 0) {
+    buffer_width_ = width;
+  }
+  if (height > 0) {
+    buffer_height_ = height;
+  }
   destroy_resources();
   create_resources();
 }
@@ -525,7 +541,9 @@ bool VulkanSwapchain::end_frame(const bool enable_gpu_timing) {
   counters_.present_us = static_cast<std::uint32_t>(profiling::now_microseconds() - started);
 #ifdef __ANDROID__
   // 合成器自行旋转时可能每帧返回 Suboptimal，画面仍然有效。
-  if (present_res == vk::Result::eSuboptimalKHR) return false;
+  if (present_res == vk::Result::eSuboptimalKHR) {
+    return false;
+  }
   suboptimal_ = false;
 #endif
   if (present_res == vk::Result::eErrorOutOfDateKHR || present_res == vk::Result::eSuboptimalKHR) {

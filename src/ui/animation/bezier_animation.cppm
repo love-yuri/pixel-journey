@@ -129,10 +129,14 @@ float CubicBezier::sampleX(const float t) const noexcept {
   float u = t;
   for (int i = 0; i < 8; ++i) {
     const float err = sampleCurveX(u) - t;
-    if (std::abs(err) < 1e-7f) break;
+    if (std::abs(err) < 1e-7f) {
+      break;
+    }
     const float dx =
       3.f * (1.f - u) * (1.f - u) * x1 + 6.f * (1.f - u) * u * (x2 - x1) + 3.f * u * u * (1.f - x2);
-    if (std::abs(dx) < 1e-7f) break;
+    if (std::abs(dx) < 1e-7f) {
+      break;
+    }
     u -= err / dx;
   }
   return std::clamp(u, 0.f, 1.f);

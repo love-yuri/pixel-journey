@@ -613,10 +613,16 @@ std::string widget_type_name(const Widget &widget) {
   const std::unique_ptr<char, decltype(&std::free)> demangled(
     abi::__cxa_demangle(raw, nullptr, nullptr, nullptr), &std::free
   );
-  if (demangled) name = demangled.get();
+  if (demangled) {
+    name = demangled.get();
+  }
 #endif
-  if (name.starts_with("class ")) name.erase(0, 6);
-  if (name.starts_with("struct ")) name.erase(0, 7);
+  if (name.starts_with("class ")) {
+    name.erase(0, 6);
+  }
+  if (name.starts_with("struct ")) {
+    name.erase(0, 7);
+  }
   if (const auto separator = name.find('@'); separator != std::string::npos) {
     name.erase(separator);
   }

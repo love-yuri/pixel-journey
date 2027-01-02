@@ -200,17 +200,17 @@ private:
 
   /** 录制期间已打开的离屏图层。 */
   struct ActiveLayer {
-    std::size_t slot_index = 0; // 图层纹理在帧槽位纹理池中的下标
-    Rect bounds {};             // 图层在主目标上的范围（设备像素）
-    Rect clip {};               // 合成时的裁剪矩形
-    float sigma = 0.0f;         // 模糊半径（设备像素）
-    float alpha = 1.0f;         // 整体不透明度
-    float clip_radius = 0.0f;   // 合成时的最大圆角裁剪半径
+    std::size_t slot_index = 0;   // 图层纹理在帧槽位纹理池中的下标
+    Rect bounds {};               // 图层在主目标上的范围（设备像素）
+    Rect clip {};                 // 合成时的裁剪矩形
+    float sigma = 0.0f;           // 模糊半径（设备像素）
+    float alpha = 1.0f;           // 整体不透明度
+    float clip_radius = 0.0f;     // 合成时的最大圆角裁剪半径
     std::uint32_t clip_flags = 0; // 合成时的四角相对圆角半径
-    float uv_width = 1.0f;      // 实际使用区域占纹理宽度的比例
-    float uv_height = 1.0f;     // 实际使用区域占纹理高度的比例
-    std::uint32_t width = 0;    // 实际使用区域的宽度
-    std::uint32_t height = 0;   // 实际使用区域的高度
+    float uv_width = 1.0f;        // 实际使用区域占纹理宽度的比例
+    float uv_height = 1.0f;       // 实际使用区域占纹理高度的比例
+    std::uint32_t width = 0;      // 实际使用区域的宽度
+    std::uint32_t height = 0;     // 实际使用区域的高度
   };
 
   /** 创建单附件渲染流程，颜色写入与传输写入对后续的颜色写入和着色器读取可见。 */
@@ -929,7 +929,9 @@ void VulkanDeviceCore::transition(
 
 void VulkanDeviceCore::sync_glyph_atlas(const vk::CommandBuffer cmd, MappedBuffer &staging) {
   auto &atlas = global_glyph_atlas();
-  if (!atlas_initialized_) atlas.mark_all_dirty();
+  if (!atlas_initialized_) {
+    atlas.mark_all_dirty();
+  }
   const auto dirty = atlas.take_dirty_band();
   if (!dirty.has_value()) {
     return;
@@ -1262,11 +1264,19 @@ void VulkanDeviceCore::record_draw_list(
   std::size_t layer_count = 0;
   std::unordered_set<std::uint64_t> pending;
   for (const auto &batch : batches) {
-    if (batch.kind == BatchKind::BeginLayer) ++layer_count;
-    if ((batch.kind != BatchKind::QuadImage && batch.kind != BatchKind::QuadGradient) || !batch.image) continue;
+    if (batch.kind == BatchKind::BeginLayer) {
+      ++layer_count;
+    }
+    if (
+      (batch.kind != BatchKind::QuadImage && batch.kind != BatchKind::QuadGradient) || !batch.image
+    ) {
+      continue;
+    }
     const auto &image = batch.image;
     ring.images.push_back(image);
-    if (images_.contains(image->id()) || !pending.insert(image->id()).second) continue;
+    if (images_.contains(image->id()) || !pending.insert(image->id()).second) {
+      continue;
+    }
     for (std::uint32_t level = 0; level < image->level_count(); ++level) {
       upload_bytes += image->level(level).size();
     }
@@ -1532,7 +1542,8 @@ void VulkanDeviceCore::record_draw_list(
           mesh_buffer_bound = false;
         }
         const vk::DescriptorSet target_set =
-          ((batch.kind == BatchKind::QuadImage || batch.kind == BatchKind::QuadGradient) && batch.image) ?
+          ((batch.kind == BatchKind::QuadImage || batch.kind == BatchKind::QuadGradient)
+           && batch.image) ?
             images_.at(batch.image->id()).descriptor :
             atlas_texture_.descriptor;
         if (bound_set != target_set) {

@@ -138,19 +138,19 @@ struct StyleBox::Impl {
   };
 
   struct AnimationRun {
-    char tag = 0;                         // 动画目标标识
-    Animation spec {};                    // 动画描述
-    bool running = false;                 // 驱动是否已注册
-    bool paused = false;                  // 是否暂停
-    bool finished = false;                // 有限动画是否已结束
-    std::uint64_t elapsed_base_us = 0;    // 驱动启动前的累计时间
-    std::uint64_t driver_start_us = 0;    // 本次驱动启动时间
-    std::uint64_t last_now_us = 0;        // 最近采样时间
+    char tag = 0;                      // 动画目标标识
+    Animation spec {};                 // 动画描述
+    bool running = false;              // 驱动是否已注册
+    bool paused = false;               // 是否暂停
+    bool finished = false;             // 有限动画是否已结束
+    std::uint64_t elapsed_base_us = 0; // 驱动启动前的累计时间
+    std::uint64_t driver_start_us = 0; // 本次驱动启动时间
+    std::uint64_t last_now_us = 0;     // 最近采样时间
   };
 
   TransitionRun transition {};
-  char transition_tag = 0;            // 过渡驱动标识
-  std::vector<AnimationRun> animations; // 动画运行时状态
+  char transition_tag = 0;                // 过渡驱动标识
+  std::vector<AnimationRun> animations;   // 动画运行时状态
   std::vector<detail::KeySample> samples; // 每帧复用的采样结果
 
   /** 当前交互状态标记。 */
@@ -162,9 +162,7 @@ struct StyleBox::Impl {
     };
     if (const auto debug = style_debug_state()) {
       switch (*debug) {
-        case DebugState::Normal:
-          result = {};
-          break;
+        case DebugState::Normal: result = {}; break;
         case DebugState::Hover:
           result = { .hovered = true, .pressed = false, .disabled = false };
           break;
@@ -232,7 +230,8 @@ struct StyleBox::Impl {
         [self, &run](const std::uint64_t tick_now) {
           run.last_now_us = tick_now;
           const std::uint64_t elapsed_us =
-            run.elapsed_base_us + (tick_now >= run.driver_start_us ? tick_now - run.driver_start_us : 0);
+            run.elapsed_base_us
+            + (tick_now >= run.driver_start_us ? tick_now - run.driver_start_us : 0);
           if (run.spec.duration_ms > 0.0f && run.spec.iterations >= 0) {
             const float total_ms = run.spec.duration_ms * static_cast<float>(run.spec.iterations);
             if (static_cast<float>(elapsed_us) / 1000.0f >= run.spec.delay_ms + total_ms) {
@@ -287,19 +286,27 @@ struct StyleBox::Impl {
       if (reduced_motion && style->reduced_motion_disable_transition) {
         transition.active = false;
       } else {
-        const std::uint64_t elapsed_us = now_us >= transition.start_us ? now_us - transition.start_us : 0;
-        host = blend_visual(transition.host_from, transition.host_to, transition.host_timing, elapsed_us);
-        before = blend_visual(transition.before_from, transition.before_to, transition.before_timing, elapsed_us);
-        after = blend_visual(transition.after_from, transition.after_to, transition.after_timing, elapsed_us);
+        const std::uint64_t elapsed_us =
+          now_us >= transition.start_us ? now_us - transition.start_us : 0;
+        host = blend_visual(
+          transition.host_from, transition.host_to, transition.host_timing, elapsed_us
+        );
+        before = blend_visual(
+          transition.before_from, transition.before_to, transition.before_timing, elapsed_us
+        );
+        after = blend_visual(
+          transition.after_from, transition.after_to, transition.after_timing, elapsed_us
+        );
       }
     }
 
     // 关键帧动画优先于状态样式；暂停时释放属性，由状态样式与过渡接管。
     for (auto &run : animations) {
       detail::KeySample &sample = samples[static_cast<std::size_t>(&run - animations.data())];
-      const std::uint64_t elapsed_us = run.running
-        ? run.elapsed_base_us + (now_us >= run.driver_start_us ? now_us - run.driver_start_us : 0)
-        : run.elapsed_base_us;
+      const std::uint64_t elapsed_us =
+        run.running ?
+          run.elapsed_base_us + (now_us >= run.driver_start_us ? now_us - run.driver_start_us : 0) :
+          run.elapsed_base_us;
       detail::sample_keyframes(run.spec, elapsed_us, run.paused, run.finished, sample);
       if (!sample.has_transform && !sample.has_opacity && !sample.has_brightness) {
         continue;
@@ -380,11 +387,13 @@ struct StyleBox::Impl {
       apply_overrides(host_timing);
       apply_overrides(before_timing);
       apply_overrides(after_timing);
-      const float max_ms = std::max({
-        max_timing_ms(host_timing),
-        max_timing_ms(before_timing),
-        max_timing_ms(after_timing),
-      });
+      const float max_ms = std::max(
+        {
+          max_timing_ms(host_timing),
+          max_timing_ms(before_timing),
+          max_timing_ms(after_timing),
+        }
+      );
       const bool differs =
         !near_visual(pending_host, host_target) || !near_visual(pending_before, before_target)
         || !near_visual(pending_after, after_target);
@@ -409,7 +418,9 @@ struct StyleBox::Impl {
             [self](const std::uint64_t now) {
               self->transition.now_us = now;
               const float elapsed_ms =
-                static_cast<float>(now >= self->transition.start_us ? now - self->transition.start_us : 0)
+                static_cast<float>(
+                  now >= self->transition.start_us ? now - self->transition.start_us : 0
+                )
                 / 1000.0f;
               if (elapsed_ms >= self->transition.max_total_ms) {
                 self->transition.active = false;
@@ -459,17 +470,16 @@ struct StyleBox::Impl {
     }
     ActiveFlags active = flags();
     host_displayed = resolve_host(*style, active);
-    before_displayed = style->before_decoration.present
-      ? resolve_decoration(style->before_decoration, active)
-      : VisualState {};
-    after_displayed = style->after_decoration.present
-      ? resolve_decoration(style->after_decoration, active)
-      : VisualState {};
+    before_displayed = style->before_decoration.present ?
+                         resolve_decoration(style->before_decoration, active) :
+                         VisualState {};
+    after_displayed = style->after_decoration.present ?
+                        resolve_decoration(style->after_decoration, active) :
+                        VisualState {};
     sync_animation_pause();
     evaluate(profiling::frame_clock.now);
   }
 };
-
 
 /** 在内容区域中排列唯一（或全部）子控件。 */
 class StyleBoxLayout final : public layout::Layout<Widget> {
@@ -492,26 +502,34 @@ void StyleBoxLayout::apply(Widget &parent) const {
     const auto &constraints = child->size_constraints();
     const float available_width = std::max(0.0f, area.width() - margin.left - margin.right);
     const float available_height = std::max(0.0f, area.height() - margin.top - margin.bottom);
-    const float width = horizontal_mode == layout::HorizontalAlignment::Stretch
-      ? available_width
-      : std::min(desired.width, available_width);
-    const float height = vertical_mode == layout::VerticalAlignment::Stretch
-      ? available_height
-      : std::min(desired.height, available_height);
+    const float width = horizontal_mode == layout::HorizontalAlignment::Stretch ?
+                          available_width :
+                          std::min(desired.width, available_width);
+    const float height = vertical_mode == layout::VerticalAlignment::Stretch ?
+                           available_height :
+                           std::min(desired.height, available_height);
     const float child_width = constraints.clamp_width(width);
     const float child_height = constraints.clamp_height(height);
-    const float offset_x = horizontal_mode == layout::HorizontalAlignment::Center
-      ? (available_width - child_width) * 0.5f
-      : horizontal_mode == layout::HorizontalAlignment::Right ? available_width - child_width : 0.0f;
-    const float offset_y = vertical_mode == layout::VerticalAlignment::Center
-      ? (available_height - child_height) * 0.5f
-      : vertical_mode == layout::VerticalAlignment::Bottom ? available_height - child_height : 0.0f;
-    child->apply_layout_geometry(Rect::make_xywh(
-      area.left + margin.left + offset_x,
-      area.top + margin.top + offset_y,
-      child_width,
-      child_height
-    ));
+    const float offset_x =
+      horizontal_mode == layout::HorizontalAlignment::Center ?
+        (available_width - child_width) * 0.5f :
+      horizontal_mode == layout::HorizontalAlignment::Right ?
+        available_width - child_width :
+        0.0f;
+    const float offset_y =
+      vertical_mode == layout::VerticalAlignment::Center ?
+        (available_height - child_height) * 0.5f :
+      vertical_mode == layout::VerticalAlignment::Bottom ?
+        available_height - child_height :
+        0.0f;
+    child->apply_layout_geometry(
+      Rect::make_xywh(
+        area.left + margin.left + offset_x,
+        area.top + margin.top + offset_y,
+        child_width,
+        child_height
+      )
+    );
   }
 }
 
@@ -594,8 +612,7 @@ Size StyleBox::measure_content() const {
   }
   const auto &padding = impl_->style->padding_value;
   return Size::make(
-    content.width + padding.left + padding.right,
-    content.height + padding.top + padding.bottom
+    content.width + padding.left + padding.right, content.height + padding.top + padding.bottom
   );
 }
 

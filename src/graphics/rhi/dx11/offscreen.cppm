@@ -142,7 +142,9 @@ void Dx11OffscreenTarget::wait_slot(OffscreenSlot &slot) const {
   slot.submitted = false;
   auto *const ctx = core_.context();
   // 围栏的阻塞等待不占用处理器；系统不支持 D3D11.4 或登记事件失败时回退到轮询事件查询
-  if (slot.fence.is_valid() && slot.fence.wait()) return;
+  if (slot.fence.is_valid() && slot.fence.wait()) {
+    return;
+  }
   win32::BOOL done = win32::kFalse;
   // 首次查询允许冲刷命令队列，后续轮询不再重复冲刷
   win32::HRESULT hr = ctx->GetData(slot.fence_query.get(), &done, sizeof(done), 0);
@@ -223,7 +225,9 @@ void Dx11OffscreenTarget::submit(const bool enable_gpu_timing) {
 
   // 两种完成标记都登记：围栏用于阻塞等待，事件查询留给不支持 D3D11.4 的系统
   ctx->End(slot.fence_query.get());
-  if (slot.fence.is_valid()) slot.fence.signal(core_.context4());
+  if (slot.fence.is_valid()) {
+    slot.fence.signal(core_.context4());
+  }
   ctx->Flush();
 
   slot.submitted = true;

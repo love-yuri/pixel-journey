@@ -168,8 +168,11 @@ private:
   template <typename Predicate>
   void discard(Predicate matches) noexcept {
     if (advancing_) {
-      for (auto &a : animations_)
-        if (matches(*a)) a->cancelled = true;
+      for (auto &a : animations_) {
+        if (matches(*a)) {
+          a->cancelled = true;
+        }
+      }
     } else {
       std::erase_if(animations_, [&](const auto &a) {
         return matches(*a);
@@ -285,16 +288,24 @@ bool AnimationManager::has_animations(const AnimationSink *const sink) const noe
 }
 
 void AnimationManager::advance(const AnimationSink *const sink, const bool all) {
-  if (advancing_ || animations_.empty()) return;
+  if (advancing_ || animations_.empty()) {
+    return;
+  }
   advancing_ = true;
   const auto now = frame_clock.now;
   try {
     const auto count = animations_.size();
     for (std::size_t i = 0; i < count; ++i) {
       auto *animation = animations_[i].get();
-      if (animation->cancelled || (!all && animation->sink != sink)) continue;
-      if (animation->sink) animation->sink->request_redraw();
-      if (animation->update(now)) animation->cancelled = true;
+      if (animation->cancelled || (!all && animation->sink != sink)) {
+        continue;
+      }
+      if (animation->sink) {
+        animation->sink->request_redraw();
+      }
+      if (animation->update(now)) {
+        animation->cancelled = true;
+      }
     }
   } catch (...) {
     advancing_ = false;
@@ -325,8 +336,11 @@ void AnimationManager::set_source_sink(const void *source, AnimationSink *sink) 
     });
     return;
   }
-  for (auto &a : animations_)
-    if (a->source == source) a->sink = sink;
+  for (auto &a : animations_) {
+    if (a->source == source) {
+      a->sink = sink;
+    }
+  }
 }
 
 } // namespace yuri::ui::animation

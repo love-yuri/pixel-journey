@@ -67,7 +67,9 @@ void IconButton::paint(Canvas *canvas) {
 
 Size IconButton::measure_content() const {
   auto size = Button::measure_content();
-  if (!icon_) return size;
+  if (!icon_) {
+    return size;
+  }
 
   const auto icon_width = icon_->width();
   const auto gap = icon_width > 0.0f && !text().empty() ? icon_spacing_ : 0.0f;
@@ -88,7 +90,9 @@ Size IconButton::measure_content() const {
 
 void IconButton::layout_children() {
   Button::layout_children();
-  if (!icon_) return;
+  if (!icon_) {
+    return;
+  }
 
   const auto &style = this->style().for_state(state());
   const auto left = style.padding.left + style.border_width;

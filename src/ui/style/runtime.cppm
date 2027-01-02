@@ -60,16 +60,16 @@ constexpr std::size_t kGroupCount = static_cast<std::size_t>(PropertyGroup::Coun
 
 /** 运行时视觉状态。 */
 struct VisualState {
-  Color background = 0x00000000u;              // 纯色背景
-  const LinearGradient *gradient = nullptr;    // 渐变背景，空值使用纯色
-  float radius = 0.0f;                         // 圆角
-  float border_width = 0.0f;                   // 边框宽度
-  Color border_color = 0x00000000u;            // 边框颜色
-  Transform transform {};                      // 变换
-  std::vector<BoxShadow> shadows;              // 阴影列表
-  float brightness = 1.0f;                     // 亮度
-  float opacity = 1.0f;                        // 不透明度
-  std::optional<Length> left;                  // 定位
+  Color background = 0x00000000u;           // 纯色背景
+  const LinearGradient *gradient = nullptr; // 渐变背景，空值使用纯色
+  float radius = 0.0f;                      // 圆角
+  float border_width = 0.0f;                // 边框宽度
+  Color border_color = 0x00000000u;         // 边框颜色
+  Transform transform {};                   // 变换
+  std::vector<BoxShadow> shadows;           // 阴影列表
+  float brightness = 1.0f;                  // 亮度
+  float opacity = 1.0f;                     // 不透明度
+  std::optional<Length> left;               // 定位
   std::optional<Length> right;
   std::optional<Length> top;
   std::optional<Length> bottom;
@@ -87,10 +87,7 @@ bool near_color(const Color a, const Color b) noexcept {
   return a == b;
 }
 
-bool near_length(
-  const std::optional<Length> &a,
-  const std::optional<Length> &b
-) noexcept {
+bool near_length(const std::optional<Length> &a, const std::optional<Length> &b) noexcept {
   if (a.has_value() != b.has_value()) {
     return false;
   }
@@ -102,14 +99,11 @@ bool near_length(
 
 bool near_transform(const Transform &a, const Transform &b) noexcept {
   return near(a.translate_x, b.translate_x) && near(a.translate_y, b.translate_y)
-         && near(a.scale_x, b.scale_x) && near(a.scale_y, b.scale_y)
-         && near(a.rotate, b.rotate) && near(a.skew_x, b.skew_x);
+         && near(a.scale_x, b.scale_x) && near(a.scale_y, b.scale_y) && near(a.rotate, b.rotate)
+         && near(a.skew_x, b.skew_x);
 }
 
-bool near_shadows(
-  const std::vector<BoxShadow> &a,
-  const std::vector<BoxShadow> &b
-) noexcept {
+bool near_shadows(const std::vector<BoxShadow> &a, const std::vector<BoxShadow> &b) noexcept {
   if (a.size() != b.size()) {
     return false;
   }
@@ -128,12 +122,12 @@ bool near_shadows(
 bool near_visual(const VisualState &a, const VisualState &b) noexcept {
   return a.gradient == b.gradient && near_color(a.background, b.background)
          && near(a.radius, b.radius) && near(a.border_width, b.border_width)
-         && near_color(a.border_color, b.border_color)
-         && near_transform(a.transform, b.transform) && near_shadows(a.shadows, b.shadows)
-         && near(a.brightness, b.brightness) && near(a.opacity, b.opacity)
-         && near_length(a.left, b.left) && near_length(a.right, b.right)
-         && near_length(a.top, b.top) && near_length(a.bottom, b.bottom)
-         && near_length(a.width, b.width) && near_length(a.height, b.height);
+         && near_color(a.border_color, b.border_color) && near_transform(a.transform, b.transform)
+         && near_shadows(a.shadows, b.shadows) && near(a.brightness, b.brightness)
+         && near(a.opacity, b.opacity) && near_length(a.left, b.left)
+         && near_length(a.right, b.right) && near_length(a.top, b.top)
+         && near_length(a.bottom, b.bottom) && near_length(a.width, b.width)
+         && near_length(a.height, b.height);
 }
 
 float lerp_float(const float a, const float b, const float t) noexcept {
@@ -175,11 +169,8 @@ Transform lerp_transform(const Transform &a, const Transform &b, const float t) 
   return out;
 }
 
-std::vector<BoxShadow> lerp_shadows(
-  const std::vector<BoxShadow> &a,
-  const std::vector<BoxShadow> &b,
-  const float t
-) {
+std::vector<BoxShadow>
+lerp_shadows(const std::vector<BoxShadow> &a, const std::vector<BoxShadow> &b, const float t) {
   const std::size_t count = std::max(a.size(), b.size());
   std::vector<BoxShadow> out;
   out.reserve(count);
@@ -187,22 +178,21 @@ std::vector<BoxShadow> lerp_shadows(
     const BoxShadow empty {};
     const BoxShadow &sa = i < a.size() ? a[i] : empty;
     const BoxShadow &sb = i < b.size() ? b[i] : empty;
-    out.push_back(BoxShadow {
-      .offset_x = lerp_float(sa.offset_x, sb.offset_x, t),
-      .offset_y = lerp_float(sa.offset_y, sb.offset_y, t),
-      .blur = lerp_float(sa.blur, sb.blur, t),
-      .spread = lerp_float(sa.spread, sb.spread, t),
-      .color = lerp_color(sa.color, sb.color, t),
-    });
+    out.push_back(
+      BoxShadow {
+        .offset_x = lerp_float(sa.offset_x, sb.offset_x, t),
+        .offset_y = lerp_float(sa.offset_y, sb.offset_y, t),
+        .blur = lerp_float(sa.blur, sb.blur, t),
+        .spread = lerp_float(sa.spread, sb.spread, t),
+        .color = lerp_color(sa.color, sb.color, t),
+      }
+    );
   }
   return out;
 }
 
-std::optional<Length> lerp_length(
-  const std::optional<Length> &a,
-  const std::optional<Length> &b,
-  const float t
-) {
+std::optional<Length>
+lerp_length(const std::optional<Length> &a, const std::optional<Length> &b, const float t) {
   if (!a || !b || a->percent != b->percent) {
     return b;
   }
@@ -226,7 +216,8 @@ Color scale_alpha(const Color color, const float factor) noexcept {
   if (near(factor, 1.0f)) {
     return color;
   }
-  const float alpha = static_cast<float>(graphics::color_alpha(color)) * std::clamp(factor, 0.0f, 1.0f);
+  const float alpha =
+    static_cast<float>(graphics::color_alpha(color)) * std::clamp(factor, 0.0f, 1.0f);
   return graphics::with_alpha(
     color, static_cast<graphics::Channel>(std::clamp(alpha + 0.5f, 0.0f, 255.0f))
   );
@@ -276,16 +267,16 @@ VisualState blend_visual(
   const std::uint64_t elapsed_us
 ) {
   const auto factor = [&timings, elapsed_us](const PropertyGroup group) {
-    return transition_factor(
-      timings[static_cast<std::size_t>(group)], elapsed_us
-    );
+    return transition_factor(timings[static_cast<std::size_t>(group)], elapsed_us);
   };
   VisualState out = to;
   out.background = lerp_color(from.background, to.background, factor(PropertyGroup::Background));
   out.gradient = to.gradient;
   out.radius = lerp_float(from.radius, to.radius, factor(PropertyGroup::Radius));
-  out.border_width = lerp_float(from.border_width, to.border_width, factor(PropertyGroup::BorderColor));
-  out.border_color = lerp_color(from.border_color, to.border_color, factor(PropertyGroup::BorderColor));
+  out.border_width =
+    lerp_float(from.border_width, to.border_width, factor(PropertyGroup::BorderColor));
+  out.border_color =
+    lerp_color(from.border_color, to.border_color, factor(PropertyGroup::BorderColor));
   out.transform = lerp_transform(from.transform, to.transform, factor(PropertyGroup::Transform));
   out.shadows = lerp_shadows(from.shadows, to.shadows, factor(PropertyGroup::BoxShadow));
   out.brightness = lerp_float(from.brightness, to.brightness, factor(PropertyGroup::Filter));
@@ -398,11 +389,8 @@ bool resolve_animation_paused(const Style &style, const ActiveFlags flags) noexc
   return paused;
 }
 
-TimingTable effective_timings(
-  const Transitions &base,
-  const Style &style,
-  const ActiveFlags flags
-) noexcept {
+TimingTable
+effective_timings(const Transitions &base, const Style &style, const ActiveFlags flags) noexcept {
   TimingTable table {};
   fill_timings(base, table);
   const auto apply_override = [&table](const StateStyle &state) {
@@ -454,9 +442,8 @@ void apply_css_transform(graphics::Canvas &canvas, const Rect &rect, const Trans
   if (transform.is_identity()) {
     return;
   }
-  const bool only_translate =
-    transform.scale_x == 1.0f && transform.scale_y == 1.0f && transform.rotate == 0.0f
-    && transform.skew_x == 0.0f;
+  const bool only_translate = transform.scale_x == 1.0f && transform.scale_y == 1.0f
+                              && transform.rotate == 0.0f && transform.skew_x == 0.0f;
   if (only_translate) {
     canvas.translate(transform.translate_x, transform.translate_y);
     return;
@@ -487,19 +474,25 @@ float resolve_length(const std::optional<Length> &length, const float base, cons
   return length->percent ? base * length->value / 100.0f : length->value;
 }
 
-Rect resolve_decoration_rect(const VisualState &visual, const float parent_width, const float parent_height) {
+Rect resolve_decoration_rect(
+  const VisualState &visual,
+  const float parent_width,
+  const float parent_height
+) {
   const float left = resolve_length(visual.left, parent_width, 0.0f);
   const float right = resolve_length(visual.right, parent_width, 0.0f);
   const float top = resolve_length(visual.top, parent_height, 0.0f);
   const float bottom = resolve_length(visual.bottom, parent_height, 0.0f);
   const bool auto_width = !visual.width;
   const bool auto_height = !visual.height;
-  float width = auto_width
-    ? (visual.left && visual.right ? std::max(0.0f, parent_width - left - right) : 0.0f)
-    : resolve_length(visual.width, parent_width, 0.0f);
-  float height = auto_height
-    ? (visual.top && visual.bottom ? std::max(0.0f, parent_height - top - bottom) : 0.0f)
-    : resolve_length(visual.height, parent_height, 0.0f);
+  float width =
+    auto_width ?
+      (visual.left && visual.right ? std::max(0.0f, parent_width - left - right) : 0.0f) :
+      resolve_length(visual.width, parent_width, 0.0f);
+  float height =
+    auto_height ?
+      (visual.top && visual.bottom ? std::max(0.0f, parent_height - top - bottom) : 0.0f) :
+      resolve_length(visual.height, parent_height, 0.0f);
   float x = 0.0f;
   float y = 0.0f;
   if (visual.left) {
@@ -515,15 +508,14 @@ Rect resolve_decoration_rect(const VisualState &visual, const float parent_width
   return Rect::make_xywh(x, y, std::max(0.0f, width), std::max(0.0f, height));
 }
 
-
 /** 单帧关键帧采样结果。 */
 struct KeySample {
-  bool has_transform = false; // 是否采样到变换
-  Transform transform {};     // 变换值
-  bool has_opacity = false;   // 是否采样到不透明度
-  float opacity = 1.0f;       // 不透明度值
+  bool has_transform = false;  // 是否采样到变换
+  Transform transform {};      // 变换值
+  bool has_opacity = false;    // 是否采样到不透明度
+  float opacity = 1.0f;        // 不透明度值
   bool has_brightness = false; // 是否采样到亮度
-  float brightness = 1.0f;    // 亮度值
+  float brightness = 1.0f;     // 亮度值
 };
 
 /**
@@ -583,8 +575,9 @@ void sample_keyframes(
   if (first->transform || second->transform) {
     const auto a = first->transform.value_or(Transform {});
     const auto b = second->transform.value_or(a);
-    out.transform = first->transform && second->transform ? lerp_transform(a, b, local)
-                                                          : first->transform ? a : b;
+    out.transform = first->transform && second->transform ? lerp_transform(a, b, local) :
+                    first->transform                      ? a :
+                                                            b;
     out.has_transform = true;
   }
   if (first->opacity || second->opacity) {

@@ -73,7 +73,9 @@ void HBoxLayout::apply(Widget &parent) const {
 
   // 可见的零宽度控件也参与外边距和间距计算。
   for (auto *const child : parent.children()) {
-    if (!child->visible()) continue;
+    if (!child->visible()) {
+      continue;
+    }
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     reserved_width += margin.left + margin.right;
@@ -86,7 +88,9 @@ void HBoxLayout::apply(Widget &parent) const {
       }
     );
   }
-  if (items.empty()) return;
+  if (items.empty()) {
+    return;
+  }
   reserved_width += spacing_ * static_cast<float>(items.size() - 1);
 
   const auto available_width = parent.width() - reserved_width;
@@ -98,7 +102,9 @@ void HBoxLayout::apply(Widget &parent) const {
     capacities.reserve(items.size());
     for (auto &item : items) {
       item.capacity = std::max(0.0f, item.width - item.child->size_constraints().min_w);
-      if (item.capacity > 0.0f) capacities.push_back(item.capacity);
+      if (item.capacity > 0.0f) {
+        capacities.push_back(item.capacity);
+      }
     }
 
     std::ranges::sort(capacities);
@@ -106,7 +112,9 @@ void HBoxLayout::apply(Widget &parent) const {
     float share = 0.0f;
     for (std::size_t i = 0; i < capacities.size(); ++i) {
       share = remaining / static_cast<float>(capacities.size() - i);
-      if (share <= capacities[i]) break;
+      if (share <= capacities[i]) {
+        break;
+      }
       remaining -= capacities[i];
     }
 
@@ -123,31 +131,45 @@ void HBoxLayout::apply(Widget &parent) const {
     while (remaining > 0.001f) {
       float total_flex = 0.0f;
       for (const auto &item : items) {
-        if (item.child->horizontal_alignment() != HorizontalAlignment::Stretch) continue;
+        if (item.child->horizontal_alignment() != HorizontalAlignment::Stretch) {
+          continue;
+        }
         if (item.child->size_constraints().max_w > item.width) {
           total_flex += item.child->flex();
         }
       }
-      if (total_flex <= 0.0f) break;
+      if (total_flex <= 0.0f) {
+        break;
+      }
 
       float distributed = 0.0f;
       for (auto &item : items) {
-        if (item.child->horizontal_alignment() != HorizontalAlignment::Stretch) continue;
+        if (item.child->horizontal_alignment() != HorizontalAlignment::Stretch) {
+          continue;
+        }
         const auto flex = item.child->flex();
-        if (flex <= 0.0f) continue;
+        if (flex <= 0.0f) {
+          continue;
+        }
         const auto &constraints = item.child->size_constraints();
         const auto capacity = constraints.max_w - item.width;
-        if (capacity <= 0.0f) continue;
+        if (capacity <= 0.0f) {
+          continue;
+        }
         const auto take = std::min(remaining * flex / total_flex, capacity);
         item.width = constraints.clamp_width(item.width + take);
         distributed += take;
       }
-      if (distributed <= 0.001f) break;
+      if (distributed <= 0.001f) {
+        break;
+      }
       remaining -= distributed;
     }
 
     total_width = 0.0f;
-    for (const auto &item : items) total_width += item.width;
+    for (const auto &item : items) {
+      total_width += item.width;
+    }
   }
 
   // 最小宽度仍超出容器时，从左侧排列，保留可见的起点。
@@ -177,7 +199,9 @@ yuri::graphics::Size HBoxLayout::measure(const Widget &parent) const {
   float w = 0.f, h = 0.f;
   std::size_t count = 0;
   for (const auto *const child : parent.children()) {
-    if (!child->visible()) continue;
+    if (!child->visible()) {
+      continue;
+    }
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     const auto width = std::max(0.f, desired.width + margin.left + margin.right);

@@ -316,14 +316,20 @@ void Probe::record_event(const std::string_view type, const float x, const float
 }
 
 void Probe::on_mouse_enter(const float x, const float y) {
-  if (require_hover) require(is_hovered(), "enter callback must observe hovered state");
+  if (require_hover) {
+    require(is_hovered(), "enter callback must observe hovered state");
+  }
   record_event("enter", x, y);
 }
 
 void Probe::on_mouse_leave(const float x, const float y) {
-  if (require_hover) require(!is_hovered(), "leave callback must observe cleared hover state");
+  if (require_hover) {
+    require(!is_hovered(), "leave callback must observe cleared hover state");
+  }
   record_event("leave", x, y);
-  if (leave_action) leave_action();
+  if (leave_action) {
+    leave_action();
+  }
 }
 
 bool Probe::on_mouse_move(const float x, const float y) {
@@ -332,10 +338,14 @@ bool Probe::on_mouse_move(const float x, const float y) {
 }
 
 bool Probe::on_mouse_press(const platform::MouseButton button, const float x, const float y) {
-  if (require_hover) require(is_hovered(), "press callback must observe hover state");
+  if (require_hover) {
+    require(is_hovered(), "press callback must observe hover state");
+  }
   require(is_pressed(button), "press callback must observe pressed state");
   record_event(std::format("{}_pressed", button_prefix(button)), x, y);
-  if (press_action) press_action();
+  if (press_action) {
+    press_action();
+  }
   return false;
 }
 
@@ -2568,12 +2578,16 @@ void test_drag_handle_capture() {
   int finished = 0;
   bool cancelled = false;
   int clicks = 0;
-  const auto dragged = handle->dragged.connect([&](const float offset) { distance = offset; });
+  const auto dragged = handle->dragged.connect([&](const float offset) {
+    distance = offset;
+  });
   const auto done = handle->finished.connect([&](const bool cancel) {
     ++finished;
     cancelled = cancel;
   });
-  const auto clicked = handle->clicked.connect([&] { ++clicks; });
+  const auto clicked = handle->clicked.connect([&] {
+    ++clicks;
+  });
 
   host.handle_event(platform::PointerMotion { 20, 20 });
   require(handle->active.get(), "悬停时显示拖柄反馈");
@@ -2993,12 +3007,15 @@ void test_dispatcher_wakes_from_other_thread() {
 /** 验证无返回值投递、只能移动的参数和已排队回调的生命周期。 */
 void test_async_lifetime() {
   struct Row final : Widget, ui::runtime::AsyncLifetime {};
+
   auto row = std::make_unique<Row>();
   int result = 0;
   row
     ->run_async(
       [&](std::unique_ptr<int> value, const int delta) {
-        if (dispatcher.on_ui_thread()) throw std::runtime_error("后台工作在 UI 线程执行");
+        if (dispatcher.on_ui_thread()) {
+          throw std::runtime_error("后台工作在 UI 线程执行");
+        }
         result = *value + delta;
       },
       std::make_unique<int>(40),
@@ -3031,10 +3048,14 @@ struct CoroutineRow final : Widget, ui::runtime::AsyncLifetime {
    */
   ui::runtime::Task<int> load(const int input) {
     co_await ui::runtime::background();
-    if (dispatcher.on_ui_thread()) throw std::runtime_error("未切换到后台");
+    if (dispatcher.on_ui_thread()) {
+      throw std::runtime_error("未切换到后台");
+    }
     const int next = input + 1;
     co_await ui::runtime::ui_thread();
-    if (!dispatcher.on_ui_thread()) throw std::runtime_error("未回到 UI 线程");
+    if (!dispatcher.on_ui_thread()) {
+      throw std::runtime_error("未回到 UI 线程");
+    }
     co_await ui::runtime::background();
     auto result = std::make_unique<int>(next + 1);
     co_await ui::runtime::ui_thread();
@@ -3090,8 +3111,12 @@ void test_coroutine_task() {
   const auto deadline = std::chrono::steady_clock::now() + 5s;
   while (loaded.result.wait_for(0s) != std::future_status::ready
          || failed.result.wait_for(0s) != std::future_status::ready) {
-    if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("协程调度超时");
-    if (!dispatcher.process_pending()) std::this_thread::yield();
+    if (std::chrono::steady_clock::now() >= deadline) {
+      throw std::runtime_error("协程调度超时");
+    }
+    if (!dispatcher.process_pending()) {
+      std::this_thread::yield();
+    }
   }
   require(loaded.result.get() == 42 && row->value == 42, "线程切换、自动返回及 co_return");
   bool propagated = false;
@@ -3448,7 +3473,9 @@ void test_animation_lifetime() {
     float *other = nullptr;
 
     void apply(float v) {
-      if (++calls != 1) return;
+      if (++calls != 1) {
+        return;
+      }
       animation_manager->cancel(other);
       animation_manager->start<&Replacement::apply>(v, 2.f, 100.f, this);
     }
@@ -3473,7 +3500,9 @@ void test_scroll_stationary_hover() {
   root.set_geometry(0, 0, 160, 80);
   auto *area = new ScrollArea(&root);
   area->set_geometry(0, 0, 160, 80);
-  for (int i = 0; i < 5; ++i) (new Probe(std::to_string(i), events, area))->set_fixed_height(40);
+  for (int i = 0; i < 5; ++i) {
+    (new Probe(std::to_string(i), events, area))->set_fixed_height(40);
+  }
   root.update_layout();
   auto &host = root.host();
   host.on_pointer_motion(10, 10);
@@ -3554,7 +3583,9 @@ void test_dsl_expressions() {
   int calls = 0;
   self = nested.connect([&] {
     self.disconnect();
-    if (++calls == 1) nested.emit();
+    if (++calls == 1) {
+      nested.emit();
+    }
   });
   nested.emit();
   require(calls == 1, "重入发射时忽略已断开的当前槽");
@@ -4128,12 +4159,15 @@ std::uint32_t style_first_color(ui::style::StyleBox &box) {
 /** 样式状态、过渡与关键帧动画离开 GPU 也能通过绘制列表验证。 */
 void test_style_runtime() {
   const auto previous_now = profiling::frame_clock.now;
+
   struct Restore {
     std::uint64_t now;
+
     ~Restore() {
       profiling::frame_clock.now = now;
     }
   } restore { previous_now };
+
   struct MotionRestore {
     ~MotionRestore() {
       ui::style::set_prefers_reduced_motion(std::nullopt);
@@ -4151,7 +4185,8 @@ void test_style_runtime() {
     style.hover().background(0xff0000ffu).translate_y(-6.0f);
     style.active().background(0xff00ff00u);
     style.transition_background(
-      ui::style::Transition { .duration_ms = 100.0f, .easing = ui::animation::CubicBezier::Linear() }
+      ui::style::Transition {
+        .duration_ms = 100.0f, .easing = ui::animation::CubicBezier::Linear() }
     );
   }));
   box->set_geometry(0, 0, 200, 80);
@@ -4192,13 +4227,16 @@ void test_style_runtime() {
     animation.iterations = -1;
     animation.easing = ui::animation::CubicBezier::Linear();
     animation.frames.push_back(
-      ui::style::Keyframe { .offset = 0.0f, .transform = ui::style::Transform { .translate_y = 0.0f } }
+      ui::style::Keyframe {
+        .offset = 0.0f, .transform = ui::style::Transform { .translate_y = 0.0f } }
     );
     animation.frames.push_back(
-      ui::style::Keyframe { .offset = 0.5f, .transform = ui::style::Transform { .translate_y = -10.0f } }
+      ui::style::Keyframe {
+        .offset = 0.5f, .transform = ui::style::Transform { .translate_y = -10.0f } }
     );
     animation.frames.push_back(
-      ui::style::Keyframe { .offset = 1.0f, .transform = ui::style::Transform { .translate_y = 0.0f } }
+      ui::style::Keyframe {
+        .offset = 1.0f, .transform = ui::style::Transform { .translate_y = 0.0f } }
     );
     style.add_animation(std::move(animation));
   }));
@@ -4235,7 +4273,8 @@ void test_style_runtime() {
     style.normal().background(0xffff0000u);
     style.hover().background(0xff0000ffu).translate_y(-6.0f);
     style.transition_background(
-      ui::style::Transition { .duration_ms = 500.0f, .easing = ui::animation::CubicBezier::Linear() }
+      ui::style::Transition {
+        .duration_ms = 500.0f, .easing = ui::animation::CubicBezier::Linear() }
     );
     style.disable_transition_on_reduced_motion(true);
     style.disable_animation_on_reduced_motion(true);
@@ -4244,10 +4283,12 @@ void test_style_runtime() {
     animation.duration_ms = 1000.0f;
     animation.iterations = -1;
     animation.frames.push_back(
-      ui::style::Keyframe { .offset = 0.0f, .transform = ui::style::Transform { .translate_y = 0.0f } }
+      ui::style::Keyframe {
+        .offset = 0.0f, .transform = ui::style::Transform { .translate_y = 0.0f } }
     );
     animation.frames.push_back(
-      ui::style::Keyframe { .offset = 0.5f, .transform = ui::style::Transform { .translate_y = -10.0f } }
+      ui::style::Keyframe {
+        .offset = 0.5f, .transform = ui::style::Transform { .translate_y = -10.0f } }
     );
     style.add_animation(std::move(animation));
   }));
@@ -4439,7 +4480,9 @@ extern "C++" int main(const int argc, char **argv) {
   std::vector<std::string_view> failures;
   yuri::info("========== 鼠标与滚轮测试开始：共 {} 项 ==========", total);
   for (const auto &test : kTestCases) {
-    if (!selected.empty() && test.id != selected) continue;
+    if (!selected.empty() && test.id != selected) {
+      continue;
+    }
     context = {};
     const auto start = std::chrono::steady_clock::now();
     yuri::info("[开始 {}/{}] {}：{}", ++completed, total, test.id, test.name);

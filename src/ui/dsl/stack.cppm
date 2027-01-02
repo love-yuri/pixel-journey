@@ -11,7 +11,8 @@ export namespace yuri::ui::dsl {
 class StackNode final : public NodeBase {
 public:
   /** 创建单页或多层容器。 */
-  explicit StackNode(const bool layers = false) : layers_(layers) {}
+  explicit StackNode(const bool layers = false) : layers_(layers) {
+  }
 
   /**
    * 设置初始显示的子节点。
@@ -67,7 +68,9 @@ private:
 StackNode Stack();
 
 /** 创建可同时显示多个子项的叠层，后声明的子项位于上方。 */
-StackNode Layers() { return StackNode(true); }
+StackNode Layers() {
+  return StackNode(true);
+}
 
 } // namespace yuri::ui::dsl
 
@@ -99,8 +102,11 @@ void StackNode::mount(Widget *target) && {
   auto &ref = ref_;
 
   auto *const stack_layout = layers_ ? nullptr : new layout::StackLayout();
-  if (layers_) target->set_layout(new layout::LayersLayout());
-  else target->set_layout(stack_layout);
+  if (layers_) {
+    target->set_layout(new layout::LayersLayout());
+  } else {
+    target->set_layout(stack_layout);
+  }
   props.apply(*target);
   for (auto &child : children) {
     child(*target);
@@ -108,7 +114,9 @@ void StackNode::mount(Widget *target) && {
   if (const auto count = target->children().size(); count > 0 && index >= count) {
     throw std::logic_error("Stack 初始显示的子节点越界");
   }
-  if (stack_layout) void(stack_layout->show(index));
+  if (stack_layout) {
+    void(stack_layout->show(index));
+  }
   ref.assign(target);
 }
 

@@ -77,7 +77,9 @@ void PageView::add_widget(Widget *widget) {
 }
 
 bool PageView::add_page(const std::string_view id, Widget &page) {
-  if (id.empty() || std::ranges::find(children_, &page) == children_.end()) return false;
+  if (id.empty() || std::ranges::find(children_, &page) == children_.end()) {
+    return false;
+  }
   if (
     std::ranges::find_if(
       pages_,
@@ -86,19 +88,26 @@ bool PageView::add_page(const std::string_view id, Widget &page) {
       }
     )
     != pages_.end()
-  )
+  ) {
     return false;
+  }
 
   const bool inserted = pages_.try_emplace(std::string(id), &page).second;
-  if (inserted) page.set_visible(false);
+  if (inserted) {
+    page.set_visible(false);
+  }
   return inserted;
 }
 
 bool PageView::show_page(const std::string_view id, const bool animate) {
   const auto target = pages_.find(id);
-  if (target == pages_.end() || target == current_) return false;
+  if (target == pages_.end() || target == current_) {
+    return false;
+  }
 
-  if (current_ != pages_.end()) current_->second->set_visible(false);
+  if (current_ != pages_.end()) {
+    current_->second->set_visible(false);
+  }
   current_ = target;
   current_->second->set_visible(true);
   if (animate) {
@@ -117,14 +126,18 @@ std::string_view PageView::current_page() const noexcept {
 }
 
 void PageView::layout_children() {
-  if (current_ == pages_.end()) return;
+  if (current_ == pages_.end()) {
+    return;
+  }
   auto &page = *current_->second;
   page.set_geometry(local_bounds());
   page.update_layout();
 }
 
 void PageView::render(Canvas *canvas) {
-  if (current_ == pages_.end() || !current_->second->visible()) return;
+  if (current_ == pages_.end() || !current_->second->visible()) {
+    return;
+  }
 
   const auto save_count = canvas->save();
   canvas->translate(x_, y_);

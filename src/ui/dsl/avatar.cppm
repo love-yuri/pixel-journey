@@ -139,9 +139,15 @@ Create AvatarNode::take() && {
           colors = colors_,
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new components::Avatar(diameter, ring_width, &parent);
-    if (image) self->set_image(*image);
-    if (fallback) self->set_fallback(*fallback);
-    if (colors) self->set_colors(colors->ring, colors->background, colors->foreground);
+    if (image) {
+      self->set_image(*image);
+    }
+    if (fallback) {
+      self->set_fallback(*fallback);
+    }
+    if (colors) {
+      self->set_colors(colors->ring, colors->background, colors->foreground);
+    }
     props.apply(*self);
     ref.assign(self);
     return self;

@@ -84,7 +84,9 @@ public:
    */
   template <Buildable T>
   BorderNode &&operator()(T &&item) && {
-    if (child_) throw std::logic_error("Border 只能包含一个子节点");
+    if (child_) {
+      throw std::logic_error("Border 只能包含一个子节点");
+    }
     child_ = detail::to_create(std::forward<T>(item));
     return std::move(*this);
   }
@@ -103,7 +105,7 @@ public:
   Create take() &&;
 
 private:
-  bool clip_content_ = false; // 是否裁剪子树
+  bool clip_content_ = false;                   // 是否裁剪子树
   std::optional<graphics::Color> color_;        // 背景颜色
   std::optional<graphics::Color> border_color_; // 边框颜色
   std::optional<float> border_width_;           // 边框宽度
@@ -159,13 +161,25 @@ Create BorderNode::take() && {
           child = std::move(child_),
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new components::Border(&parent);
-    if (clip_content) self->set_clip_content(true);
-    if (color) self->set_background(*color);
-    if (border_color) self->set_border(*border_color, border_width.value_or(1.0f));
-    if (radius) self->set_radius(*radius);
-    if (padding) self->set_padding(*padding);
+    if (clip_content) {
+      self->set_clip_content(true);
+    }
+    if (color) {
+      self->set_background(*color);
+    }
+    if (border_color) {
+      self->set_border(*border_color, border_width.value_or(1.0f));
+    }
+    if (radius) {
+      self->set_radius(*radius);
+    }
+    if (padding) {
+      self->set_padding(*padding);
+    }
     props.apply(*self);
-    if (child) child(*self);
+    if (child) {
+      child(*self);
+    }
     ref.assign(self);
     return self;
   };

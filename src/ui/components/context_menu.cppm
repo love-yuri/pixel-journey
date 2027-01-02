@@ -173,7 +173,9 @@ void ContextMenu::set_items(std::vector<ContextMenuItem> items) {
 }
 
 void ContextMenu::popup_at_cursor() {
-  if (!attached_window()) return;
+  if (!attached_window()) {
+    return;
+  }
   const auto cursor_position = window().cursor_position();
   popup(cursor_position.x, cursor_position.y);
 }
@@ -256,7 +258,9 @@ bool ContextMenu::on_mouse_move(const float x, const float y) {
   // 指针形状随悬停的菜单项变化；离开菜单项后沿用窗口的默认指针
   const int item = item_index_at(x, y);
   set_cursor(item >= 0 ? std::optional(CursorShape::Hand) : std::nullopt);
-  if (item == hovered_item_) return true;
+  if (item == hovered_item_) {
+    return true;
+  }
   hovered_item_ = item;
   request_repaint();
   return true;

@@ -31,12 +31,13 @@ export [[nodiscard]] std::string generate() {
   result.reserve(36);
 
   for (const char c : tmpl) {
-    if (c == 'x')
+    if (c == 'x') {
       result += hex[dist(rng)];
-    else if (c == 'y')
+    } else if (c == 'y') {
       result += hex[dist2(rng)];
-    else
+    } else {
       result += c;
+    }
   }
 
   return result;

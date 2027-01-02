@@ -173,7 +173,9 @@ void DetachedTask::promise_type::unhandled_exception() const noexcept {
 }
 
 PendingTask::~PendingTask() {
-  if (handle_) handle_.destroy();
+  if (handle_) {
+    handle_.destroy();
+  }
 }
 
 void PendingTask::operator()() {
@@ -183,7 +185,9 @@ void PendingTask::operator()() {
 }
 
 void PendingTask::post(const bool to_ui) && noexcept {
-  if (expired()) return;
+  if (expired()) {
+    return;
+  }
   try {
     if (to_ui) {
       dispatcher.post(std::move(*this));

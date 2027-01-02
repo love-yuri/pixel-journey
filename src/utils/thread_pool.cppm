@@ -63,12 +63,16 @@ void ThreadPool::shutdown() {
   std::call_once(init_flag_, [] {});
   {
     const std::lock_guard lock(mutex_);
-    if (stopped_) return;
+    if (stopped_) {
+      return;
+    }
     stopped_ = true;
   }
   cv_.notify_all();
   for (auto &thread : threads_) {
-    if (thread.joinable()) thread.join();
+    if (thread.joinable()) {
+      thread.join();
+    }
   }
 }
 
@@ -92,7 +96,9 @@ void ThreadPool::run() {
       cv_.wait(lock, [this] {
         return stopped_ || !tasks_.empty();
       });
-      if (tasks_.empty()) return;
+      if (tasks_.empty()) {
+        return;
+      }
       task = std::move(tasks_.front());
       tasks_.pop();
     }
@@ -107,11 +113,15 @@ void ThreadPool::run() {
 }
 
 void ThreadPool::post(std::move_only_function<void()> task) {
-  if (!task) return;
+  if (!task) {
+    return;
+  }
   init();
   {
     const std::lock_guard lock(mutex_);
-    if (stopped_) return;
+    if (stopped_) {
+      return;
+    }
     tasks_.push(std::move(task));
   }
   cv_.notify_one();

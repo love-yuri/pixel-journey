@@ -60,20 +60,27 @@ public:
     std::unordered_set<Widget *> retired;
     for (std::size_t i = 0; i < keys.size(); ++i) {
       const auto &key = keys[i];
-      if (next.contains(key)) continue;
+      if (next.contains(key)) {
+        continue;
+      }
       const auto old = items_.find(key);
       Widget *row = nullptr;
-      if (old != items_.end() && !changed(key, i))
+      if (old != items_.end() && !changed(key, i)) {
         row = old->second;
-      else
+      } else {
         row = create(i);
-      if (!row) continue;
+      }
+      if (!row) {
+        continue;
+      }
       next.emplace(key, row);
       order.push_back(row);
     }
     for (const auto &[key, row] : items_) {
       const auto it = next.find(key);
-      if (it == next.end() || it->second != row) retired.insert(row);
+      if (it == next.end() || it->second != row) {
+        retired.insert(row);
+      }
     }
     destroy_children(retired);
     items_.swap(next);

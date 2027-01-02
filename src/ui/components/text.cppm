@@ -219,18 +219,12 @@ LabelStyle Label::make_style(const Theme &theme) const {
     case LabelRole::Title: return { metrics.font_title, theme_colors.text_title };
     case LabelRole::Body: return { metrics.font_body, theme_colors.text_body };
     case LabelRole::Caption: return { metrics.font_caption, theme_colors.text_muted };
-    case LabelRole::Heading1:
-      return { metrics.font_heading_1, theme_colors.text_title, true };
-    case LabelRole::Heading2:
-      return { metrics.font_heading_2, theme_colors.text_title, true };
-    case LabelRole::Heading3:
-      return { metrics.font_heading_3, theme_colors.text_title, true };
-    case LabelRole::Heading4:
-      return { metrics.font_heading_4, theme_colors.text_title, true };
-    case LabelRole::Heading5:
-      return { metrics.font_heading_5, theme_colors.text_title, true };
-    case LabelRole::Heading6:
-      return { metrics.font_heading_6, theme_colors.text_title, true };
+    case LabelRole::Heading1: return { metrics.font_heading_1, theme_colors.text_title, true };
+    case LabelRole::Heading2: return { metrics.font_heading_2, theme_colors.text_title, true };
+    case LabelRole::Heading3: return { metrics.font_heading_3, theme_colors.text_title, true };
+    case LabelRole::Heading4: return { metrics.font_heading_4, theme_colors.text_title, true };
+    case LabelRole::Heading5: return { metrics.font_heading_5, theme_colors.text_title, true };
+    case LabelRole::Heading6: return { metrics.font_heading_6, theme_colors.text_title, true };
   }
   return {};
 }

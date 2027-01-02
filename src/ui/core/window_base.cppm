@@ -104,8 +104,9 @@ public:
   [[nodiscard]] Widget *overlay_for(const Widget &anchor, const OverlayLayer layer) const {
     for (auto *overlay : overlays_.order_) {
       const auto &options = overlays_.options_.at(overlay);
-      if (options.anchor == &anchor && options.layer == layer && options.remove_with_anchor)
+      if (options.anchor == &anchor && options.layer == layer && options.remove_with_anchor) {
         return overlay;
+      }
     }
     return nullptr;
   }
@@ -383,7 +384,9 @@ WindowBase::WindowBase(Widget &content) : root_(&content) {
 
 WindowBase::~WindowBase() {
   animation_manager->cancel_owner(this);
-  if (root_ != nullptr) attach_tree(*root_, nullptr);
+  if (root_ != nullptr) {
+    attach_tree(*root_, nullptr);
+  }
   // 覆盖层由宿主持有：逐个摘除后销毁，析构期间它们不再回调本宿主
   while (!overlays_.order_.empty()) {
     auto *const overlay = overlays_.order_.back();
@@ -393,7 +396,9 @@ WindowBase::~WindowBase() {
 }
 
 inline void WindowBase::handle_event(const WindowEvent &event) {
-  if (root_ == nullptr) return;
+  if (root_ == nullptr) {
+    return;
+  }
   using namespace platform;
   std::visit(
     [this]<typename T0>(const T0 &current) {
@@ -404,7 +409,9 @@ inline void WindowBase::handle_event(const WindowEvent &event) {
         on_pointer_motion(current.x, current.y);
       } else if constexpr (std::is_same_v<Event, PointerButton>) {
         // 记下按键按下的事件序号：开始交互式移动或缩放窗口时要把它回传给平台
-        if (current.pressed) press_serial_ = current.serial;
+        if (current.pressed) {
+          press_serial_ = current.serial;
+        }
         on_pointer_button(current.button, current.pressed, current.x, current.y);
       } else if constexpr (std::is_same_v<Event, PointerAxis>) {
         on_pointer_axis(current.x, current.y, current.delta_x, current.delta_y);
@@ -531,7 +538,9 @@ void WindowBase::on_frame_presented() {
 
 void WindowBase::set_cursor(const CursorShape shape) {
   cursor_override_ = shape;
-  if (cursor_ == shape) return;
+  if (cursor_ == shape) {
+    return;
+  }
   cursor_ = shape;
   apply_cursor(shape);
 }
@@ -567,15 +576,21 @@ void WindowBase::update_cursor() noexcept {
       }
     }
   }
-  if (cursor_ == next) return;
+  if (cursor_ == next) {
+    return;
+  }
   cursor_ = next;
   apply_cursor(next);
 }
 
 void WindowBase::forget(const Widget &subtree) noexcept {
   router_.forget(subtree);
-  if (root_ == &subtree) root_ = nullptr;
-  for (auto *overlay : overlays_.forget(subtree)) remove_overlay(overlay);
+  if (root_ == &subtree) {
+    root_ = nullptr;
+  }
+  for (auto *overlay : overlays_.forget(subtree)) {
+    remove_overlay(overlay);
+  }
   invalidate_hit_test(this);
 }
 
@@ -586,20 +601,32 @@ void WindowBase::add_overlay(Widget *const overlay, OverlayOptions options) {
   ) {
     throw std::invalid_argument("覆盖层不能有父控件，锚点须位于本窗口");
   }
-  if (overlays_.options_.contains(overlay)) return;
-  if (overlay->attached_window()) throw std::invalid_argument("覆盖层已属于其他窗口");
-  if (options.layer == OverlayLayer::Modal) options.modal = true;
-  if (options.modal) options.layer = OverlayLayer::Modal;
+  if (overlays_.options_.contains(overlay)) {
+    return;
+  }
+  if (overlay->attached_window()) {
+    throw std::invalid_argument("覆盖层已属于其他窗口");
+  }
+  if (options.layer == OverlayLayer::Modal) {
+    options.modal = true;
+  }
+  if (options.modal) {
+    options.layer = OverlayLayer::Modal;
+  }
   overlays_.options_.emplace(overlay, std::move(options));
   overlays_.raise(overlay);
   attach_tree(*overlay, this);
   invalidate_overlay(*overlay);
-  if (overlay->visible() && overlays_.options_.at(overlay).modal) router_.cancel_capture();
+  if (overlay->visible() && overlays_.options_.at(overlay).modal) {
+    router_.cancel_capture();
+  }
   invalidate_hit_test(this);
 }
 
 void WindowBase::show_overlay(Widget *const overlay) {
-  if (!overlays_.options_.contains(overlay)) return;
+  if (!overlays_.options_.contains(overlay)) {
+    return;
+  }
   const auto layer = overlays_.options_.at(overlay).layer;
   if (layer == OverlayLayer::Menu) {
     const auto snapshot = overlays_.order_;
@@ -607,15 +634,22 @@ void WindowBase::show_overlay(Widget *const overlay) {
       if (
         other != overlay && overlays_.options_.contains(other)
         && overlays_.options_.at(other).layer == layer
-      )
+      ) {
         overlays_.dismiss(other);
+      }
     }
-    if (!overlays_.options_.contains(overlay)) return;
+    if (!overlays_.options_.contains(overlay)) {
+      return;
+    }
   }
   overlays_.raise(overlay);
   overlay->set_visible(true);
-  if (overlays_.options_.at(overlay).modal) router_.cancel_capture();
-  if (!overlays_.options_.contains(overlay)) return;
+  if (overlays_.options_.at(overlay).modal) {
+    router_.cancel_capture();
+  }
+  if (!overlays_.options_.contains(overlay)) {
+    return;
+  }
   overlays_.position(*overlay, *root_);
   invalidate_hit_test(this);
 }
@@ -627,7 +661,9 @@ void WindowBase::hide_overlay(Widget *const overlay) const {
 }
 
 void WindowBase::remove_overlay(Widget *const overlay) const {
-  if (!overlays_.options_.contains(overlay)) return;
+  if (!overlays_.options_.contains(overlay)) {
+    return;
+  }
   // 立即摘除，回调结束后再销毁。
   attach_tree(*overlay, nullptr);
   dispatcher.post([overlay] {
@@ -640,9 +676,13 @@ void WindowBase::arrange_overlays() {
   if (hit_test_dirty_ && std::ranges::any_of(overlays_.order_, &Widget::visible)) {
     const auto snapshot = overlays_.order_;
     for (auto *overlay : snapshot) {
-      if (!overlays_.options_.contains(overlay) || !overlay->visible()) continue;
+      if (!overlays_.options_.contains(overlay) || !overlay->visible()) {
+        continue;
+      }
       overlays_.position(*overlay, *root_);
-      if (!overlays_.options_.contains(overlay) || !overlay->visible()) continue;
+      if (!overlays_.options_.contains(overlay) || !overlay->visible()) {
+        continue;
+      }
       invalidate_overlay(*overlay);
       overlay->update_layout();
     }
@@ -651,9 +691,13 @@ void WindowBase::arrange_overlays() {
 }
 
 void WindowBase::refresh_hover() {
-  if (!hit_test_dirty_ || router_.has_grab()) return;
+  if (!hit_test_dirty_ || router_.has_grab()) {
+    return;
+  }
   hit_test_dirty_ = false;
-  if (router_.is_pointer_inside()) router_.hover(cursor_position_.x, cursor_position_.y);
+  if (router_.is_pointer_inside()) {
+    router_.hover(cursor_position_.x, cursor_position_.y);
+  }
   settle_mouse();
 }
 
@@ -678,8 +722,12 @@ void WindowBase::attach_content() {
 namespace yuri::ui {
 
 void attach_tree(Widget &root, WindowBase *host) noexcept {
-  if (root.host_ == host) return;
-  if (root.host_ != nullptr) root.host_->forget(root);
+  if (root.host_ == host) {
+    return;
+  }
+  if (root.host_ != nullptr) {
+    root.host_->forget(root);
+  }
   root.set_host(host);
 }
 

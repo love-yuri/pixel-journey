@@ -88,7 +88,9 @@ struct Buffer {
    * @param h 高度
    */
   void resize(const int w, const int h) {
-    if (width == w && height == h && fbo) return;
+    if (width == w && height == h && fbo) {
+      return;
+    }
     release();
     texture = texture_2d();
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
@@ -175,10 +177,10 @@ private:
   // 桌面常用的两档分辨率，含所有 mipmap 合计不超过 6.75 MiB。
   std::array<IconPage, 2> icons_ { { { 96, 48 }, { 192, 24 } } };
   std::array<std::uint64_t, kImageUnits> bound_images_ {}; // 独立图片单元的图像 ID
-  std::vector<Layer> layers_;                            // 按嵌套深度复用的图层
-  std::vector<QuadInstance> packed_;                     // 写入图片单元号的实例副本
-  std::vector<QuadRun> runs_;                            // 可在同一次绘制中提交的相邻图元
-  profiling::FrameCounters counters_ {};                 // 当前帧统计
+  std::vector<Layer> layers_;                              // 按嵌套深度复用的图层
+  std::vector<QuadInstance> packed_;                       // 写入图片单元号的实例副本
+  std::vector<QuadRun> runs_;                              // 可在同一次绘制中提交的相邻图元
+  profiling::FrameCounters counters_ {};                   // 当前帧统计
 
   /** 同步字形脏区并回收过期图片。 */
   void sync_textures();
@@ -371,7 +373,9 @@ GLuint Renderer::image_texture(const ImagePtr &image) {
   const auto texture = texture_2d();
   const auto levels = std::max(1u, image->level_count());
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
-  if (levels > 1) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  if (levels > 1) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  }
   for (unsigned i = 0; i < levels; ++i) {
     std::uint32_t w = 0, h = 0;
     const auto bytes = image->level(i, &w, &h);
@@ -530,7 +534,9 @@ void Renderer::external_image(const DrawBatch &batch, const Target &current) {
   auto &image = entry->second;
   auto &texture = image.texture;
   // attachToGLContext 需要一个尚未绑定的纹理名，由上下文的图片缓存统一回收。
-  if (fresh && external_) glGenTextures(1, &texture);
+  if (fresh && external_) {
+    glGenTextures(1, &texture);
+  }
   // 每个纹理单独查询，首帧确认后可在本次 acquire 直接返回 Draw。
   if (image.pending) {
     GLuint ready = 0;
@@ -544,16 +550,26 @@ void Renderer::external_image(const DrawBatch &batch, const Target &current) {
   }
   std::array<float, 16> matrix {};
   const auto frame = source.acquire(texture, fresh, matrix);
-  if (!texture) return;
-  if (frame == Frame::Probe || frame == Frame::DrawAndProbe) image.probe_again = true;
-  if (image.pending) source.request_frame();
-  if (frame == Frame::Skip && !image.probe_again) return;
+  if (!texture) {
+    return;
+  }
+  if (frame == Frame::Probe || frame == Frame::DrawAndProbe) {
+    image.probe_again = true;
+  }
+  if (image.pending) {
+    source.request_frame();
+  }
+  if (frame == Frame::Skip && !image.probe_again) {
+    return;
+  }
   glUseProgram(external_);
   glUniformMatrix4fv(texture_matrix_, 1, GL_FALSE, matrix.data());
   if (image.probe_again && !image.pending && source.sampled && source.request_frame) {
     // 直接在当前目标上检测 8×8 个采样点。禁用颜色写入，避免切换帧缓冲和同步读回。
     constexpr int kSize = 8;
-    if (!image.query) glGenQueries(1, &image.query);
+    if (!image.query) {
+      glGenQueries(1, &image.query);
+    }
     glViewport(0, 0, kSize, kSize);
     glUniform4f(external_view_, 2.f, 2.f, -1.f, -1.f);
     glUniform1i(probe_nonblack_, 1);
@@ -611,7 +627,9 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
   counters_.mesh_vertices = vertices.size();
   counters_.upload_bytes += instances.size_bytes() + vertices.size_bytes();
   const auto upload = [](const GLuint buffer, const auto data) {
-    if (data.empty()) return;
+    if (data.empty()) {
+      return;
+    }
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
     glBufferData(GL_ARRAY_BUFFER, data.size_bytes(), data.data(), GL_STREAM_DRAW);
   };
@@ -635,7 +653,9 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
     const auto &batch = *layer.batch;
     const auto &bounds = layer.bounds;
     const float sigma = batch.sigma * layer.color.width / bounds.width();
-    if (sigma >= 0.25f) blur(layer, sigma);
+    if (sigma >= 0.25f) {
+      blur(layer, sigma);
+    }
     current = layer.parent;
     bind(current);
     const auto clip = batch.clip.intersect(target.bounds);
@@ -680,8 +700,12 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
       continue;
     }
     if (skip) {
-      if (batch.kind == BatchKind::BeginLayer) ++skip;
-      if (batch.kind == BatchKind::EndLayer) --skip;
+      if (batch.kind == BatchKind::BeginLayer) {
+        ++skip;
+      }
+      if (batch.kind == BatchKind::EndLayer) {
+        --skip;
+      }
       continue;
     }
     switch (batch.kind) {
@@ -692,10 +716,14 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
           break;
         }
         float scale = 1;
-        while (scale < 8 && batch.sigma / scale > 12) scale *= 2;
+        while (scale < 8 && batch.sigma / scale > 12) {
+          scale *= 2;
+        }
         const int w = std::max(1, int(std::ceil(bounds.width() / scale)));
         const int h = std::max(1, int(std::ceil(bounds.height() / scale)));
-        if (layers_.size() == depth) layers_.emplace_back();
+        if (layers_.size() == depth) {
+          layers_.emplace_back();
+        }
         auto &layer = layers_[depth++];
         layer.color.resize(w, h);
         layer.parent = current;
@@ -710,7 +738,9 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
         break;
       }
       case BatchKind::EndLayer:
-        if (depth) finish();
+        if (depth) {
+          finish();
+        }
         break;
       case BatchKind::QuadScene:
         quads(buffers_[0], batch.first, batch.count, scenes_.texture(batch));
@@ -738,7 +768,9 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
         break;
     }
   }
-  while (depth) finish();
+  while (depth) {
+    finish();
+  }
   stats = counters_;
 }
 
@@ -755,7 +787,9 @@ struct Context {
   /** 初始化支持窗口和离屏渲染的 EGL 配置。 */
   void init() {
     display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (!eglInitialize(display, nullptr, nullptr)) throw std::runtime_error("无法初始化 EGL");
+    if (!eglInitialize(display, nullptr, nullptr)) {
+      throw std::runtime_error("无法初始化 EGL");
+    }
     constexpr EGLint kConfig[] = {
       EGL_SURFACE_TYPE,
       EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
@@ -785,15 +819,18 @@ struct Context {
 
   /** 解除当前线程对表面的占用。 */
   void detach() {
-    if (context && eglGetCurrentContext() == context)
+    if (context && eglGetCurrentContext() == context) {
       eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    }
   }
 
   /** 释放上下文及其全部 GL 对象。 */
   void reset() {
     detach();
     renderer.reset();
-    if (context) eglDestroyContext(display, context);
+    if (context) {
+      eglDestroyContext(display, context);
+    }
     context = EGL_NO_CONTEXT;
   }
 
@@ -850,8 +887,12 @@ struct Context {
   /** 释放独占的上下文与离屏表面。 */
   ~Context() {
     reset();
-    if (pbuffer) eglDestroySurface(display, pbuffer);
-    if (display) eglTerminate(display);
+    if (pbuffer) {
+      eglDestroySurface(display, pbuffer);
+    }
+    if (display) {
+      eglTerminate(display);
+    }
   }
 };
 
@@ -866,8 +907,9 @@ public:
   WindowSurface(std::shared_ptr<Context> ctx, const SwapchainDesc &desc) :
     ctx_(std::move(ctx)), window_(static_cast<ANativeWindow *>(desc.window.window)),
     mode_(desc.present_mode) {
-    if (desc.window.kind != NativeWindowHandle::Kind::Android || !window_)
+    if (desc.window.kind != NativeWindowHandle::Kind::Android || !window_) {
       throw std::invalid_argument("缺少 Android 原生窗口");
+    }
     ANativeWindow_acquire(window_);
     recreate(desc.width, desc.height);
   }
@@ -884,10 +926,11 @@ public:
     height_ = h ? h : ANativeWindow_getHeight(window_);
     if (!surface_) {
       surface_ = eglCreateWindowSurface(ctx_->display, ctx_->config, window_, nullptr);
-      if (!surface_)
+      if (!surface_) {
         __android_log_print(
           ANDROID_LOG_ERROR, "YuriGLES", "eglCreateWindowSurface: 0x%x", eglGetError()
         );
+      }
     }
     pending_interval_ = true;
   }
@@ -949,7 +992,9 @@ public:
     }
     const auto error = eglGetError();
     __android_log_print(ANDROID_LOG_ERROR, "YuriGLES", "eglSwapBuffers: 0x%x", error);
-    if (error == EGL_CONTEXT_LOST) ctx_->reset();
+    if (error == EGL_CONTEXT_LOST) {
+      ctx_->reset();
+    }
     release();
     return true;
   }
@@ -974,8 +1019,12 @@ public:
 private:
   /** 解除渲染线程绑定并销毁表面。 */
   void release() {
-    if (!surface_) return;
-    if (eglGetCurrentSurface(EGL_DRAW) == surface_) ctx_->detach();
+    if (!surface_) {
+      return;
+    }
+    if (eglGetCurrentSurface(EGL_DRAW) == surface_) {
+      ctx_->detach();
+    }
     eglDestroySurface(ctx_->display, surface_);
     surface_ = EGL_NO_SURFACE;
   }
@@ -1001,12 +1050,15 @@ public:
    */
   Offscreen(std::shared_ptr<Context> ctx, const std::uint32_t w, const std::uint32_t h) :
     ctx_(std::move(ctx)), w_(w), h_(h) {
-    if (!w || !h) throw std::invalid_argument("离屏尺寸必须大于 0");
+    if (!w || !h) {
+      throw std::invalid_argument("离屏尺寸必须大于 0");
+    }
   }
 
   ~Offscreen() override {
-    if (ctx_->context && generation_ == ctx_->generation && ctx_->activate(ctx_->pbuffer))
+    if (ctx_->context && generation_ == ctx_->generation && ctx_->activate(ctx_->pbuffer)) {
       buffer_.release();
+    }
   }
 
   Canvas *begin_frame() override {
@@ -1015,7 +1067,9 @@ public:
   }
 
   void submit(bool) override {
-    if (!ctx_->activate(ctx_->pbuffer)) throw std::runtime_error("GLES 离屏上下文不可用");
+    if (!ctx_->activate(ctx_->pbuffer)) {
+      throw std::runtime_error("GLES 离屏上下文不可用");
+    }
     if (generation_ != ctx_->generation) {
       buffer_ = {};
       generation_ = ctx_->generation;
@@ -1031,13 +1085,18 @@ public:
   }
 
   void wait_idle() override {
-    if (ctx_->activate(ctx_->pbuffer)) glFinish();
+    if (ctx_->activate(ctx_->pbuffer)) {
+      glFinish();
+    }
   }
 
   bool readback_rgba(void *dst, const std::size_t stride) override {
-    if (!dst || stride < w_ * 4ull || !buffer_.fbo || !ctx_->activate(ctx_->pbuffer)
-        || generation_ != ctx_->generation)
+    if (
+      !dst || stride < w_ * 4ull || !buffer_.fbo || !ctx_->activate(ctx_->pbuffer)
+      || generation_ != ctx_->generation
+    ) {
       return false;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, buffer_.fbo);
     const auto row = std::size_t(w_) * 4;
     if (stride == row) {
@@ -1045,17 +1104,22 @@ public:
     } else {
       std::vector<std::uint8_t> pixels(row * h_);
       glReadPixels(0, 0, w_, h_, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-      for (unsigned y = 0; y < h_; ++y)
+      for (unsigned y = 0; y < h_; ++y) {
         std::memcpy(static_cast<std::uint8_t *>(dst) + y * stride, pixels.data() + y * row, row);
+      }
     }
     return glGetError() == GL_NO_ERROR;
   }
 
   bool readback_bgra(void *dst, const std::size_t stride) override {
-    if (!readback_rgba(dst, stride)) return false;
+    if (!readback_rgba(dst, stride)) {
+      return false;
+    }
     for (unsigned y = 0; y < h_; ++y) {
       auto *row = static_cast<std::uint8_t *>(dst) + y * stride;
-      for (unsigned x = 0; x < w_; ++x) std::swap(row[4 * x], row[4 * x + 2]);
+      for (unsigned x = 0; x < w_; ++x) {
+        std::swap(row[4 * x], row[4 * x + 2]);
+      }
     }
     return true;
   }
@@ -1110,7 +1174,9 @@ public:
   }
 
   void wait_idle() override {
-    if (ctx_->activate(ctx_->pbuffer)) glFinish();
+    if (ctx_->activate(ctx_->pbuffer)) {
+      glFinish();
+    }
   }
 
 private:

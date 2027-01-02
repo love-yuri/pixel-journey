@@ -144,9 +144,15 @@ Create ImageNode::take() && {
           ref = std::move(ref_)](Widget &parent) mutable {
     auto *const self = new components::Image(&parent);
     // 设置图片会清空图片控件的期望尺寸，通用属性需在其后应用
-    if (data) self->load_from_data(data->data(), data->size());
-    if (image) self->set_image(*image);
-    if (radius) self->set_radius(*radius);
+    if (data) {
+      self->load_from_data(data->data(), data->size());
+    }
+    if (image) {
+      self->set_image(*image);
+    }
+    if (radius) {
+      self->set_radius(*radius);
+    }
     self->set_opacity(opacity);
     props.apply(*self);
     ref.assign(self);

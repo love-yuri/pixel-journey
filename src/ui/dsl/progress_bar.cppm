@@ -106,8 +106,12 @@ Create ProgressBarNode::take() && {
            Widget &parent
          ) mutable {
     auto *const self = new components::ProgressBar(&parent);
-    if (colors) self->set_colors(colors->first, colors->second);
-    if (progress) self->set_progress(*progress);
+    if (colors) {
+      self->set_colors(colors->first, colors->second);
+    }
+    if (progress) {
+      self->set_progress(*progress);
+    }
     props.apply(*self);
     ref.assign(self);
     return self;

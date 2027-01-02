@@ -117,14 +117,14 @@ static_assert(sizeof(PathVertex) == 48, "PathVertex 必须精确为 48 字节以
 
 /** 绘制批次类型。 */
 enum class BatchKind : std::uint8_t {
-  QuadAtlas,  // SDF 形状与 R8 字形图集（默认单次合批）
-  QuadScene,  // 在当前设备预先渲染的三维场景，按原提交顺序采样
-  QuadImage,  // 绑定指定 RGBA8 纹理图片的批次
+  QuadAtlas,    // SDF 形状与 R8 字形图集（默认单次合批）
+  QuadScene,    // 在当前设备预先渲染的三维场景，按原提交顺序采样
+  QuadImage,    // 绑定指定 RGBA8 纹理图片的批次
   QuadGradient, // 绑定线性渐变色标查找表的实例批次
-  Mesh,       // 抗锯齿填充三角形网格
-  BeginLayer, // 开始离屏图层，其后的内容先绘制到图层纹理
-  EndLayer,   // 结束离屏图层，按透明度与模糊参数合成到当前目标
-  Erase,      // 擦除：把已绘制的像素连同 alpha 清零，半透明窗口在此露出下层合成内容
+  Mesh,         // 抗锯齿填充三角形网格
+  BeginLayer,   // 开始离屏图层，其后的内容先绘制到图层纹理
+  EndLayer,     // 结束离屏图层，按透明度与模糊参数合成到当前目标
+  Erase,        // 擦除：把已绘制的像素连同 alpha 清零，半透明窗口在此露出下层合成内容
 };
 
 /** 单个 GPU 绘制批次，按提交顺序保持严格的画家顺序（Painter's Order）。 */
@@ -139,7 +139,7 @@ struct DrawBatch {
   float clip_radius = 0.0f;              // 图层合成时的最大圆角裁剪半径（像素）
   std::uint32_t clip_flags = 0;          // 图层合成时的四角相对圆角半径
   scene::FramePtr scene_frame {};
-  ImagePtr image {};                     // QuadImage 批次引用的图片对象
+  ImagePtr image {}; // QuadImage 批次引用的图片对象
 };
 
 /** 每帧复用的 2D 绘制列表：只重置长度、不释放内存，消除热路径堆分配。 */
@@ -253,10 +253,10 @@ public:
   }
 
   /**
- * 追加一个线性渐变实例，相邻引用同一张色标查找表时自动合并批次。
- * @param quad 渐变实例数据
- * @param lut 色标查找表图像（预乘 RGBA8）
- */
+   * 追加一个线性渐变实例，相邻引用同一张色标查找表时自动合并批次。
+   * @param quad 渐变实例数据
+   * @param lut 色标查找表图像（预乘 RGBA8）
+   */
   void push_gradient_quad(const QuadInstance &quad, const ImagePtr &lut) {
     const auto index = static_cast<std::uint32_t>(quads_.size());
     quads_.push_back(quad);

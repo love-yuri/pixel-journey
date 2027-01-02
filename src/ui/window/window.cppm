@@ -340,7 +340,9 @@ void Window::create_swapchain() {
 }
 
 void Window::show() {
-  if (native_ == nullptr || native_->is_visible()) return;
+  if (native_ == nullptr || native_->is_visible()) {
+    return;
+  }
   native_->show();
   // 重新显示后合成器会重新配置窗口，交换链按新的帧缓冲尺寸重建
   swapchain_outdated_ = true;
@@ -350,7 +352,9 @@ void Window::show() {
 }
 
 void Window::hide() {
-  if (native_ == nullptr || !native_->is_visible()) return;
+  if (native_ == nullptr || !native_->is_visible()) {
+    return;
+  }
   reset_mouse_state();
   native_->hide();
   frame_pending_ = false;
@@ -363,11 +367,15 @@ void Window::close() {
 }
 
 void Window::focus() const {
-  if (native_ != nullptr) native_->focus();
+  if (native_ != nullptr) {
+    native_->focus();
+  }
 }
 
 void Window::begin_move() {
-  if (native_ == nullptr) return;
+  if (native_ == nullptr) {
+    return;
+  }
   // 拖动由系统接管，这次按键的松开不会再到达控件，不留下一个没有配对的按下
   reset_mouse_state();
   settle_mouse();
@@ -375,15 +383,21 @@ void Window::begin_move() {
 }
 
 void Window::set_title(const std::string_view title) const {
-  if (native_ != nullptr) native_->set_title(title);
+  if (native_ != nullptr) {
+    native_->set_title(title);
+  }
 }
 
 void Window::set_size_limits(const std::uint32_t min_width, const std::uint32_t min_height) const {
-  if (native_ != nullptr) native_->set_size_limits(min_width, min_height);
+  if (native_ != nullptr) {
+    native_->set_size_limits(min_width, min_height);
+  }
 }
 
 void Window::set_content_size(const std::uint32_t width, const std::uint32_t height) const {
-  if (native_ != nullptr) native_->set_content_size(width, height);
+  if (native_ != nullptr) {
+    native_->set_content_size(width, height);
+  }
 }
 
 bool Window::is_visible() const noexcept {
@@ -399,12 +413,17 @@ std::uint32_t Window::pixel_height() const noexcept {
 }
 
 bool Window::ready_to_render() const noexcept {
-  if (native_ == nullptr || !native_->is_ready() || !needs_redraw()) return false;
+  if (native_ == nullptr || !native_->is_ready() || !needs_redraw()) {
+    return false;
+  }
   const auto now = std::chrono::steady_clock::now();
-  if (now < retry_at_) return false;
+  if (now < retry_at_) {
+    return false;
+  }
   // Android 的刷新回调标记下一帧可开始绘制，提前提交会把输入阻塞在交换队列中。
   if (
-    animating_ahead() && native_->native_handle().kind != platform::NativeWindowHandle::Kind::Android
+    animating_ahead()
+    && native_->native_handle().kind != platform::NativeWindowHandle::Kind::Android
   ) {
     return true;
   }
@@ -414,14 +433,18 @@ bool Window::ready_to_render() const noexcept {
 
 std::optional<std::chrono::milliseconds> Window::wakeup_delay() const noexcept {
   std::optional<std::chrono::steady_clock::time_point> deadline;
-  if (!native_ || !native_->is_ready()) return std::nullopt;
+  if (!native_ || !native_->is_ready()) {
+    return std::nullopt;
+  }
   if (std::chrono::steady_clock::now() < retry_at_) {
     deadline = retry_at_;
   } else if (frame_pending_ && needs_redraw()) {
     // 正在等合成器显示上一帧时，最多等到兜底时长
     deadline = frame_requested_at_ + kFrameCallbackTimeout;
   }
-  if (!deadline.has_value()) return std::nullopt;
+  if (!deadline.has_value()) {
+    return std::nullopt;
+  }
   const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
     *deadline - std::chrono::steady_clock::now()
   );
@@ -433,9 +456,13 @@ bool Window::render_frame(const bool pace) {
   const bool had_layout_work = content().is_layout_dirty();
 
   // 原生窗口就绪后按当前帧缓冲尺寸创建交换链；窗口表面更换时也会走到这里
-  if (native_ == nullptr || !native_->is_ready()) return false;
+  if (native_ == nullptr || !native_->is_ready()) {
+    return false;
+  }
   const auto [pixel_width, pixel_height] = native_->pixel_size();
-  if (pixel_width == 0 || pixel_height == 0) return false;
+  if (pixel_width == 0 || pixel_height == 0) {
+    return false;
+  }
   if (swapchain_ == nullptr) {
     create_swapchain();
     swapchain_outdated_ = false;
@@ -472,7 +499,9 @@ bool Window::render_frame(const bool pace) {
   yuri::profiling::frame_clock.update();
   const bool animation_frame = animating();
   animation_requested_ = false;
-  if (animation_frame) animation_manager->update_for(this);
+  if (animation_frame) {
+    animation_manager->update_for(this);
+  }
 
   content().update_layout();
   arrange_overlays();
@@ -493,7 +522,9 @@ bool Window::render_frame(const bool pace) {
   content().render(canvas);
   // 绘制和命中共用同一份浮层顺序。
   for (auto *const overlay : overlays()) {
-    if (overlay->visible()) overlay->render(canvas);
+    if (overlay->visible()) {
+      overlay->render(canvas);
+    }
   }
   canvas->restore();
   const auto rendered = yuri::profiling::now_microseconds();
@@ -525,7 +556,9 @@ bool Window::render_frame(const bool pace) {
 void Window::release_window() {
   yuri::profiling::render_stats->remove_window(this);
   std::erase(window_registry, this);
-  if (native_ == nullptr) return;
+  if (native_ == nullptr) {
+    return;
+  }
   closed.emit();
   reset_mouse_state();
   frame_pending_ = false;
@@ -564,7 +597,9 @@ void Window::on_scale_changed(const float scale) {
 }
 
 void Window::on_close_requested() {
-  if (on_closing()) close_requested_ = true;
+  if (on_closing()) {
+    close_requested_ = true;
+  }
 }
 
 void Window::on_frame_presented() {
@@ -574,7 +609,9 @@ void Window::on_frame_presented() {
 }
 
 void Window::apply_cursor(const CursorShape shape) {
-  if (native_ != nullptr) native_->set_cursor(shape);
+  if (native_ != nullptr) {
+    native_->set_cursor(shape);
+  }
 }
 
 void Window::apply_pointer_capture(const bool captured) noexcept {

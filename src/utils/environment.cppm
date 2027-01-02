@@ -43,8 +43,7 @@ export namespace yuri::env {
       }
       pos = entry_end + 1;
     }
-  } catch (...) {
-  }
+  } catch (...) {}
   return std::nullopt;
 #endif
 }

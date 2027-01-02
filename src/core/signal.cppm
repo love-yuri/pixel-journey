@@ -213,17 +213,25 @@ public:
   void emit(const Args &...args) {
     // 回调可能同步销毁发送方所在的整个分支，循环只访问独立的槽列表。
     const auto slots = slots_;
-    if (!slots) return;
+    if (!slots) {
+      return;
+    }
     const auto count = slots->entries.size();
     for (std::size_t i = 0; i < count && slots->active; ++i) {
-      if (auto slot = slots->entries[i].lock(); slot && slot->connected) slot->callback(args...);
+      if (auto slot = slots->entries[i].lock(); slot && slot->connected) {
+        slot->callback(args...);
+      }
     }
-    if (slots.use_count() == 2) slots->compact();
+    if (slots.use_count() == 2) {
+      slots->compact();
+    }
   }
 
   /** 销毁发送方后停止尚未完成的分发。 */
   ~Signal() {
-    if (slots_) slots_->active = false;
+    if (slots_) {
+      slots_->active = false;
+    }
   }
 
   /** 创建空信号。 */
@@ -259,7 +267,9 @@ private:
 };
 
 void Connection::disconnect() noexcept {
-  if (slot_) slot_->connected = false;
+  if (slot_) {
+    slot_->connected = false;
+  }
   slot_.reset();
 }
 
@@ -293,9 +303,13 @@ void Scope::clear() noexcept {
 
 template <typename... Args>
 Connection Signal<Args...>::connect(SlotType slot) {
-  if (!slots_) slots_ = std::make_shared<Slots>();
+  if (!slots_) {
+    slots_ = std::make_shared<Slots>();
+  }
   auto &entries = slots_->entries;
-  if (slots_.use_count() == 1 && entries.size() == entries.capacity()) slots_->compact();
+  if (slots_.use_count() == 1 && entries.size() == entries.capacity()) {
+    slots_->compact();
+  }
   auto callback = std::make_shared<Entry>(std::move(slot));
   entries.push_back(callback);
   return Connection(std::move(callback));

@@ -21,7 +21,9 @@ void check(
   const std::string_view message,
   const std::source_location location = std::source_location::current()
 ) {
-  if (condition) return;
+  if (condition) {
+    return;
+  }
   std::cerr << std::format("{}:{} {}\n", location.file_name(), location.line(), message);
   std::exit(1);
 }

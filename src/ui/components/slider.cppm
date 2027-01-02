@@ -71,17 +71,18 @@ private:
   ProgressBar *bar_;                  // 进度轨道
   Border *thumb_;                     // 圆形滑块
   graphics::Color fill_ = 0xff287ac5; // 强调色
-  float thickness_ = 6;              // 轨道高度
-  float diameter_ = 16;              // 滑块直径
-  float value_ = 0;                  // 当前进度
-  float origin_ = 0;                 // 手势起点
+  float thickness_ = 6;               // 轨道高度
+  float diameter_ = 16;               // 滑块直径
+  float value_ = 0;                   // 当前进度
+  float origin_ = 0;                  // 手势起点
 };
 
 } // namespace yuri::ui::components
 
 namespace yuri::ui::components {
 
-Slider::Slider(Widget *parent) : MouseWidget(parent), bar_(new ProgressBar(this)), thumb_(new Border(this)) {
+Slider::Slider(Widget *parent) :
+  MouseWidget(parent), bar_(new ProgressBar(this)), thumb_(new Border(this)) {
   set_preferred_height(44);
   set_fill(fill_);
   thumb_->set_radius(diameter_ / 2);
@@ -105,46 +106,66 @@ void Slider::set_fill(const graphics::Color color) {
 }
 
 void Slider::set_value(const float value) {
-  if (!std::isfinite(value)) return;
+  if (!std::isfinite(value)) {
+    return;
+  }
   const float next = std::clamp(value, 0.f, 1.f);
-  if (next == value_) return;
+  if (next == value_) {
+    return;
+  }
   value_ = next;
   bar_->set_progress(next);
 }
 
 void Slider::layout_children() {
-  bar_->apply_layout_geometry(graphics::Rect::make_xywh(0, (height_ - thickness_) / 2, width_, thickness_));
-  thumb_->apply_layout_geometry(graphics::Rect::make_xywh(value_ * width_ - diameter_ / 2, (height_ - diameter_) / 2, diameter_, diameter_));
+  bar_->apply_layout_geometry(
+    graphics::Rect::make_xywh(0, (height_ - thickness_) / 2, width_, thickness_)
+  );
+  thumb_->apply_layout_geometry(
+    graphics::Rect::make_xywh(
+      value_ * width_ - diameter_ / 2, (height_ - diameter_) / 2, diameter_, diameter_
+    )
+  );
   Widget::layout_children();
 }
 
 void Slider::change(const float value) {
   const auto previous = value_;
   set_value(value);
-  if (value_ != previous) changed.emit(value_);
+  if (value_ != previous) {
+    changed.emit(value_);
+  }
 }
 
 bool Slider::on_mouse_press(const MouseButton button, const float left, const float) {
-  if (button != MouseButton::Left || width_ <= 0) return false;
+  if (button != MouseButton::Left || width_ <= 0) {
+    return false;
+  }
   origin_ = value_;
   change(left / width_);
   return true;
 }
 
 bool Slider::on_mouse_move(const float left, const float) {
-  if (!is_pressed() || width_ <= 0) return false;
+  if (!is_pressed() || width_ <= 0) {
+    return false;
+  }
   change(left / width_);
   return true;
 }
 
 bool Slider::on_mouse_release(const MouseButton button, const float left, const float) {
-  if (button != MouseButton::Left || width_ <= 0) return false;
+  if (button != MouseButton::Left || width_ <= 0) {
+    return false;
+  }
   change(left / width_);
   return true;
 }
 
 void Slider::on_mouse_cancel(const MouseButton button) {
-  if (button == MouseButton::Left) change(origin_);
+  if (button == MouseButton::Left) {
+    change(origin_);
+  }
 }
 
 } // namespace yuri::ui::components

@@ -17,7 +17,7 @@ using graphics::GradientStop;
 
 /** 长度值，支持像素与百分比。 */
 struct Length {
-  float value = 0.0f; // 数值
+  float value = 0.0f;   // 数值
   bool percent = false; // 是否为百分比
 
   bool operator==(const Length &) const = default;
@@ -43,18 +43,18 @@ struct Transform {
 
 /** 外阴影描述。 */
 struct BoxShadow {
-  float offset_x = 0.0f;      // 水平偏移
-  float offset_y = 0.0f;      // 垂直偏移
-  float blur = 0.0f;          // 模糊半径
-  float spread = 0.0f;        // 扩散半径
-  Color color = 0x00000000u;  // 阴影颜色
+  float offset_x = 0.0f;     // 水平偏移
+  float offset_y = 0.0f;     // 垂直偏移
+  float blur = 0.0f;         // 模糊半径
+  float spread = 0.0f;       // 扩散半径
+  Color color = 0x00000000u; // 阴影颜色
 
   bool operator==(const BoxShadow &) const = default;
 };
 
 /** 线性渐变描述，角度沿用 CSS 约定：0 度朝上、90 度朝右。 */
 struct LinearGradient {
-  float angle = 180.0f; // 渐变角度
+  float angle = 180.0f;            // 渐变角度
   std::vector<GradientStop> stops; // 色标
 
   bool operator==(const LinearGradient &) const = default;
@@ -62,8 +62,8 @@ struct LinearGradient {
 
 /** 属性过渡时序。 */
 struct Transition {
-  float duration_ms = 0.0f; // 持续时间（毫秒）
-  float delay_ms = 0.0f;    // 延迟（毫秒）
+  float duration_ms = 0.0f;                                       // 持续时间（毫秒）
+  float delay_ms = 0.0f;                                          // 延迟（毫秒）
   animation::CubicBezier easing = animation::CubicBezier::Ease(); // 缓动曲线
 
   bool operator==(const Transition &other) const noexcept {
@@ -92,20 +92,20 @@ struct Transitions {
 
 /** 关键帧中的一个时间点。 */
 struct Keyframe {
-  float offset = 0.0f;                 // 0~1 时间位置
-  std::optional<Transform> transform;  // 变换
-  std::optional<float> opacity;        // 不透明度
-  std::optional<float> brightness;     // 亮度倍数
+  float offset = 0.0f;                // 0~1 时间位置
+  std::optional<Transform> transform; // 变换
+  std::optional<float> opacity;       // 不透明度
+  std::optional<float> brightness;    // 亮度倍数
 };
 
 /** 关键帧动画描述。帧列表由编译期按 offset 排好序。 */
 struct Animation {
-  bool active = false;                        // 是否启用
-  std::vector<Keyframe> frames;               // 关键帧
-  float duration_ms = 0.0f;                   // 单轮时长
-  float delay_ms = 0.0f;                      // 延迟
+  bool active = false;                                              // 是否启用
+  std::vector<Keyframe> frames;                                     // 关键帧
+  float duration_ms = 0.0f;                                         // 单轮时长
+  float delay_ms = 0.0f;                                            // 延迟
   animation::CubicBezier easing = animation::CubicBezier::Linear(); // 缓动
-  int iterations = 1;                         // 迭代次数，-1 无限循环
+  int iterations = 1;                                               // 迭代次数，-1 无限循环
 };
 
 /**
@@ -268,13 +268,13 @@ struct StateStyle {
 
 /** 伪元素样式（::before / ::after）。 */
 struct DecorationStyle {
-  bool present = false;            // content 是否声明
-  StateStyle base;                 // 默认样式
-  StateStyle hover;                // 宿主悬停样式
-  StateStyle active;               // 宿主按下样式
-  StateStyle disabled;             // 宿主禁用样式
-  bool inherit_radius = false;     // border-radius: inherit
-  Transitions transitions;         // 伪元素过渡时序
+  bool present = false;        // content 是否声明
+  StateStyle base;             // 默认样式
+  StateStyle hover;            // 宿主悬停样式
+  StateStyle active;           // 宿主按下样式
+  StateStyle disabled;         // 宿主禁用样式
+  bool inherit_radius = false; // border-radius: inherit
+  Transitions transitions;     // 伪元素过渡时序
 };
 
 /** 一个元素在某一交互状态下的完整样式覆盖。 */
@@ -283,22 +283,22 @@ struct DecorationStyle {
  * 统一原生样式描述。可以通过链式方法构建，也可以由 yuc 的 Style IR 直接生成。
  */
 struct Style {
-  StateStyle base;                   // 默认状态
-  StateStyle hover_state;            // 悬停
-  StateStyle active_state;           // 按下
-  StateStyle focus_state;            // 聚焦（预留）
-  StateStyle disabled_state;         // 禁用
-  Transitions transitions;           // 默认过渡
-  std::vector<Animation> animations; // 关键帧动画
-  DecorationStyle before_decoration; // ::before
-  DecorationStyle after_decoration;  // ::after
-  layout::Insets padding_value {};   // 内容内边距
+  StateStyle base;                                                                  // 默认状态
+  StateStyle hover_state;                                                           // 悬停
+  StateStyle active_state;                                                          // 按下
+  StateStyle focus_state;                                                           // 聚焦（预留）
+  StateStyle disabled_state;                                                        // 禁用
+  Transitions transitions;                                                          // 默认过渡
+  std::vector<Animation> animations;                                                // 关键帧动画
+  DecorationStyle before_decoration;                                                // ::before
+  DecorationStyle after_decoration;                                                 // ::after
+  layout::Insets padding_value {};                                                  // 内容内边距
   layout::HorizontalAlignment justify_value = layout::HorizontalAlignment::Stretch; // 主轴对齐
   layout::VerticalAlignment align_value = layout::VerticalAlignment::Stretch;       // 交叉轴对齐
-  bool overflow_value = false;       // overflow: hidden
+  bool overflow_value = false;                       // overflow: hidden
   std::optional<platform::CursorShape> cursor_value; // 鼠标指针形状
-  bool reduced_motion_disable_animation = false; // 减少动态效果时禁用动画
-  bool reduced_motion_disable_transition = false; // 减少动态效果时禁用过渡
+  bool reduced_motion_disable_animation = false;     // 减少动态效果时禁用动画
+  bool reduced_motion_disable_transition = false;    // 减少动态效果时禁用过渡
 
   StateStyle &normal() noexcept {
     return base;
@@ -455,7 +455,6 @@ void set_style_debug_state(std::optional<DebugState> state);
 
 /** 获取当前全局样式调试状态。 */
 [[nodiscard]] std::optional<DebugState> style_debug_state();
-
 
 /**
  * 以链式 lambda 构建样式，供生成代码和手写 C++ 使用。

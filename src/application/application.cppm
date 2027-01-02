@@ -58,7 +58,10 @@ public:
    * @param options 应用启动选项
    * @param main 主要进程
    */
-  static void create(std::move_only_function<void(const Application& app)> main, const ApplicationOptions &options = {});
+  static void create(
+    std::move_only_function<void(const Application &app)> main,
+    const ApplicationOptions &options = {}
+  );
 
   /** 获取平台连接；init() 之前为空。 */
   [[nodiscard]] platform::Display *display() const noexcept {
@@ -153,7 +156,9 @@ void Application::create(
 void Application::run() const {
   auto &display = *display_;
   while (!quit_requested_) {
-    if (!display.is_alive()) break; // 显示服务断开后继续等待没有意义
+    if (!display.is_alive()) {
+      break; // 显示服务断开后继续等待没有意义
+    }
     render_stats->begin_loop();
 
     // 更新时钟并处理 UI 任务
@@ -183,8 +188,12 @@ void Application::run() const {
     // 每个窗口拿到帧缓冲后才采样自己的动画。优先让有动画的窗口负责本轮垂直同步。
     ui::Window *pacer = nullptr;
     for (auto *const window : ui::windows()) {
-      if (!window->ready_to_render()) continue;
-      if (pacer == nullptr) pacer = window;
+      if (!window->ready_to_render()) {
+        continue;
+      }
+      if (pacer == nullptr) {
+        pacer = window;
+      }
       if (window->animating()) {
         pacer = window;
         break;

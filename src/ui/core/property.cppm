@@ -147,7 +147,9 @@ public:
   /** 创建写入函数，供浮层关闭等延迟回调安全回写。 */
   [[nodiscard]] auto setter() const {
     return [state = std::weak_ptr(state_)](T value) {
-      if (const auto target = state.lock()) target->set(std::move(value));
+      if (const auto target = state.lock()) {
+        target->set(std::move(value));
+      }
     };
   }
 
@@ -168,7 +170,9 @@ public:
    */
   template <std::invocable<T &> F>
   void update(F fn) {
-    if (!dispatcher.on_ui_thread()) throw std::logic_error("请在 UI 线程修改属性");
+    if (!dispatcher.on_ui_thread()) {
+      throw std::logic_error("请在 UI 线程修改属性");
+    }
     const auto state = state_;
     std::invoke(fn, state->value);
     state->changed.emit(state->value);
@@ -240,12 +244,16 @@ void Property<T>::set(T value) {
 
 template <typename T>
 void Property<T>::State::set(T next) {
-  if (!alive) return;
+  if (!alive) {
+    return;
+  }
   // 容器的比较运算可能已声明，但元素本身不支持相等比较。
   if constexpr (std::equality_comparable<T> && (!std::ranges::range<T> || requires(const T &v) {
                   *std::ranges::begin(v) == *std::ranges::begin(v);
                 })) {
-    if (value == next) return;
+    if (value == next) {
+      return;
+    }
   }
   value = std::move(next);
   changed.emit(value);
@@ -286,15 +294,16 @@ auto combine(const L &left, const R &right, F fn) {
         dependencies.push_back(dependency);
       }
     }
-    auto read = [lhs = std::move(lhs).reader(), rhs = std::move(rhs).reader(), fn = std::move(fn)]() mutable {
-      if constexpr (std::same_as<F, std::logical_and<>>) {
-        return lhs() && rhs();
-      } else if constexpr (std::same_as<F, std::logical_or<>>) {
-        return lhs() || rhs();
-      } else {
-        return std::invoke(fn, lhs(), rhs());
-      }
-    };
+    auto read =
+      [lhs = std::move(lhs).reader(), rhs = std::move(rhs).reader(), fn = std::move(fn)]() mutable {
+        if constexpr (std::same_as<F, std::logical_and<>>) {
+          return lhs() && rhs();
+        } else if constexpr (std::same_as<F, std::logical_or<>>) {
+          return lhs() || rhs();
+        } else {
+          return std::invoke(fn, lhs(), rhs());
+        }
+      };
     using Result = std::decay_t<std::invoke_result_t<decltype(read) &>>;
     return Expression<Result>(std::move(read), std::move(dependencies));
   } else {

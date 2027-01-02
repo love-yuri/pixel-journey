@@ -70,7 +70,9 @@ private:
 
 Widget *OverlayManager::modal() const noexcept {
   for (auto *entry : std::views::reverse(order_)) {
-    if (entry->visible() && options_.at(entry).modal) return entry;
+    if (entry->visible() && options_.at(entry).modal) {
+      return entry;
+    }
   }
   return nullptr;
 }
@@ -86,13 +88,19 @@ void OverlayManager::raise(Widget *overlay) {
 
 std::vector<Widget *> OverlayManager::forget(const Widget &subtree) noexcept {
   std::vector<Widget *> removed;
-  if (options_.erase(&subtree)) std::erase(order_, &subtree);
+  if (options_.erase(&subtree)) {
+    std::erase(order_, &subtree);
+  }
   for (auto *overlay : order_) {
     auto &options = options_.at(overlay);
     for (const auto *node = options.anchor; node; node = node->parent_) {
-      if (node != &subtree) continue;
+      if (node != &subtree) {
+        continue;
+      }
       // 锚点可能正在析构，此时不回调业务对象。
-      if (options.remove_with_anchor) removed.push_back(overlay);
+      if (options.remove_with_anchor) {
+        removed.push_back(overlay);
+      }
       options.anchor = nullptr;
       options.on_dismiss = {};
       overlay->set_visible(false);
@@ -107,10 +115,14 @@ OverlayManager::anchor_bounds(const Widget &anchor, const Widget &root) {
   auto rect = anchor.local_bounds();
   auto visible = rect;
   for (auto *node = &anchor; node && node != &root; node = node->parent_) {
-    if (!node->visible()) return std::nullopt;
+    if (!node->visible()) {
+      return std::nullopt;
+    }
     // 与鼠标命中保持一致，滚出父视口时关闭锚定浮层。
     visible = visible.intersect(node->local_bounds()).make_offset(node->x(), node->y());
-    if (visible.is_empty()) return std::nullopt;
+    if (visible.is_empty()) {
+      return std::nullopt;
+    }
     rect = rect.make_offset(node->x(), node->y());
     if (node->parent_) {
       if (const auto *viewport = node->parent_->child_viewport()) {
@@ -123,19 +135,25 @@ OverlayManager::anchor_bounds(const Widget &anchor, const Widget &root) {
       }
     }
   }
-  if (visible.intersect(root.local_bounds()).is_empty()) return std::nullopt;
+  if (visible.intersect(root.local_bounds()).is_empty()) {
+    return std::nullopt;
+  }
   return rect;
 }
 
 void OverlayManager::position(Widget &overlay, const Widget &root) {
   const auto &opts = options_.at(&overlay);
-  if (!opts.anchor || !overlay.visible()) return;
+  if (!opts.anchor || !overlay.visible()) {
+    return;
+  }
   const auto anchor = anchor_bounds(*opts.anchor, root);
   if (!anchor) {
     dismiss(&overlay);
     return;
   }
-  if (opts.placement == Placement::Manual) return;
+  if (opts.placement == Placement::Manual) {
+    return;
+  }
   if (opts.placement == Placement::Cover) {
     overlay.set_geometry(*anchor);
     return;
@@ -150,14 +168,16 @@ void OverlayManager::position(Widget &overlay, const Widget &root) {
     ) {
       const auto start = low - opts.gap - extent, end = high + opts.gap;
       bool use_start = before;
-      if (opts.auto_flip && (before ? start < 0 : end + extent > limit))
+      if (opts.auto_flip && (before ? start < 0 : end + extent > limit)) {
         use_start = low > limit - high;
+      }
       return use_start ? start : end;
     };
-  if (opts.placement == Placement::Top || opts.placement == Placement::Bottom)
+  if (opts.placement == Placement::Top || opts.placement == Placement::Bottom) {
     y = place(opts.placement == Placement::Top, anchor->top, anchor->bottom, h, root.height());
-  else if (opts.placement == Placement::Left || opts.placement == Placement::Right)
+  } else if (opts.placement == Placement::Left || opts.placement == Placement::Right) {
     x = place(opts.placement == Placement::Left, anchor->left, anchor->right, w, root.width());
+  }
   if (opts.keep_in_window) {
     x = std::clamp(x, 0.f, std::max(0.f, root.width() - w));
     y = std::clamp(y, 0.f, std::max(0.f, root.height() - h));

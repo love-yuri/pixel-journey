@@ -92,7 +92,9 @@ public:
    * @throws std::bad_function_call 包装为空
    */
   R operator()(Args... args) const {
-    if (!target_) throw std::bad_function_call {};
+    if (!target_) {
+      throw std::bad_function_call {};
+    }
     return target_->call(std::forward<Args>(args)...);
   }
 

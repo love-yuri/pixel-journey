@@ -183,18 +183,36 @@ VulkanOffscreenTarget::~VulkanOffscreenTarget() {
   wait_idle();
 
   core_.destroy_mapped_buffer(readback_buffer_);
-  if (readback_fence_) dev.destroyFence(readback_fence_);
-  if (readback_pool_) dev.destroyCommandPool(readback_pool_);
-  if (query_pool_) dev.destroyQueryPool(query_pool_);
+  if (readback_fence_) {
+    dev.destroyFence(readback_fence_);
+  }
+  if (readback_pool_) {
+    dev.destroyCommandPool(readback_pool_);
+  }
+  if (query_pool_) {
+    dev.destroyQueryPool(query_pool_);
+  }
 
   for (auto &slot : slots_) {
     core_.destroy_upload_ring(slot.upload);
-    if (slot.fence) dev.destroyFence(slot.fence);
-    if (slot.cmd_pool) dev.destroyCommandPool(slot.cmd_pool);
-    if (slot.fb) dev.destroyFramebuffer(slot.fb);
-    if (slot.view) dev.destroyImageView(slot.view);
-    if (slot.image) dev.destroyImage(slot.image);
-    if (slot.memory) dev.freeMemory(slot.memory);
+    if (slot.fence) {
+      dev.destroyFence(slot.fence);
+    }
+    if (slot.cmd_pool) {
+      dev.destroyCommandPool(slot.cmd_pool);
+    }
+    if (slot.fb) {
+      dev.destroyFramebuffer(slot.fb);
+    }
+    if (slot.view) {
+      dev.destroyImageView(slot.view);
+    }
+    if (slot.image) {
+      dev.destroyImage(slot.image);
+    }
+    if (slot.memory) {
+      dev.freeMemory(slot.memory);
+    }
   }
   slots_.clear();
 }

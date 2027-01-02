@@ -43,9 +43,9 @@ public:
   Create take() &&;
 
 private:
-  std::optional<graphics::Color> color_; // 线条颜色
-  std::optional<float> thickness_;             // 线条粗细
-  detail::RefSlot<components::Divider> ref_;   // 控件指针回写槽位
+  std::optional<graphics::Color> color_;     // 线条颜色
+  std::optional<float> thickness_;           // 线条粗细
+  detail::RefSlot<components::Divider> ref_; // 控件指针回写槽位
 };
 
 /** 创建水平分隔线节点。 */
@@ -70,8 +70,12 @@ Create DividerNode::take() && {
            Widget &parent
          ) mutable {
     auto *const self = new components::Divider(&parent);
-    if (color) self->set_color(*color);
-    if (thickness) self->set_thickness(*thickness);
+    if (color) {
+      self->set_color(*color);
+    }
+    if (thickness) {
+      self->set_thickness(*thickness);
+    }
     props.apply(*self);
     ref.assign(self);
     return self;

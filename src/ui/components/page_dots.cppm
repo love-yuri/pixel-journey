@@ -76,7 +76,6 @@ public:
   void paint(Canvas *canvas) override;
 
 protected:
-
   /** 记录按下的圆点。 */
   bool on_mouse_press(MouseButton button, float x, float y) override;
 
@@ -90,17 +89,17 @@ private:
   /** 推进胶囊位置动画。 */
   void advance_marker(float position);
 
-  int count_ = 0;                        // 总页数
-  int active_ = 0;                       // 当前页下标
-  int pressed_ = -1;                     // 按下的圆点下标
-  float marker_ = 0.f;                   // 选中胶囊的动画位置
-  Color dot_color_;                      // 未选中圆点颜色
-  Color marker_color_;                    // 选中胶囊颜色
-  float slot_;                           // 每个页码的触控宽度
-  float radius_;                         // 未选中圆点半径
-  float duration_;                       // 胶囊滑动时长，ms
-  bool animated_ = true;                 // 是否播放滑动动画
-  std::function<void(int)> selected_;    // 点击圆点回调
+  int count_ = 0;                     // 总页数
+  int active_ = 0;                    // 当前页下标
+  int pressed_ = -1;                  // 按下的圆点下标
+  float marker_ = 0.f;                // 选中胶囊的动画位置
+  Color dot_color_;                   // 未选中圆点颜色
+  Color marker_color_;                // 选中胶囊颜色
+  float slot_;                        // 每个页码的触控宽度
+  float radius_;                      // 未选中圆点半径
+  float duration_;                    // 胶囊滑动时长，ms
+  bool animated_ = true;              // 是否播放滑动动画
+  std::function<void(int)> selected_; // 点击圆点回调
 };
 
 } // namespace yuri::ui::components
@@ -115,7 +114,8 @@ PageDots::PageDots(
   const float radius,
   const float duration
 ) :
-  MouseWidget(parent), dot_color_(dot), marker_color_(marker), slot_(slot), radius_(radius), duration_(duration) {
+  MouseWidget(parent), dot_color_(dot), marker_color_(marker), slot_(slot), radius_(radius),
+  duration_(duration) {
   set_preferred_size(0.f, slot_);
 }
 
@@ -187,7 +187,9 @@ void PageDots::paint(Canvas *const canvas) {
   const float marker_x = marker_ * slot_ + slot_ * 0.5f;
   canvas->draw_round_rect(
     Rect::make_xywh(marker_x - 3.f * radius_, center_y - radius_, 6.f * radius_, radius_ * 2.f),
-    radius_, radius_, active
+    radius_,
+    radius_,
+    active
   );
 }
 

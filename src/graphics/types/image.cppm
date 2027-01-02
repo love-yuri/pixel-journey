@@ -450,8 +450,10 @@ std::shared_ptr<Image> Image::from_encoded(const std::string_view data) {
     if (png_get_valid(png, info, PNG_INFO_tRNS) != 0) {
       png_set_tRNS_to_alpha(png);
     }
-    if (color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_GRAY
-        || color_type == PNG_COLOR_TYPE_PALETTE) {
+    if (
+      color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_GRAY
+      || color_type == PNG_COLOR_TYPE_PALETTE
+    ) {
       png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
     }
     if (color_type == PNG_COLOR_TYPE_GRAY || color_type == PNG_COLOR_TYPE_GRAY_ALPHA) {
@@ -532,13 +534,21 @@ std::vector<std::uint8_t> Image::encode_png() const {
   }
   const auto stride = static_cast<std::size_t>(width_) * 4u;
   for (int y = 0; y < height_; ++y) {
-    row_ptrs[static_cast<std::size_t>(y)] = const_cast<png_bytep>(source + static_cast<std::size_t>(y) * stride);
+    row_ptrs[static_cast<std::size_t>(y)] =
+      const_cast<png_bytep>(source + static_cast<std::size_t>(y) * stride);
   }
 
   png_set_write_fn(png, &sink, png_write_to_memory, png_flush_memory);
   png_set_IHDR(
-    png, info, width, height, 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE,
-    PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT
+    png,
+    info,
+    width,
+    height,
+    8,
+    PNG_COLOR_TYPE_RGBA,
+    PNG_INTERLACE_NONE,
+    PNG_COMPRESSION_TYPE_DEFAULT,
+    PNG_FILTER_TYPE_DEFAULT
   );
   png_write_info(png, info);
   png_write_image(png, row_ptrs.data());
@@ -560,7 +570,9 @@ bool Image::save_png(const std::string_view path) const {
   if (!file) {
     return false;
   }
-  file.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  file.write(
+    reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())
+  );
   return static_cast<bool>(file);
 }
 

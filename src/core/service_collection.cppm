@@ -128,12 +128,12 @@ private:
 };
 
 // 导出全局注射器
-static ServiceCollection* instance() {
+static ServiceCollection *instance() {
   static ServiceCollection instance;
   return &instance;
 };
 
 // 导出全局注射器
-export ServiceCollection* injector = instance();
+export ServiceCollection *injector = instance();
 
 } // namespace yuri

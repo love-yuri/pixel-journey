@@ -14,10 +14,10 @@ using graphics::ImagePtr;
 
 /** 阴影遮罩缓存键。 */
 struct ShadowKey {
-  int width = 0;        // 图形宽度（像素）
-  int height = 0;       // 图形高度（像素）
-  int radius_q = 0;     // 圆角半径（半像素单位）
-  int sigma_q = 0;      // 模糊标准差（半像素单位）
+  int width = 0;    // 图形宽度（像素）
+  int height = 0;   // 图形高度（像素）
+  int radius_q = 0; // 圆角半径（半像素单位）
+  int sigma_q = 0;  // 模糊标准差（半像素单位）
 
   bool operator==(const ShadowKey &) const = default;
 };
@@ -141,7 +141,9 @@ ShadowMask shadow_mask(
       const float py = static_cast<float>(y) + 0.5f - center_y;
       const float qx = std::abs(px) - (half_w - radii);
       const float qy = std::abs(py) - (half_h - radii);
-      const float outside = std::sqrt(std::max(qx, 0.0f) * std::max(qx, 0.0f) + std::max(qy, 0.0f) * std::max(qy, 0.0f));
+      const float outside = std::sqrt(
+        std::max(qx, 0.0f) * std::max(qx, 0.0f) + std::max(qy, 0.0f) * std::max(qy, 0.0f)
+      );
       const float inside = std::min(std::max(qx, qy), 0.0f);
       const float distance = outside + inside - radii;
       alpha[static_cast<std::size_t>(y) * out_w + x] = std::clamp(0.5f - distance, 0.0f, 1.0f);
@@ -151,7 +153,9 @@ ShadowMask shadow_mask(
   if (sigma_q > 0) {
     const float sigma = sigma_q * 0.5f;
     // 三次盒式模糊的方差和等于 r(r+1)，取 r(r+1) ≈ sigma²。
-    const int radius = std::max(1, static_cast<int>(std::lround((std::sqrt(1.0f + 4.0f * sigma * sigma) - 1.0f) * 0.5f)));
+    const int radius = std::max(
+      1, static_cast<int>(std::lround((std::sqrt(1.0f + 4.0f * sigma * sigma) - 1.0f) * 0.5f))
+    );
     std::vector<float> temp(alpha.size(), 0.0f);
     for (int pass = 0; pass < 3; ++pass) {
       box_blur_horizontal(alpha, temp, out_w, out_h, radius);

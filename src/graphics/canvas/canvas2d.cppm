@@ -310,6 +310,7 @@ ImagePtr gradient_lut_image(const std::span<const GradientStop> stops) {
     std::vector<GradientStop> stops;
     ImagePtr image;
   };
+
   thread_local std::unordered_map<std::uint64_t, std::vector<LutCacheEntry>> cache;
   for (const auto &entry : cache[hash]) {
     if (entry.stops.size() != stops.size()) {
@@ -415,8 +416,8 @@ ClipCornerRadii intersect_clip_radii(
     if (old_corner && new_corner) {
       const float old_radius = old_radii[index];
       const float new_radius = new_radii[index];
-      radii[index] = old_radius > 0.0f && new_radius > 0.0f
-        ? std::min(old_radius, new_radius) : std::max(old_radius, new_radius);
+      radii[index] = old_radius > 0.0f && new_radius > 0.0f ? std::min(old_radius, new_radius) :
+                                                              std::max(old_radius, new_radius);
     } else if (old_corner) {
       radii[index] = old_radii[index];
     } else if (new_corner) {
@@ -535,9 +536,8 @@ void Canvas::concat(const Matrix &matrix) noexcept {
 inline void Canvas::clip_rect(const Rect &rect) noexcept {
   const Rect mapped = current_.matrix.map_rect(rect);
   const Rect next = current_.clip_rect.intersect(mapped);
-  current_.clip_radii = intersect_clip_radii(
-    current_.clip_rect, current_.clip_radii, mapped, ClipCornerRadii {}, next
-  );
+  current_.clip_radii =
+    intersect_clip_radii(current_.clip_rect, current_.clip_radii, mapped, ClipCornerRadii {}, next);
   current_.clip_rect = next;
 }
 
@@ -546,9 +546,8 @@ inline void Canvas::clip_rrect(const RRect &rrect) noexcept {
   const Rect next = current_.clip_rect.intersect(mapped);
   const float radius = std::max(rrect.rx, rrect.ry) * current_scale();
   const ClipCornerRadii radii { radius, radius, radius, radius };
-  current_.clip_radii = intersect_clip_radii(
-    current_.clip_rect, current_.clip_radii, mapped, radii, next
-  );
+  current_.clip_radii =
+    intersect_clip_radii(current_.clip_rect, current_.clip_radii, mapped, radii, next);
   current_.clip_rect = next;
 }
 

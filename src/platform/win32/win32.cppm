@@ -28,7 +28,9 @@ class Win32Window;
  * @return UTF-16 文本
  */
 std::wstring widen(const std::string_view text) {
-  if (text.empty()) return {};
+  if (text.empty()) {
+    return {};
+  }
   const int length = ::win32::MultiByteToWideChar(
     ::win32::kCpUtf8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0
   );
@@ -47,7 +49,9 @@ std::wstring widen(const std::string_view text) {
  * @return UTF-8 文本
  */
 std::string narrow(const std::wstring_view text) {
-  if (text.empty()) return {};
+  if (text.empty()) {
+    return {};
+  }
   const int length = ::win32::WideCharToMultiByte(
     ::win32::kCpUtf8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr
   );
@@ -126,14 +130,22 @@ Key translate_key(const ::win32::WPARAM wparam, const ::win32::LPARAM lparam) no
       static_cast<::win32::UINT>((static_cast<std::uintptr_t>(lparam) >> 16u) & 0xffu),
       ::win32::kMapVkVscToVkEx
     );
-    if (specific != 0) key = specific;
+    if (specific != 0) {
+      key = specific;
+    }
   }
   const auto symbol = [](const std::uint32_t value) noexcept {
     return static_cast<Key>(value);
   };
-  if (key >= '0' && key <= '9') return symbol(key);
-  if (key >= 'A' && key <= 'Z') return symbol(key - 'A' + 'a');
-  if (key >= ::win32::kVkF1 && key <= ::win32::kVkF24) return symbol(0xffbe + key - ::win32::kVkF1);
+  if (key >= '0' && key <= '9') {
+    return symbol(key);
+  }
+  if (key >= 'A' && key <= 'Z') {
+    return symbol(key - 'A' + 'a');
+  }
+  if (key >= ::win32::kVkF1 && key <= ::win32::kVkF24) {
+    return symbol(0xffbe + key - ::win32::kVkF1);
+  }
   if (key >= ::win32::kVkNumpad0 && key <= ::win32::kVkNumpad9) {
     return symbol(0xffb0 + key - ::win32::kVkNumpad0);
   }
@@ -381,9 +393,13 @@ private:
     ::win32::SetWindowLongPtrW(
       window, ::win32::kGwlpUserData, reinterpret_cast<::win32::LONG_PTR>(self)
     );
-    if (self != nullptr) self->attach(window);
+    if (self != nullptr) {
+      self->attach(window);
+    }
   }
-  if (self == nullptr) return ::win32::DefWindowProcW(window, message, wparam, lparam);
+  if (self == nullptr) {
+    return ::win32::DefWindowProcW(window, message, wparam, lparam);
+  }
   return self->handle_message(message, wparam, lparam);
 }
 
@@ -400,7 +416,9 @@ Win32Window::Win32Window(const WindowDesc &desc, WindowHandler &handler) :
   }
   ::win32::DWORD ex_style =
     desc.hints.tool_window ? ::win32::kWsExToolWindow : ::win32::kWsExAppWindow;
-  if (desc.hints.floating) ex_style |= ::win32::kWsExTopMost;
+  if (desc.hints.floating) {
+    ex_style |= ::win32::kWsExTopMost;
+  }
 
   const ::win32::UINT system_dpi = ::win32::GetDpiForSystem();
   const auto [outer_width, outer_height] = outer_size(width_, height_, style, ex_style, system_dpi);
@@ -440,7 +458,9 @@ Win32Window::Win32Window(const WindowDesc &desc, WindowHandler &handler) :
     blur.fEnable = ::win32::kTrue;
     blur.hRgnBlur = region;
     ::win32::DwmEnableBlurBehindWindow(window_, &blur);
-    if (region != nullptr) ::win32::DeleteObject(region);
+    if (region != nullptr) {
+      ::win32::DeleteObject(region);
+    }
   }
 
   // 上面的尺寸按系统 DPI 换算；多显示器缩放不同时，窗口实际落在的显示器 DPI 可能是另一个值，
@@ -465,11 +485,15 @@ Win32Window::Win32Window(const WindowDesc &desc, WindowHandler &handler) :
 }
 
 Win32Window::~Win32Window() {
-  if (window_ != nullptr) ::win32::DestroyWindow(window_);
+  if (window_ != nullptr) {
+    ::win32::DestroyWindow(window_);
+  }
 }
 
 void Win32Window::show() {
-  if (visible_ || window_ == nullptr) return;
+  if (visible_ || window_ == nullptr) {
+    return;
+  }
   visible_ = true;
   ::win32::ShowWindow(
     window_, focus_on_show_ ? ::win32::kSwShowNormal : ::win32::kSwShowNoActivate
@@ -477,7 +501,9 @@ void Win32Window::show() {
 }
 
 void Win32Window::hide() {
-  if (!visible_ || window_ == nullptr) return;
+  if (!visible_ || window_ == nullptr) {
+    return;
+  }
   visible_ = false;
   ::win32::ShowWindow(window_, ::win32::kSwHide);
 }
@@ -488,11 +514,15 @@ void Win32Window::close() {
 }
 
 void Win32Window::focus() {
-  if (window_ != nullptr) ::win32::SetForegroundWindow(window_);
+  if (window_ != nullptr) {
+    ::win32::SetForegroundWindow(window_);
+  }
 }
 
 void Win32Window::set_title(const std::string_view title) {
-  if (window_ != nullptr) ::win32::SetWindowTextW(window_, widen(title).c_str());
+  if (window_ != nullptr) {
+    ::win32::SetWindowTextW(window_, widen(title).c_str());
+  }
 }
 
 void Win32Window::set_size_limits(const std::uint32_t min_width, const std::uint32_t min_height) {
@@ -505,7 +535,9 @@ void Win32Window::set_content_size(const std::uint32_t width, const std::uint32_
 }
 
 void Win32Window::set_dark_title_bar(const bool enabled) {
-  if (window_ == nullptr) return;
+  if (window_ == nullptr) {
+    return;
+  }
   // 20 对应 DWMWA_USE_IMMERSIVE_DARK_MODE，旧版 Windows 使用 19
   const ::win32::BOOL dark = enabled ? ::win32::kTrue : ::win32::kFalse;
   if (::win32::failed(::win32::DwmSetWindowAttribute(window_, 20, &dark, sizeof(dark)))) {
@@ -514,7 +546,9 @@ void Win32Window::set_dark_title_bar(const bool enabled) {
 }
 
 void Win32Window::set_position(const int x, const int y) {
-  if (window_ == nullptr) return;
+  if (window_ == nullptr) {
+    return;
+  }
   ::win32::SetWindowPos(
     window_,
     nullptr,
@@ -527,7 +561,9 @@ void Win32Window::set_position(const int x, const int y) {
 }
 
 std::tuple<int, int, int, int> Win32Window::native_bounds() const {
-  if (window_ == nullptr) return { 0, 0, 0, 0 };
+  if (window_ == nullptr) {
+    return { 0, 0, 0, 0 };
+  }
   ::win32::RECT client {};
   ::win32::GetClientRect(window_, &client);
   ::win32::POINT origin { 0, 0 };
@@ -544,7 +580,9 @@ std::tuple<int, int, int, int> Win32Window::native_bounds() const {
 
 void Win32Window::set_input_region(const std::span<const InputRect> rects) {
   input_region_.assign(rects.begin(), rects.end());
-  if (window_ == nullptr) return;
+  if (window_ == nullptr) {
+    return;
+  }
   apply_input_region();
   // 桌面合成器只在窗口画面重新登记时才读取窗口区域：按当前尺寸通知宿主，宿主重建交换链后画面才按新区域裁剪
   dispatch(Resize { width_, height_ });
@@ -552,18 +590,24 @@ void Win32Window::set_input_region(const std::span<const InputRect> rects) {
 }
 
 void Win32Window::apply_input_region() const {
-  if (window_ == nullptr) return;
+  if (window_ == nullptr) {
+    return;
+  }
   // 逻辑矩形向外取整到物理像素，边缘的抗锯齿像素也能点到
   const float factor = scale();
   std::vector<::win32::RECT> native;
   native.reserve(input_region_.size());
   for (const auto &rect : input_region_) {
-    if (rect.width <= 0.f || rect.height <= 0.f) continue;
+    if (rect.width <= 0.f || rect.height <= 0.f) {
+      continue;
+    }
     const auto left = static_cast<::win32::LONG>(std::floor(rect.x * factor));
     const auto top = static_cast<::win32::LONG>(std::floor(rect.y * factor));
     const auto right = static_cast<::win32::LONG>(std::ceil((rect.x + rect.width) * factor));
     const auto bottom = static_cast<::win32::LONG>(std::ceil((rect.y + rect.height) * factor));
-    if (right > left && bottom > top) native.push_back({ left, top, right, bottom });
+    if (right > left && bottom > top) {
+      native.push_back({ left, top, right, bottom });
+    }
   }
   ::win32::HRGN region = nullptr;
   if (!native.empty()) {
@@ -610,18 +654,24 @@ void Win32Window::apply_input_region() const {
   }
   // 空区域表示整个窗口；成功后区域句柄归系统所有
   if (::win32::SetWindowRgn(window_, region, ::win32::kFalse) == 0) {
-    if (region != nullptr) ::win32::DeleteObject(region);
+    if (region != nullptr) {
+      ::win32::DeleteObject(region);
+    }
   }
 }
 
 void Win32Window::sync_pointer_inside() {
   // 按住按键期间指针事件由捕获保证，不按位置推断
-  if (buttons_down_ != 0) return;
+  if (buttons_down_ != 0) {
+    return;
+  }
   ::win32::POINT point {};
   ::win32::GetCursorPos(&point);
   const auto under = ::win32::WindowFromPoint(point);
   const bool inside = under == window_ || ::win32::IsChild(window_, under);
-  if (inside == inside_) return;
+  if (inside == inside_) {
+    return;
+  }
   if (!inside) {
     // 区域收缩后指针落在窗口外
     inside_ = false;
@@ -655,7 +705,9 @@ std::pair<std::uint32_t, std::uint32_t> Win32Window::content_size() const noexce
 }
 
 std::pair<std::uint32_t, std::uint32_t> Win32Window::pixel_size() const noexcept {
-  if (window_ == nullptr) return { 0, 0 };
+  if (window_ == nullptr) {
+    return { 0, 0 };
+  }
   ::win32::RECT client {};
   ::win32::GetClientRect(window_, &client);
   return {
@@ -665,20 +717,26 @@ std::pair<std::uint32_t, std::uint32_t> Win32Window::pixel_size() const noexcept
 }
 
 float Win32Window::scale() const noexcept {
-  if (window_ == nullptr) return scale_;
+  if (window_ == nullptr) {
+    return scale_;
+  }
   const ::win32::UINT dpi = ::win32::GetDpiForWindow(window_);
   return dpi == 0 ? 1.f : static_cast<float>(dpi) / static_cast<float>(kDpiBase);
 }
 
 void Win32Window::set_cursor(const CursorShape shape) {
-  if (cursor_ == shape) return;
+  if (cursor_ == shape) {
+    return;
+  }
   cursor_ = shape;
   apply_cursor();
 }
 
 void Win32Window::request_frame() {
   // Win32 没有合成器帧回调；呈现按垂直同步阻塞，之后用一条私有消息放行下一帧
-  if (window_ != nullptr) ::win32::PostMessageW(window_, kMessageFrame, 0, 0);
+  if (window_ != nullptr) {
+    ::win32::PostMessageW(window_, kMessageFrame, 0, 0);
+  }
 }
 
 void Win32Window::begin_move(const std::uint32_t serial) {
@@ -771,7 +829,9 @@ NativeWindowHandle Win32Window::native_handle() const noexcept {
     case ::win32::kWmXButtonDown:
     case ::win32::kWmXButtonUp: {
       const auto button = mouse_button(message, wparam);
-      if (!button.has_value()) break;
+      if (!button.has_value()) {
+        break;
+      }
       const auto [x, y] = to_logical(::win32::get_x_lparam(lparam), ::win32::get_y_lparam(lparam));
       const bool pressed =
         message == ::win32::kWmLButtonDown || message == ::win32::kWmRButtonDown
@@ -780,7 +840,9 @@ NativeWindowHandle Win32Window::native_handle() const noexcept {
       inside_ = true;
       if (pressed) {
         // 第一个按键按下时捕获指针，之后移出客户区也继续收到移动和松开
-        if (buttons_down_ == 0) ::win32::SetCapture(window_);
+        if (buttons_down_ == 0) {
+          ::win32::SetCapture(window_);
+        }
         buttons_down_ = static_cast<std::uint8_t>(buttons_down_ | mask);
       } else {
         buttons_down_ = static_cast<std::uint8_t>(buttons_down_ & ~mask);
@@ -796,7 +858,9 @@ NativeWindowHandle Win32Window::native_handle() const noexcept {
     }
     case ::win32::kWmCaptureChanged:
       // 正常松开最后一个按键时已清零。被抢占的拖动不能按 (0, 0) 提交。
-      if (std::exchange(buttons_down_, 0) != 0) dispatch(PointerCancel {});
+      if (std::exchange(buttons_down_, 0) != 0) {
+        dispatch(PointerCancel {});
+      }
       return 0;
     case ::win32::kWmMouseWheel:
     case ::win32::kWmMouseHWheel: {
@@ -838,7 +902,9 @@ NativeWindowHandle Win32Window::native_handle() const noexcept {
       break;
     case ::win32::kWmChar: {
       const auto unit = static_cast<std::uint16_t>(wparam);
-      if (unit < 0x20 || unit == 0x7f) return 0; // 控制字符已经由按键事件表达
+      if (unit < 0x20 || unit == 0x7f) {
+        return 0; // 控制字符已经由按键事件表达
+      }
       if (unit >= 0xd800 && unit <= 0xdbff) {
         high_surrogate_ = unit; // 代理对的高位，等低位到达后再合成字符
         return 0;
@@ -853,7 +919,9 @@ NativeWindowHandle Win32Window::native_handle() const noexcept {
       return 0;
     }
     case ::win32::kWmGetMinMaxInfo: {
-      if (min_width_ == 0 && min_height_ == 0) break;
+      if (min_width_ == 0 && min_height_ == 0) {
+        break;
+      }
       const auto style =
         static_cast<::win32::DWORD>(::win32::GetWindowLongPtrW(window_, ::win32::kGwlStyle));
       const auto ex_style =
@@ -877,9 +945,15 @@ NativeWindowHandle Win32Window::native_handle() const noexcept {
 
 Modifiers Win32Window::modifiers() const noexcept {
   auto result = Modifiers::None;
-  if (::win32::GetKeyState(static_cast<int>(::win32::kVkShift)) < 0) result |= Modifiers::Shift;
-  if (::win32::GetKeyState(static_cast<int>(::win32::kVkControl)) < 0) result |= Modifiers::Control;
-  if (::win32::GetKeyState(static_cast<int>(::win32::kVkMenu)) < 0) result |= Modifiers::Alt;
+  if (::win32::GetKeyState(static_cast<int>(::win32::kVkShift)) < 0) {
+    result |= Modifiers::Shift;
+  }
+  if (::win32::GetKeyState(static_cast<int>(::win32::kVkControl)) < 0) {
+    result |= Modifiers::Control;
+  }
+  if (::win32::GetKeyState(static_cast<int>(::win32::kVkMenu)) < 0) {
+    result |= Modifiers::Alt;
+  }
   if (
     ::win32::GetKeyState(static_cast<int>(::win32::kVkLWin)) < 0
     || ::win32::GetKeyState(static_cast<int>(::win32::kVkRWin)) < 0
@@ -902,12 +976,18 @@ void Win32Window::update_metrics(
   const float factor = scale();
   scale_ = factor;
   // 客户区像素按缩放换算回逻辑像素；像素为零时保留现有尺寸
-  if (pixel_width != 0) width_ = static_cast<std::uint32_t>(std::lround(pixel_width / factor));
-  if (pixel_height != 0) height_ = static_cast<std::uint32_t>(std::lround(pixel_height / factor));
+  if (pixel_width != 0) {
+    width_ = static_cast<std::uint32_t>(std::lround(pixel_width / factor));
+  }
+  if (pixel_height != 0) {
+    height_ = static_cast<std::uint32_t>(std::lround(pixel_height / factor));
+  }
 }
 
 void Win32Window::track_leave() noexcept {
-  if (leave_tracked_ || window_ == nullptr) return;
+  if (leave_tracked_ || window_ == nullptr) {
+    return;
+  }
   ::win32::TRACKMOUSEEVENT track {};
   track.cbSize = sizeof(track);
   track.dwFlags = ::win32::kTmeLeave;
@@ -916,7 +996,9 @@ void Win32Window::track_leave() noexcept {
 }
 
 void Win32Window::apply_cursor() noexcept {
-  if (window_ == nullptr) return;
+  if (window_ == nullptr) {
+    return;
+  }
   // 光标只对当前线程的窗口生效，指针不在本窗口时由系统处理
   ::win32::POINT point {};
   ::win32::GetCursorPos(&point);
@@ -927,7 +1009,9 @@ void Win32Window::apply_cursor() noexcept {
 }
 
 void Win32Window::resize_client(const std::uint32_t width, const std::uint32_t height) {
-  if (window_ == nullptr || width == 0 || height == 0) return;
+  if (window_ == nullptr || width == 0 || height == 0) {
+    return;
+  }
   const auto style =
     static_cast<::win32::DWORD>(::win32::GetWindowLongPtrW(window_, ::win32::kGwlStyle));
   const auto ex_style =
@@ -947,7 +1031,9 @@ void Win32Window::resize_client(const std::uint32_t width, const std::uint32_t h
 }
 
 void Win32Window::begin_system_drag(const int hit) {
-  if (window_ == nullptr || hit == ::win32::kHtNowhere) return;
+  if (window_ == nullptr || hit == ::win32::kHtNowhere) {
+    return;
+  }
   ::win32::POINT point {};
   ::win32::GetCursorPos(&point);
   // 客户区按下时窗口持有鼠标捕获，不先释放的话系统拖动不会接管指针
@@ -1037,7 +1123,9 @@ Win32Display::Win32Display() {
 }
 
 Win32Display::~Win32Display() {
-  if (wake_event_ != nullptr) ::win32::CloseHandle(wake_event_);
+  if (wake_event_ != nullptr) {
+    ::win32::CloseHandle(wake_event_);
+  }
   ::win32::UnregisterClassW(kWindowClassName, ::win32::GetModuleHandleW(nullptr));
 }
 
@@ -1061,8 +1149,12 @@ bool Win32Display::poll() {
 }
 
 bool Win32Display::wait(const std::optional<std::chrono::milliseconds> timeout) {
-  if (!alive_) return false;
-  if (pump()) return true;
+  if (!alive_) {
+    return false;
+  }
+  if (pump()) {
+    return true;
+  }
 
   // 毫秒数溢出时按最大的有限等待处理
   constexpr auto kLongest = static_cast<long long>(::win32::kInfinite) - 1;
@@ -1078,7 +1170,9 @@ bool Win32Display::wait(const std::optional<std::chrono::milliseconds> timeout) 
 }
 
 void Win32Display::wake() noexcept {
-  if (wake_event_ != nullptr) ::win32::SetEvent(wake_event_);
+  if (wake_event_ != nullptr) {
+    ::win32::SetEvent(wake_event_);
+  }
 }
 
 bool Win32Display::clipboard_set_text(const std::string_view text) noexcept {

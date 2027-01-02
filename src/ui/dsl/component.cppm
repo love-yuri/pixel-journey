@@ -113,7 +113,9 @@ public:
     return [node = std::move(*this)](Widget &parent) mutable {
       auto *widget = static_cast<W *>(node.create_(parent));
       node.common_props().apply(*widget);
-      for (auto &fn : node.setup_) fn(*widget);
+      for (auto &fn : node.setup_) {
+        fn(*widget);
+      }
       node.ref_.assign(widget);
       return widget;
     };

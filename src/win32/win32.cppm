@@ -334,15 +334,15 @@ constexpr DWORD kMonitorDefaultToNearest = MONITOR_DEFAULTTONEAREST;   // 取最
 constexpr DWORD kMonitorDefaultToNull = MONITOR_DEFAULTTONULL;         // 无相交显示器时返回空句柄
 constexpr UINT kSpiGetHighContrast = SPI_GETHIGHCONTRAST;              // 查询对比度主题
 constexpr UINT kSpiGetClientAreaAnimation = SPI_GETCLIENTAREAANIMATION; // 查询系统动画开关
-constexpr DWORD kHcfHighContrastOn = HCF_HIGHCONTRASTON;               // 已开启高对比度
-constexpr int kColorWindow = COLOR_WINDOW;                             // 系统窗口底色
-constexpr int kColorWindowText = COLOR_WINDOWTEXT;                     // 系统窗口文字
-constexpr int kColorHighlight = COLOR_HIGHLIGHT;                       // 系统选中底色
-constexpr int kColorHighlightText = COLOR_HIGHLIGHTTEXT;               // 系统选中文字
-constexpr int kDefaultScreenDpi = USER_DEFAULT_SCREEN_DPI;             // 逻辑像素基准 DPI
-constexpr int kSmCySizeFrame = SM_CYSIZEFRAME;                         // 缩放边框高度
-constexpr int kSmCxPaddedBorder = SM_CXPADDEDBORDER;                   // 额外边框宽度
-constexpr DWORD kTmeNonClient = TME_NONCLIENT;                         // 追踪非客户区指针
+constexpr DWORD kHcfHighContrastOn = HCF_HIGHCONTRASTON;                // 已开启高对比度
+constexpr int kColorWindow = COLOR_WINDOW;                              // 系统窗口底色
+constexpr int kColorWindowText = COLOR_WINDOWTEXT;                      // 系统窗口文字
+constexpr int kColorHighlight = COLOR_HIGHLIGHT;                        // 系统选中底色
+constexpr int kColorHighlightText = COLOR_HIGHLIGHTTEXT;                // 系统选中文字
+constexpr int kDefaultScreenDpi = USER_DEFAULT_SCREEN_DPI;              // 逻辑像素基准 DPI
+constexpr int kSmCySizeFrame = SM_CYSIZEFRAME;                          // 缩放边框高度
+constexpr int kSmCxPaddedBorder = SM_CXPADDEDBORDER;                    // 额外边框宽度
+constexpr DWORD kTmeNonClient = TME_NONCLIENT;                          // 追踪非客户区指针
 
 // 窗口消息
 constexpr UINT kWmApp = WM_APP;                       // 应用自定义消息起点
@@ -783,9 +783,7 @@ get_environment_variable(const std::string_view name) noexcept {
       return {};
     }
     std::wstring wide(static_cast<std::size_t>(size), L'\0');
-    MultiByteToWideChar(
-      kCpUtf8, 0, text.data(), static_cast<int>(text.size()), wide.data(), size
-    );
+    MultiByteToWideChar(kCpUtf8, 0, text.data(), static_cast<int>(text.size()), wide.data(), size);
     return wide;
   };
   const std::wstring wide_name = to_wide(name);

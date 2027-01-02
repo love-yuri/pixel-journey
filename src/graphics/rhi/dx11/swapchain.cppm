@@ -137,13 +137,17 @@ Dx11Swapchain::Dx11Swapchain(Dx11DeviceCore &core, const SwapchainDesc &desc) :
 
 Dx11Swapchain::~Dx11Swapchain() {
   release_backbuffer_rtv();
-  if (frame_ready_) win32::CloseHandle(std::exchange(frame_ready_, nullptr));
+  if (frame_ready_) {
+    win32::CloseHandle(std::exchange(frame_ready_, nullptr));
+  }
   swapchain_.reset();
 }
 
 void Dx11Swapchain::create_swapchain() {
   release_backbuffer_rtv();
-  if (frame_ready_) win32::CloseHandle(std::exchange(frame_ready_, nullptr));
+  if (frame_ready_) {
+    win32::CloseHandle(std::exchange(frame_ready_, nullptr));
+  }
   swapchain_.reset();
 
   if (width_ == 0 || height_ == 0) {
@@ -169,7 +173,9 @@ void Dx11Swapchain::create_swapchain() {
   sc_desc.Flags = allow_tearing_ ? win32::DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u;
 
   // 由 DXGI 在开始绘制前发放帧额度，避免 CPU 超前采样动画或在首个绘制命令里阻塞。
-  if (flip_model_) sc_desc.Flags |= win32::DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+  if (flip_model_) {
+    sc_desc.Flags |= win32::DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+  }
   auto *const factory = core_.factory();
   win32::HRESULT hr = factory->CreateSwapChainForHwnd(
     core_.device(), hwnd_, &sc_desc, nullptr, nullptr, swapchain_.put()
@@ -232,8 +238,12 @@ void Dx11Swapchain::release_backbuffer_rtv() noexcept {
 }
 
 void Dx11Swapchain::recreate(const std::uint32_t width, const std::uint32_t height) {
-  if (width > 0) width_ = width;
-  if (height > 0) height_ = height;
+  if (width > 0) {
+    width_ = width;
+  }
+  if (height > 0) {
+    height_ = height;
+  }
   if (width_ == 0 || height_ == 0) {
     return;
   }

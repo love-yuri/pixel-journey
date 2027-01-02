@@ -1,4 +1,4 @@
-  //
+//
 // RHI 渲染硬件抽象层聚合导出与后端工厂
 //
 
@@ -17,7 +17,8 @@ import std;
 
 export namespace yuri::graphics::rhi {
 
-/** 当前平台默认使用的图形后端：Android 使用 OpenGL ES，Windows 使用 Direct3D 11，其余使用 Vulkan。 */
+/** 当前平台默认使用的图形后端：Android 使用 OpenGL ES，Windows 使用 Direct3D 11，其余使用 Vulkan。
+ */
 #ifdef _WIN32
 constexpr auto kDefaultBackend = BackendType::Direct3D11;
 #elif defined(__ANDROID__)

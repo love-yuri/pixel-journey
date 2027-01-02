@@ -271,7 +271,7 @@ public:
   [[nodiscard]] float measure_text(std::string_view text, Rect *out_bounds = nullptr) const;
 
 private:
-  TypefacePtr typeface_;  // 底层字体面
+  TypefacePtr typeface_;        // 底层字体面
   float size_ = 14.0f;          // 字号（像素）
   float letter_spacing_ = 0.0f; // 字符间距（逻辑像素）
   bool hinted_ = true;          // 是否启用 hinting

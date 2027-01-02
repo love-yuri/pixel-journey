@@ -94,7 +94,9 @@ public:
    * @param shape 指针形状，空值表示沿用外层
    */
   inline void set_cursor(const std::optional<CursorShape> shape) noexcept {
-    if (cursor_ == shape) return;
+    if (cursor_ == shape) {
+      return;
+    }
     cursor_ = shape;
     notify_cursor_changed(*this);
   }

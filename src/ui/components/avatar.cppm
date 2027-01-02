@@ -50,11 +50,7 @@ public:
    * @param background 占位背景色
    * @param foreground 占位文字颜色
    */
-  void set_colors(
-    Color ring,
-    Color background,
-    Color foreground
-  );
+  void set_colors(Color ring, Color background, Color foreground);
 
   /**
    * 生成主题头像颜色组，供 Themed 混入使用。
@@ -102,11 +98,7 @@ void Avatar::set_fallback(const std::string_view text) const {
   fallback_->set_text(text);
 }
 
-void Avatar::set_colors(
-  const Color ring,
-  const Color background,
-  const Color foreground
-) {
+void Avatar::set_colors(const Color ring, const Color background, const Color foreground) {
   set_style({ ring, background, foreground });
 }
 

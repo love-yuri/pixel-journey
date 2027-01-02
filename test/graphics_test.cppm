@@ -727,7 +727,9 @@ void test_scaled_text() {
       });
       scaled.readback();
       font.set_size(16 * scale);
-      if (stroke) paint.set_stroke_width(2.f * scale);
+      if (stroke) {
+        paint.set_stroke_width(2.f * scale);
+      }
       native.draw([&](Canvas *canvas) {
         canvas->draw_text_blob(TextBlob::make("国", font), 4 * scale, 24 * scale, paint);
       });
@@ -780,7 +782,9 @@ void test_multi_upload() {
   for (unsigned i = 0; i < images.size(); ++i) {
     const unsigned edge = 32u << (2 * i);
     std::vector<std::uint8_t> pixels(edge * edge * 4, 255);
-    for (std::size_t j = 0; j < pixels.size(); j += 4) pixels[j] = 20 + 80 * i;
+    for (std::size_t j = 0; j < pixels.size(); j += 4) {
+      pixels[j] = 20 + 80 * i;
+    }
     images[i] = Image::from_rgba(edge, edge, pixels, true);
   }
   surface.draw([&](Canvas *canvas) {
@@ -928,9 +932,14 @@ void test_glyph_updates() {
     });
     surface.readback();
     std::vector<std::uint32_t> pixels;
-    for (unsigned y = 0; y < 64; ++y)
-      for (unsigned x = 0; x < 48; ++x) pixels.push_back(surface.alpha(x, y));
-    if (frame == 0) baseline = pixels;
+    for (unsigned y = 0; y < 64; ++y) {
+      for (unsigned x = 0; x < 48; ++x) {
+        pixels.push_back(surface.alpha(x, y));
+      }
+    }
+    if (frame == 0) {
+      baseline = pixels;
+    }
     require(std::ranges::max(pixels) > 0 && pixels == baseline, "旧字形在增量上传后保持稳定");
   }
 }
@@ -1000,9 +1009,7 @@ void test_image_tint() {
   });
   translucent.readback();
   const auto blue = translucent.pixel(16, 16);
-  require(
-    color_alpha(blue) >= 120 && color_alpha(blue) <= 136, "半透明色调保留 Alpha 调制"
-  );
+  require(color_alpha(blue) >= 120 && color_alpha(blue) <= 136, "半透明色调保留 Alpha 调制");
   require(color_blue(blue) > 110 && color_red(blue) < 10, "半透明蓝色预乘输出正确");
 }
 

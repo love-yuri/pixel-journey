@@ -33,16 +33,20 @@ Expression<std::remove_cvref_t<T>> value_expression(Expression<T> source) {
   } else {
     auto dependencies = source.dependencies();
     auto read = std::move(source).reader();
-    return Expression<Value>([read = std::move(read)]() -> Value {
-      return read();
-    }, std::move(dependencies));
+    return Expression<Value>(
+      [read = std::move(read)]() -> Value {
+        return read();
+      },
+      std::move(dependencies)
+    );
   }
 }
 
 namespace detail {
 
 /** 合并依赖并按状态地址去重。 */
-inline void merge_dependencies(std::vector<Dependency> &target, const std::vector<Dependency> &source) {
+inline void
+merge_dependencies(std::vector<Dependency> &target, const std::vector<Dependency> &source) {
   for (const auto &dependency : source) {
     bool exists = false;
     for (const auto &existing : target) {
@@ -142,7 +146,8 @@ auto select(Cond &&conditionValue, Then &&truthy, Else &&falsy) {
   auto condition = detail::to_expression(std::forward<Cond>(conditionValue));
   auto onTrue = detail::to_expression(std::forward<Then>(truthy));
   auto onFalse = detail::to_expression(std::forward<Else>(falsy));
-  using Result = std::common_type_t<typename decltype(onTrue)::ValueType, typename decltype(onFalse)::ValueType>;
+  using Result =
+    std::common_type_t<typename decltype(onTrue)::ValueType, typename decltype(onFalse)::ValueType>;
 
   std::vector<Dependency> dependencies;
   detail::merge_dependencies(dependencies, condition.dependencies());
@@ -326,8 +331,9 @@ template <std::size_t N, typename Resolve>
   return appearance.bind(
     [&button,
      previous = std::optional<ButtonAppearance> {}](const ButtonAppearance &value) mutable {
-      if (previous == value)
+      if (previous == value) {
         return;
+      }
       previous = value;
       // 从当前主题重新生成四态样式，取消某个类时不会残留旧的覆盖值。
       button.set_style_override([value](components::ButtonStyles &styles, const auto &) {

@@ -37,9 +37,10 @@ bool prefers_reduced_motion() {
   }
 #ifdef _WIN32
   win32::BOOL animation_enabled = win32::kTrue;
-  if (win32::SystemParametersInfoW(
-        win32::kSpiGetClientAreaAnimation, 0, &animation_enabled, 0
-      ) != win32::kFalse) {
+  if (
+    win32::SystemParametersInfoW(win32::kSpiGetClientAreaAnimation, 0, &animation_enabled, 0)
+    != win32::kFalse
+  ) {
     return animation_enabled == win32::kFalse;
   }
 #endif

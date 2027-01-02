@@ -77,7 +77,9 @@ void VBoxLayout::apply(Widget &parent) const {
 
   // 可见的零高度控件也参与外边距和间距计算。
   for (auto *const child : parent.children()) {
-    if (!child->visible()) continue;
+    if (!child->visible()) {
+      continue;
+    }
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     reserved_height += margin.top + margin.bottom;
@@ -90,7 +92,9 @@ void VBoxLayout::apply(Widget &parent) const {
       }
     );
   }
-  if (items.empty()) return;
+  if (items.empty()) {
+    return;
+  }
   reserved_height += spacing_ * static_cast<float>(items.size() - 1);
 
   const auto available_height = parent.height() - reserved_height;
@@ -102,12 +106,18 @@ void VBoxLayout::apply(Widget &parent) const {
     group.reserve(items.size());
     for (const bool stretch : { true, false }) {
       float remaining = total_height - available_height;
-      if (remaining <= 0.f) break;
+      if (remaining <= 0.f) {
+        break;
+      }
       group.clear();
       for (auto &item : items) {
-        if ((item.child->vertical_alignment() == VerticalAlignment::Stretch) != stretch) continue;
+        if ((item.child->vertical_alignment() == VerticalAlignment::Stretch) != stretch) {
+          continue;
+        }
         item.capacity = std::max(0.f, item.height - item.child->size_constraints().min_h);
-        if (item.capacity > 0.f) group.push_back(&item);
+        if (item.capacity > 0.f) {
+          group.push_back(&item);
+        }
       }
       std::ranges::sort(group, {}, &Item::capacity);
       for (std::size_t i = 0; i < group.size(); ++i) {
@@ -124,31 +134,45 @@ void VBoxLayout::apply(Widget &parent) const {
     while (remaining > 0.001f) {
       float total_flex = 0.0f;
       for (const auto &item : items) {
-        if (item.child->vertical_alignment() != VerticalAlignment::Stretch) continue;
+        if (item.child->vertical_alignment() != VerticalAlignment::Stretch) {
+          continue;
+        }
         if (item.child->size_constraints().max_h > item.height) {
           total_flex += item.child->flex();
         }
       }
-      if (total_flex <= 0.0f) break;
+      if (total_flex <= 0.0f) {
+        break;
+      }
 
       float distributed = 0.0f;
       for (auto &item : items) {
-        if (item.child->vertical_alignment() != VerticalAlignment::Stretch) continue;
+        if (item.child->vertical_alignment() != VerticalAlignment::Stretch) {
+          continue;
+        }
         const auto flex = item.child->flex();
-        if (flex <= 0.0f) continue;
+        if (flex <= 0.0f) {
+          continue;
+        }
         const auto &constraints = item.child->size_constraints();
         const auto capacity = constraints.max_h - item.height;
-        if (capacity <= 0.0f) continue;
+        if (capacity <= 0.0f) {
+          continue;
+        }
         const auto take = std::min(remaining * flex / total_flex, capacity);
         item.height = constraints.clamp_height(item.height + take);
         distributed += take;
       }
-      if (distributed <= 0.001f) break;
+      if (distributed <= 0.001f) {
+        break;
+      }
       remaining -= distributed;
     }
 
     total_height = 0.0f;
-    for (const auto &item : items) total_height += item.height;
+    for (const auto &item : items) {
+      total_height += item.height;
+    }
   }
 
   // 最小高度仍超出容器时，从顶部排列，保留可见的起点。
@@ -175,7 +199,9 @@ Size VBoxLayout::measure(const Widget &parent) const {
   float h = 0.f, w = 0.f;
   std::size_t count = 0;
   for (const auto *const child : parent.children()) {
-    if (!child->visible()) continue;
+    if (!child->visible()) {
+      continue;
+    }
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     const auto width = std::max(0.f, desired.width + margin.left + margin.right);

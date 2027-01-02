@@ -764,11 +764,8 @@ struct PreviewContext {
   }
 };
 
-std::shared_ptr<Cell> ref_target_cell(
-  ComponentInstance &instance,
-  const Json &target,
-  PreviewContext &ctx
-);
+std::shared_ptr<Cell>
+ref_target_cell(ComponentInstance &instance, const Json &target, PreviewContext &ctx);
 
 /** 调用组件脚本函数。 */
 Value call_function(
@@ -1468,8 +1465,10 @@ compute_snapshot(const Json &node, const std::shared_ptr<Env> &env, PreviewConte
   // 文本内容（静态文本在创建时已确定，表达式在此求值）
   bool text_resolved = false;
   if (const auto *const text_node = node.find("text")) {
-    if (const auto *const stat = text_node->find("staticText");
-        stat && stat->is_string() && !stat->string().empty()) {
+    if (
+      const auto *const stat = text_node->find("staticText");
+      stat && stat->is_string() && !stat->string().empty()
+    ) {
       snap.text = stat->string();
       text_resolved = true;
     } else if (const auto *const expr = text_node->find("expr")) {
@@ -1698,15 +1697,18 @@ void apply_style_state_json(ui::style::StateStyle &target, const Json &value) {
   }
   if (const auto *const gradient = value.find("gradient"); gradient && gradient->is_object()) {
     target.gradient(parse_style_gradient(*gradient));
-  } else if (const auto *const background = value.find("background");
-             background && background->is_number()) {
+  } else if (
+    const auto *const background = value.find("background"); background && background->is_number()
+  ) {
     target.background(style_json_color(*background));
   }
   if (const auto *const radius = value.find("radius"); radius && radius->is_number()) {
     target.radius(static_cast<float>(radius->number()));
   }
-  if (const auto *const border_width = value.find("borderWidth");
-      border_width && border_width->is_number()) {
+  if (
+    const auto *const border_width = value.find("borderWidth");
+    border_width && border_width->is_number()
+  ) {
     const auto *const color = value.find("borderColor");
     target.border(
       color && color->is_number() ? style_json_color(*color) : 0xff000000u,
@@ -1718,12 +1720,12 @@ void apply_style_state_json(ui::style::StateStyle &target, const Json &value) {
   if (const auto *const transform = value.find("transform"); transform && transform->is_object()) {
     target.transform(parse_style_transform(*transform));
   }
-  if (const auto *const shadows = value.find("boxShadows");
-      shadows && shadows->is_array()) {
+  if (const auto *const shadows = value.find("boxShadows"); shadows && shadows->is_array()) {
     target.box_shadow(parse_style_shadows(*shadows));
   }
-  if (const auto *const brightness = value.find("brightness");
-      brightness && brightness->is_number()) {
+  if (
+    const auto *const brightness = value.find("brightness"); brightness && brightness->is_number()
+  ) {
     target.brightness(static_cast<float>(brightness->number()));
   }
   if (const auto *const opacity = value.find("opacity"); opacity && opacity->is_number()) {
@@ -1732,8 +1734,10 @@ void apply_style_state_json(ui::style::StateStyle &target, const Json &value) {
   if (const auto *const state = value.find("animationPlayState"); state && state->is_string()) {
     target.animation_paused(state->string() == "paused");
   }
-  if (const auto *const duration = value.find("transitionDurationMs");
-      duration && duration->is_number()) {
+  if (
+    const auto *const duration = value.find("transitionDurationMs");
+    duration && duration->is_number()
+  ) {
     target.transition_duration_override(static_cast<float>(duration->number()));
   }
   if (const auto *const delay = value.find("transitionDelayMs"); delay && delay->is_number()) {
@@ -1776,16 +1780,19 @@ void apply_style_animation(ui::style::Style &style, const Json &value) {
     ui::style::Keyframe frame;
     frame.offset = static_cast<float>(frame_json.get_number("offset", 0.0));
     const auto &style_json = frame_json.at("style");
-    if (const auto *const transform = style_json.find("transform");
-        transform && transform->is_object()) {
+    if (
+      const auto *const transform = style_json.find("transform");
+      transform && transform->is_object()
+    ) {
       frame.transform = parse_style_transform(*transform);
     }
-    if (const auto *const opacity = style_json.find("opacity");
-        opacity && opacity->is_number()) {
+    if (const auto *const opacity = style_json.find("opacity"); opacity && opacity->is_number()) {
       frame.opacity = static_cast<float>(opacity->number());
     }
-    if (const auto *const brightness = style_json.find("brightness");
-        brightness && brightness->is_number()) {
+    if (
+      const auto *const brightness = style_json.find("brightness");
+      brightness && brightness->is_number()
+    ) {
       frame.brightness = static_cast<float>(brightness->number());
     }
     animation.frames.push_back(frame);
@@ -1838,9 +1845,11 @@ std::optional<ui::style::Style> parse_rich_style(const Json &node, const std::st
   if (const auto *const border = base.find("borderWidth"); border && border->number() > 0) {
     rich = true;
   }
-  if (const auto *const position = base.find("position");
-      position && position->is_string()
-      && (position->string() == "relative" || position->string() == "absolute")) {
+  if (
+    const auto *const position = base.find("position");
+    position && position->is_string()
+    && (position->string() == "relative" || position->string() == "absolute")
+  ) {
     rich = true;
   }
   if (!rich) {
@@ -1849,8 +1858,10 @@ std::optional<ui::style::Style> parse_rich_style(const Json &node, const std::st
 
   ui::style::Style style;
   apply_style_state_json(style.normal(), base);
-  if (const auto *const padding = base.find("padding");
-      padding && padding->is_array() && padding->size() >= 4) {
+  if (
+    const auto *const padding = base.find("padding");
+    padding && padding->is_array() && padding->size() >= 4
+  ) {
     style.padding(
       ui::layout::Insets {
         static_cast<float>(padding->at(0).number()),

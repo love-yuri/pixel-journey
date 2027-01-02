@@ -72,7 +72,9 @@ template <typename T>
 yuri::graphics::Size Layout<T>::measure(const T &parent) const {
   auto size = yuri::graphics::Size::make_empty();
   for (const auto *const child : parent.children()) {
-    if (!child->visible()) continue;
+    if (!child->visible()) {
+      continue;
+    }
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     size.set(

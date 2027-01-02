@@ -302,14 +302,18 @@ Size Border::measure_content() const {
 void BorderLayout::apply(yuri::ui::Widget &parent) const {
   const auto &border = static_cast<const yuri::ui::components::Border &>(parent);
   auto *const child = border.child();
-  if (child == nullptr || !child->visible()) return;
+  if (child == nullptr || !child->visible()) {
+    return;
+  }
 
   LayersLayout::arrange(border.content_bounds(), child);
 }
 
 Size BorderLayout::measure(const yuri::ui::Widget &parent) const {
   const auto *const child = static_cast<const yuri::ui::components::Border &>(parent).child();
-  if (child == nullptr || !child->visible()) return Size::make_empty();
+  if (child == nullptr || !child->visible()) {
+    return Size::make_empty();
+  }
 
   const auto desired = child->desired_size();
   const auto margin = child->margin();

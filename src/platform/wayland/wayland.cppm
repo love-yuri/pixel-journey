@@ -197,7 +197,9 @@ std::string read_fd(const int fd, const std::size_t size) {
   std::size_t offset = 0;
   while (offset < content.size()) {
     const auto received = ::read(fd, content.data() + offset, content.size() - offset);
-    if (received <= 0) break;
+    if (received <= 0) {
+      break;
+    }
     offset += static_cast<std::size_t>(received);
   }
   ::close(fd);
@@ -609,7 +611,9 @@ WaylandWindow::WaylandWindow(
     apply_scale();
   };
 
-  if (display.viewporter_) viewport_ = display.viewporter_.get_viewport(surface_);
+  if (display.viewporter_) {
+    viewport_ = display.viewporter_.get_viewport(surface_);
+  }
   if (display.fractional_) {
     fractional_scale_ = display.fractional_.get_fractional_scale(surface_);
     fractional_scale_.on_preferred_scale() = [this](const std::uint32_t scale) {
@@ -645,7 +649,9 @@ WaylandWindow::~WaylandWindow() {
 }
 
 void WaylandWindow::show() {
-  if (visible_) return;
+  if (visible_) {
+    return;
+  }
   visible_ = true;
   configured_ = false;
   // 空提交请求合成器配置；首次配置到达后窗口才被映射，之后才能提交帧缓冲
@@ -653,7 +659,9 @@ void WaylandWindow::show() {
 }
 
 void WaylandWindow::hide() {
-  if (!visible_) return;
+  if (!visible_) {
+    return;
+  }
   visible_ = false;
   unmap();
   if (focused_) {
@@ -685,7 +693,9 @@ void WaylandWindow::set_size_limits(const std::uint32_t min_width, const std::ui
 }
 
 void WaylandWindow::set_content_size(const std::uint32_t width, const std::uint32_t height) {
-  if (width == 0 || height == 0 || width == width_ && height == height_) return;
+  if (width == 0 || height == 0 || width == width_ && height == height_) {
+    return;
+  }
   // 浮动窗口按新的帧缓冲尺寸显示；由合成器决定尺寸的窗口会再用配置事件改回来
   width_ = width;
   height_ = height;
@@ -717,7 +727,9 @@ void WaylandWindow::set_input_region(const std::span<const InputRect> rects) {
     const auto top = static_cast<std::int32_t>(std::floor(rect.y));
     const auto width = static_cast<std::int32_t>(std::ceil(rect.x + rect.width)) - left;
     const auto height = static_cast<std::int32_t>(std::ceil(rect.y + rect.height)) - top;
-    if (width > 0 && height > 0) region.add(left, top, width, height);
+    if (width > 0 && height > 0) {
+      region.add(left, top, width, height);
+    }
   }
   surface_.set_input_region(region);
   // 区域随提交生效，立即提交，不必等到下一帧
@@ -749,13 +761,19 @@ float WaylandWindow::scale() const noexcept {
 }
 
 void WaylandWindow::set_cursor(const CursorShape shape) {
-  if (cursor_ == shape) return;
+  if (cursor_ == shape) {
+    return;
+  }
   cursor_ = shape;
-  for (auto &seat : display_.seats_) seat->refresh_cursor(*this);
+  for (auto &seat : display_.seats_) {
+    seat->refresh_cursor(*this);
+  }
 }
 
 void WaylandWindow::request_frame() {
-  if (frame_callback_) return;
+  if (frame_callback_) {
+    return;
+  }
   // 帧回调随下一次提交生效，所以只在即将呈现新帧之前请求
   frame_callback_ = surface_.frame();
   frame_callback_.on_done() = [this](std::uint32_t) {
@@ -766,11 +784,15 @@ void WaylandWindow::request_frame() {
 }
 
 void WaylandWindow::begin_move(const std::uint32_t serial) {
-  if (last_seat_ != nullptr) toplevel_.move(last_seat_->seat_, serial);
+  if (last_seat_ != nullptr) {
+    toplevel_.move(last_seat_->seat_, serial);
+  }
 }
 
 void WaylandWindow::begin_resize(const ResizeEdge edge, const std::uint32_t serial) {
-  if (last_seat_ != nullptr) toplevel_.resize(last_seat_->seat_, serial, to_resize_edge(edge));
+  if (last_seat_ != nullptr) {
+    toplevel_.resize(last_seat_->seat_, serial, to_resize_edge(edge));
+  }
 }
 
 NativeWindowHandle WaylandWindow::native_handle() const noexcept {
@@ -788,14 +810,18 @@ void WaylandWindow::pointer_entered(const WaylandSeat &seat) {
 }
 
 void WaylandWindow::forget_seat(const WaylandSeat &seat) noexcept {
-  if (last_seat_ == &seat) last_seat_ = nullptr;
+  if (last_seat_ == &seat) {
+    last_seat_ = nullptr;
+  }
 }
 
 void WaylandWindow::handle_configure(const std::uint32_t serial) {
   // 必须在下一次提交之前确认配置
   xdg_surface_.ack_configure(serial);
   configured_ = true;
-  if (!visible_) return;
+  if (!visible_) {
+    return;
+  }
   if (
     pending_width_ != 0 && pending_height_ != 0
     && (pending_width_ != width_ || pending_height_ != height_)
@@ -817,13 +843,18 @@ void WaylandWindow::apply_scale() {
   if (next <= 0.f) {
     // 没有分数缩放协议时，取窗口所在输出的最大整数缩放
     std::int32_t largest = 1;
-    for (const auto &output : entered_outputs_)
+    for (const auto &output : entered_outputs_) {
       largest = std::max(largest, display_.output_scale(output));
+    }
     next = static_cast<float>(largest);
   }
   // 没有视口协议时表面只支持整数缩放
-  if (!viewport_) next = static_cast<float>(std::max(1L, std::lround(next)));
-  if (next == scale_) return;
+  if (!viewport_) {
+    next = static_cast<float>(std::max(1L, std::lround(next)));
+  }
+  if (next == scale_) {
+    return;
+  }
   scale_ = next;
   pixel_width_ = scaled_size(width_, scale_);
   pixel_height_ = scaled_size(height_, scale_);
@@ -836,7 +867,9 @@ void WaylandWindow::apply_scale() {
   } else {
     surface_.set_buffer_scale(static_cast<std::int32_t>(scale_));
   }
-  for (auto &seat : display_.seats_) seat->cursor_scale_changed(scale_);
+  for (auto &seat : display_.seats_) {
+    seat->cursor_scale_changed(scale_);
+  }
   dispatch(ScaleChanged { scale_ });
 }
 
@@ -855,11 +888,15 @@ void WaylandWindow::unmap() {
 
 WaylandCursor::WaylandCursor(WaylandDisplay &display, const pointer_t &pointer) :
   display_(display), pointer_(pointer) {
-  if (display_.cursor_shapes_) shape_device_ = display_.cursor_shapes_.get_pointer(pointer_);
+  if (display_.cursor_shapes_) {
+    shape_device_ = display_.cursor_shapes_.get_pointer(pointer_);
+  }
 }
 
 void WaylandCursor::set_shape(const CursorShape shape) {
-  if (shape_ == shape) return;
+  if (shape_ == shape) {
+    return;
+  }
   shape_ = shape;
   apply();
 }
@@ -880,14 +917,18 @@ void WaylandCursor::button(const std::uint32_t serial) noexcept {
 
 void WaylandCursor::set_scale(const float scale) {
   const auto next = std::max(1, static_cast<int>(std::ceil(scale)));
-  if (next == scale_) return;
+  if (next == scale_) {
+    return;
+  }
   scale_ = next;
   theme_.reset();
   apply();
 }
 
 void WaylandCursor::apply() {
-  if (!hovered_ || serial_ == 0) return;
+  if (!hovered_ || serial_ == 0) {
+    return;
+  }
   if (shape_device_) {
     shape_device_.set_shape(serial_, to_cursor_shape(shape_));
     return;
@@ -897,10 +938,16 @@ void WaylandCursor::apply() {
     theme_.emplace(name ? *name : "default", kCursorSize * scale_, display_.shm_);
   }
   cursor_t cursor = theme_->get_cursor(std::string(cursor_theme_name(shape_)));
-  if (!cursor.has_object()) cursor = theme_->get_cursor("default");
-  if (!cursor.has_object() || cursor.image_count() == 0) return;
+  if (!cursor.has_object()) {
+    cursor = theme_->get_cursor("default");
+  }
+  if (!cursor.has_object() || cursor.image_count() == 0) {
+    return;
+  }
   const cursor_image_t image = cursor.image(0);
-  if (!surface_) surface_ = display_.compositor_.create_surface();
+  if (!surface_) {
+    surface_ = display_.compositor_.create_surface();
+  }
   // 主题按缩放后的尺寸加载，位图本身不需要再缩放
   surface_.attach(image.get_buffer(), 0, 0);
   surface_.set_buffer_scale(1);
@@ -922,15 +969,21 @@ WaylandSeat::WaylandSeat(WaylandDisplay &display, seat_t seat, const std::uint32
 }
 
 WaylandSeat::~WaylandSeat() {
-  for (auto *const window : display_.windows_) window->forget_seat(*this);
+  for (auto *const window : display_.windows_) {
+    window->forget_seat(*this);
+  }
 }
 
 void WaylandSeat::refresh_cursor(const WaylandWindow &window) {
-  if (pointer_focus_ == &window && cursor_) cursor_->set_shape(window.cursor_);
+  if (pointer_focus_ == &window && cursor_) {
+    cursor_->set_shape(window.cursor_);
+  }
 }
 
 void WaylandSeat::cursor_scale_changed(const float scale) {
-  if (cursor_) cursor_->set_scale(scale);
+  if (cursor_) {
+    cursor_->set_scale(scale);
+  }
 }
 
 void WaylandSeat::update_pointer(const seat_capability &capabilities) {
@@ -940,7 +993,9 @@ void WaylandSeat::update_pointer(const seat_capability &capabilities) {
     pointer_ = pointer_t {};
     return;
   }
-  if (pointer_) return;
+  if (pointer_) {
+    return;
+  }
 
   pointer_ = seat_.get_pointer();
   pointer_.on_enter() =
@@ -948,15 +1003,22 @@ void WaylandSeat::update_pointer(const seat_capability &capabilities) {
       x_ = x;
       y_ = y;
       pointer_focus_ = display_.window_for(surface);
-      if (pointer_focus_ == nullptr) return;
+      if (pointer_focus_ == nullptr) {
+        return;
+      }
       pointer_focus_->pointer_entered(*this);
-      if (cursor_) cursor_->enter(serial);
+      if (cursor_) {
+        cursor_->enter(serial);
+      }
       pointer_focus_->dispatch(PointerEnter { static_cast<float>(x_), static_cast<float>(y_) });
     };
   pointer_.on_leave() = [this](std::uint32_t, surface_t) {
-    if (cursor_) cursor_->leave();
-    if (auto *const window = std::exchange(pointer_focus_, nullptr))
+    if (cursor_) {
+      cursor_->leave();
+    }
+    if (auto *const window = std::exchange(pointer_focus_, nullptr)) {
       window->dispatch(PointerLeave {});
+    }
   };
   pointer_.on_motion() = [this](std::uint32_t, const double x, const double y) {
     // 同一帧内的多次移动只保留最后的位置
@@ -971,9 +1033,13 @@ void WaylandSeat::update_pointer(const seat_capability &capabilities) {
       const std::uint32_t button,
       const pointer_button_state state
     ) {
-      if (cursor_) cursor_->button(serial);
+      if (cursor_) {
+        cursor_->button(serial);
+      }
       // 缓冲已满时先交付已有事件，保持按下和松开的先后顺序
-      if (button_count_ == buttons_.size()) flush_frame();
+      if (button_count_ == buttons_.size()) {
+        flush_frame();
+      }
       buttons_[button_count_++] = ButtonEvent { serial, button, state };
     };
   pointer_.on_axis() = [this](std::uint32_t, const pointer_axis axis, const double value) {
@@ -1004,7 +1070,9 @@ void WaylandSeat::update_keyboard(const seat_capability &capabilities) {
     keyboard_ = keyboard_t {};
     return;
   }
-  if (keyboard_) return;
+  if (keyboard_) {
+    return;
+  }
 
   keyboard_ = seat_.get_keyboard();
   keyboard_.on_keymap() =
@@ -1029,8 +1097,9 @@ void WaylandSeat::update_keyboard(const seat_capability &capabilities) {
       const std::uint32_t locked,
       const std::uint32_t group
     ) {
-      if (xkb_state_)
+      if (xkb_state_) {
         xkb_state_update_mask(xkb_state_.get(), depressed, latched, locked, 0, 0, group);
+      }
     };
 }
 
@@ -1038,17 +1107,23 @@ void WaylandSeat::flush_frame() {
   auto *const window = pointer_focus_;
   const float x = static_cast<float>(x_);
   const float y = static_cast<float>(y_);
-  if (std::exchange(moved_, false) && window != nullptr) window->dispatch(PointerMotion { x, y });
+  if (std::exchange(moved_, false) && window != nullptr) {
+    window->dispatch(PointerMotion { x, y });
+  }
   const auto count = std::exchange(button_count_, std::size_t { 0 });
   for (std::size_t index = 0; index < count; ++index) {
     const auto &event = buttons_[index];
     const auto button = mouse_button_from_linux(event.button);
-    if (window == nullptr || !button.has_value()) continue;
+    if (window == nullptr || !button.has_value()) {
+      continue;
+    }
     window->dispatch(
       PointerButton { x, y, *button, event.state == pointer_button_state::pressed, event.serial }
     );
   }
-  if (!std::exchange(scrolled_, false) || window == nullptr) return;
+  if (!std::exchange(scrolled_, false) || window == nullptr) {
+    return;
+  }
   const bool discrete = std::exchange(discrete_, false);
   const double x_rolled = std::exchange(steps_x_, 0.0);
   const double y_rolled = std::exchange(steps_y_, 0.0);
@@ -1057,7 +1132,9 @@ void WaylandSeat::flush_frame() {
   // 有离散刻度时每 120 刻度为一档；旧合成器只给连续值，按原值当作档数
   const auto delta_x = static_cast<float>(discrete ? x_rolled / kAxisStep : x_axis);
   const auto delta_y = static_cast<float>(discrete ? y_rolled / kAxisStep : y_axis);
-  if (delta_x != 0.f || delta_y != 0.f) window->dispatch(PointerAxis { x, y, delta_x, delta_y });
+  if (delta_x != 0.f || delta_y != 0.f) {
+    window->dispatch(PointerAxis { x, y, delta_x, delta_y });
+  }
 }
 
 void WaylandSeat::handle_keymap(
@@ -1065,23 +1142,33 @@ void WaylandSeat::handle_keymap(
   const int fd,
   const std::uint32_t size
 ) {
-  if (!xkb_context_) xkb_context_.reset(xkb_context_new(XKB_CONTEXT_NO_FLAGS));
+  if (!xkb_context_) {
+    xkb_context_.reset(xkb_context_new(XKB_CONTEXT_NO_FLAGS));
+  }
   xkb_state_.reset();
   xkb_keymap_.reset();
   if (format != keyboard_keymap_format::xkb_v1 || fd < 0) {
-    if (fd >= 0) ::close(fd);
+    if (fd >= 0) {
+      ::close(fd);
+    }
     return;
   }
   const auto map = read_fd(fd, size);
-  if (!xkb_context_) return;
+  if (!xkb_context_) {
+    return;
+  }
   xkb_keymap_.reset(xkb_keymap_new_from_string(
     xkb_context_.get(), map.c_str(), XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS
   ));
-  if (xkb_keymap_) xkb_state_.reset(xkb_state_new(xkb_keymap_.get()));
+  if (xkb_keymap_) {
+    xkb_state_.reset(xkb_state_new(xkb_keymap_.get()));
+  }
 }
 
 void WaylandSeat::handle_key(const std::uint32_t key, const keyboard_key_state state) {
-  if (keyboard_focus_ == nullptr) return;
+  if (keyboard_focus_ == nullptr) {
+    return;
+  }
   const bool pressed = state == keyboard_key_state::pressed;
   auto sym = static_cast<std::uint32_t>(XKB_KEY_NoSymbol);
   std::string text;
@@ -1091,21 +1178,26 @@ void WaylandSeat::handle_key(const std::uint32_t key, const keyboard_key_state s
     sym = xkb_state_key_get_one_sym(xkb_state_.get(), code);
     std::array<char, 64> utf8 {};
     const auto length = xkb_state_key_get_utf8(xkb_state_.get(), code, utf8.data(), utf8.size());
-    if (length > 0 && static_cast<unsigned char>(utf8[0]) >= 0x20 && utf8[0] != 0x7f)
+    if (length > 0 && static_cast<unsigned char>(utf8[0]) >= 0x20 && utf8[0] != 0x7f) {
       text.assign(utf8.data());
+    }
     xkb_state_update_key(xkb_state_.get(), code, pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
   }
   const auto modifiers = this->modifiers();
   if (pressed) {
     keyboard_focus_->dispatch(KeyPress { static_cast<Key>(sym), modifiers, false });
-    if (!text.empty()) keyboard_focus_->dispatch(TextInput { std::move(text) });
+    if (!text.empty()) {
+      keyboard_focus_->dispatch(TextInput { std::move(text) });
+    }
   } else {
     keyboard_focus_->dispatch(KeyRelease { static_cast<Key>(sym), modifiers });
   }
 }
 
 Modifiers WaylandSeat::modifiers() const noexcept {
-  if (!xkb_state_ || !xkb_keymap_) return Modifiers::None;
+  if (!xkb_state_ || !xkb_keymap_) {
+    return Modifiers::None;
+  }
   const auto active = [this](const char *name, const xkb_state_component component) {
     return xkb_state_mod_index_is_active(
              xkb_state_.get(), xkb_keymap_mod_get_index(xkb_keymap_.get(), name), component
@@ -1115,12 +1207,24 @@ Modifiers WaylandSeat::modifiers() const noexcept {
   const auto effective =
     static_cast<xkb_state_component>(XKB_STATE_MODS_DEPRESSED | XKB_STATE_MODS_LATCHED);
   auto result = Modifiers::None;
-  if (active(XKB_MOD_NAME_SHIFT, effective)) result |= Modifiers::Shift;
-  if (active(XKB_MOD_NAME_CTRL, effective)) result |= Modifiers::Control;
-  if (active(XKB_MOD_NAME_ALT, effective)) result |= Modifiers::Alt;
-  if (active(XKB_MOD_NAME_LOGO, effective)) result |= Modifiers::Super;
-  if (active(XKB_MOD_NAME_CAPS, XKB_STATE_MODS_LOCKED)) result |= Modifiers::CapsLock;
-  if (active(XKB_MOD_NAME_NUM, XKB_STATE_MODS_LOCKED)) result |= Modifiers::NumLock;
+  if (active(XKB_MOD_NAME_SHIFT, effective)) {
+    result |= Modifiers::Shift;
+  }
+  if (active(XKB_MOD_NAME_CTRL, effective)) {
+    result |= Modifiers::Control;
+  }
+  if (active(XKB_MOD_NAME_ALT, effective)) {
+    result |= Modifiers::Alt;
+  }
+  if (active(XKB_MOD_NAME_LOGO, effective)) {
+    result |= Modifiers::Super;
+  }
+  if (active(XKB_MOD_NAME_CAPS, XKB_STATE_MODS_LOCKED)) {
+    result |= Modifiers::CapsLock;
+  }
+  if (active(XKB_MOD_NAME_NUM, XKB_STATE_MODS_LOCKED)) {
+    result |= Modifiers::NumLock;
+  }
   return result;
 }
 
@@ -1130,7 +1234,9 @@ Modifiers WaylandSeat::modifiers() const noexcept {
 
 WaylandDisplay::WaylandDisplay() {
   wake_fd_ = ::eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-  if (wake_fd_ < 0) throw std::runtime_error("创建事件循环的唤醒描述符失败");
+  if (wake_fd_ < 0) {
+    throw std::runtime_error("创建事件循环的唤醒描述符失败");
+  }
   try {
     display_ = display_t {};
     registry_ = display_.get_registry();
@@ -1155,7 +1261,9 @@ WaylandDisplay::WaylandDisplay() {
           };
           output.proxy.on_scale() = [this, name](const std::int32_t scale) {
             for (auto &item : outputs_) {
-              if (item.name == name) item.scale = scale;
+              if (item.name == name) {
+                item.scale = scale;
+              }
             }
           };
           outputs_.push_back(std::move(output));
@@ -1201,7 +1309,9 @@ WaylandDisplay::WaylandDisplay() {
 }
 
 WaylandDisplay::~WaylandDisplay() {
-  if (wake_fd_ >= 0) ::close(wake_fd_);
+  if (wake_fd_ >= 0) {
+    ::close(wake_fd_);
+  }
 }
 
 bool WaylandDisplay::poll() {
@@ -1209,7 +1319,9 @@ bool WaylandDisplay::poll() {
 }
 
 bool WaylandDisplay::wait(const std::optional<std::chrono::milliseconds> timeout) {
-  if (!timeout.has_value()) return pump(-1);
+  if (!timeout.has_value()) {
+    return pump(-1);
+  }
   // 毫秒数溢出 int 时按最大的有限等待处理
   const auto milliseconds = timeout->count();
   return pump(
@@ -1259,15 +1371,21 @@ void WaylandDisplay::drain_wake() noexcept {
 }
 
 bool WaylandDisplay::pump(const int timeout_ms) {
-  if (!alive_) return false;
-  if (dispatch_queued()) return true;
+  if (!alive_) {
+    return false;
+  }
+  if (dispatch_queued()) {
+    return true;
+  }
 
   bool readable = false;
   try {
     // 声明读取意图：主队列里还有事件时它们会先被派发，随后以 EAGAIN 结束本次调用。
     // read_intent 被移动后，临时对象析构时仍会取消读取，所以必须直接初始化，不能放进 optional。
     read_intent intent = display_.obtain_read_intent();
-    if (!flush()) return false;
+    if (!flush()) {
+      return false;
+    }
 
     pollfd fds[2] { { display_.get_fd(), POLLIN, 0 }, { wake_fd_, POLLIN, 0 } };
     const int count = ::poll(fds, 2, timeout_ms);
@@ -1279,7 +1397,9 @@ bool WaylandDisplay::pump(const int timeout_ms) {
       alive_ = false;
       return false;
     }
-    if (fds[1].revents & POLLIN) drain_wake();
+    if (fds[1].revents & POLLIN) {
+      drain_wake();
+    }
     if (fds[0].revents & POLLIN) {
       intent.read();
       readable = true;
@@ -1299,14 +1419,18 @@ bool WaylandDisplay::pump(const int timeout_ms) {
 
 std::int32_t WaylandDisplay::output_scale(const output_t &output) const noexcept {
   for (const auto &item : outputs_) {
-    if (item.proxy == output) return item.scale;
+    if (item.proxy == output) {
+      return item.scale;
+    }
   }
   return 1;
 }
 
 WaylandWindow *WaylandDisplay::window_for(const surface_t &surface) const noexcept {
   for (auto *const window : windows_) {
-    if (window->surface_ == surface) return window;
+    if (window->surface_ == surface) {
+      return window;
+    }
   }
   return nullptr;
 }

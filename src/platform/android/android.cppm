@@ -54,8 +54,8 @@ inline Signal<std::int64_t> vsync;
 
 namespace yuri::platform::android {
 
-constexpr float kScrollSlop = 24.f;     // 单指滑动判定为滚动的起始距离（物理像素）
-constexpr float kTouchStep = 36.f;      // 单指、双指每档滚动对应的滑动距离（物理像素）
+constexpr float kScrollSlop = 24.f; // 单指滑动判定为滚动的起始距离（物理像素）
+constexpr float kTouchStep = 36.f;  // 单指、双指每档滚动对应的滑动距离（物理像素）
 
 android_app *registered_app = nullptr; // 由应用入口登记的 android_app
 
@@ -142,7 +142,9 @@ Key translate_key(const std::int32_t keycode) noexcept {
  */
 Modifiers translate_modifiers(const std::int32_t meta_state) noexcept {
   auto modifiers = Modifiers::None;
-  if ((meta_state & AMETA_SHIFT_ON) != 0) modifiers |= Modifiers::Shift;
+  if ((meta_state & AMETA_SHIFT_ON) != 0) {
+    modifiers |= Modifiers::Shift;
+  }
   if ((meta_state & (AMETA_CTRL_ON | AMETA_CTRL_LEFT_ON | AMETA_CTRL_RIGHT_ON)) != 0) {
     modifiers |= Modifiers::Control;
   }
@@ -152,8 +154,12 @@ Modifiers translate_modifiers(const std::int32_t meta_state) noexcept {
   if ((meta_state & (AMETA_META_ON | AMETA_META_LEFT_ON | AMETA_META_RIGHT_ON)) != 0) {
     modifiers |= Modifiers::Super;
   }
-  if ((meta_state & AMETA_CAPS_LOCK_ON) != 0) modifiers |= Modifiers::CapsLock;
-  if ((meta_state & AMETA_NUM_LOCK_ON) != 0) modifiers |= Modifiers::NumLock;
+  if ((meta_state & AMETA_CAPS_LOCK_ON) != 0) {
+    modifiers |= Modifiers::CapsLock;
+  }
+  if ((meta_state & AMETA_NUM_LOCK_ON) != 0) {
+    modifiers |= Modifiers::NumLock;
+  }
   return modifiers;
 }
 
@@ -193,9 +199,11 @@ public:
   void hide() override;
   void close() override;
   void set_cursor(CursorShape shape) override;
+
   void set_pointer_capture(bool captured) noexcept override {
     pointer_captured_ = captured;
   }
+
   void request_frame() override;
   [[nodiscard]] bool is_visible() const noexcept override;
   [[nodiscard]] bool is_focused() const noexcept override;
@@ -497,12 +505,16 @@ std::tuple<int, int, int, int> AndroidWindow::native_bounds() const {
 void AndroidWindow::attach_window(ANativeWindow *const window) {
   window_ = window;
   update_size();
-  if (pixel_width_ == 0 || pixel_height_ == 0) return;
+  if (pixel_width_ == 0 || pixel_height_ == 0) {
+    return;
+  }
   dispatch(Resize { width_, height_ });
 }
 
 void AndroidWindow::detach_window() {
-  if (window_ == nullptr) return;
+  if (window_ == nullptr) {
+    return;
+  }
   window_ = nullptr;
   pixel_width_ = 0;
   pixel_height_ = 0;
@@ -513,29 +525,41 @@ void AndroidWindow::detach_window() {
 }
 
 void AndroidWindow::handle_resize() {
-  if (window_ == nullptr) return;
+  if (window_ == nullptr) {
+    return;
+  }
   const ContentRect previous_rect = content_rect_;
   const std::uint32_t previous_pixel_width = pixel_width_;
   const std::uint32_t previous_pixel_height = pixel_height_;
   update_size();
-  if (pixel_width_ == 0 || pixel_height_ == 0) return;
-  if (pixel_width_ == previous_pixel_width && pixel_height_ == previous_pixel_height
-      && content_rect_.x == previous_rect.x && content_rect_.y == previous_rect.y
-      && content_rect_.width == previous_rect.width && content_rect_.height == previous_rect.height) {
+  if (pixel_width_ == 0 || pixel_height_ == 0) {
+    return;
+  }
+  if (
+    pixel_width_ == previous_pixel_width && pixel_height_ == previous_pixel_height
+    && content_rect_.x == previous_rect.x && content_rect_.y == previous_rect.y
+    && content_rect_.width == previous_rect.width && content_rect_.height == previous_rect.height
+  ) {
     return;
   }
   dispatch(Resize { width_, height_ });
 }
 
 void AndroidWindow::handle_redraw() {
-  if (!is_ready()) return;
+  if (!is_ready()) {
+    return;
+  }
   dispatch(Resize { width_, height_ });
 }
 
 void AndroidWindow::set_focused(const bool focused) {
-  if (focused_ == focused) return;
+  if (focused_ == focused) {
+    return;
+  }
   focused_ = focused;
-  if (!focused) cancel_touch();
+  if (!focused) {
+    cancel_touch();
+  }
   dispatch(FocusChanged { focused });
 }
 
@@ -556,8 +580,10 @@ void AndroidWindow::update_size() {
   pthread_mutex_lock(&app->mutex);
   const ARect rect = app->contentRect;
   pthread_mutex_unlock(&app->mutex);
-  if (rect.left >= 0 && rect.top >= 0 && rect.right <= width && rect.bottom <= height
-      && rect.right > rect.left && rect.bottom > rect.top) {
+  if (
+    rect.left >= 0 && rect.top >= 0 && rect.right <= width && rect.bottom <= height
+    && rect.right > rect.left && rect.bottom > rect.top
+  ) {
     content_rect_ = { rect.left, rect.top, rect.right - rect.left, height - rect.top };
   } else {
     content_rect_ = { 0, 0, width, height };
@@ -568,13 +594,17 @@ void AndroidWindow::update_size() {
 
 std::pair<float, float>
 AndroidWindow::to_content_point(const float x, const float y) const noexcept {
-  if (width_ == 0 || height_ == 0) return { 0.f, 0.f };
+  if (width_ == 0 || height_ == 0) {
+    return { 0.f, 0.f };
+  }
   return { std::clamp(x - content_rect_.x, 0.f, static_cast<float>(width_)),
            std::clamp(y - content_rect_.y, 0.f, static_cast<float>(height_)) };
 }
 
 void AndroidWindow::cancel_touch() {
-  if (!touch_active_ && !multi_touch_) return;
+  if (!touch_active_ && !multi_touch_) {
+    return;
+  }
   pointer_captured_ = false;
   touch_active_ = false;
   touch_scrolling_ = false;
@@ -612,7 +642,9 @@ std::pair<bool, std::pair<float, float>> AndroidWindow::pointer_position(
 }
 
 float AndroidWindow::average_y(const AInputEvent *const event, const std::size_t count) noexcept {
-  if (count == 0) return 0.f;
+  if (count == 0) {
+    return 0.f;
+  }
   float sum = 0.f;
   for (std::size_t i = 0; i < count; ++i) {
     sum += AMotionEvent_getY(event, i);
@@ -629,7 +661,9 @@ bool AndroidWindow::handle_motion_event(const AInputEvent *const event) {
 }
 
 bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
-  if (touch_filter && touch_filter(event, content_rect_.x, content_rect_.y)) return true;
+  if (touch_filter && touch_filter(event, content_rect_.x, content_rect_.y)) {
+    return true;
+  }
   const std::int32_t action = AMotionEvent_getAction(event);
   const std::int32_t masked = action & AMOTION_EVENT_ACTION_MASK;
   const std::size_t pointer_index = static_cast<std::size_t>(
@@ -640,7 +674,9 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
   switch (masked) {
     case AMOTION_EVENT_ACTION_DOWN: {
       const auto [ok, position] = pointer_position(event, 0);
-      if (!ok) return false;
+      if (!ok) {
+        return false;
+      }
       pointer_captured_ = false;
       touch_pointer_id_ = AMotionEvent_getPointerId(event, 0);
       touch_active_ = true;
@@ -659,7 +695,9 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
     }
     case AMOTION_EVENT_ACTION_POINTER_DOWN:
       // 界面控件已独占指针：忽略额外手指，不取消正在进行的拖动。
-      if (pointer_captured_) return true;
+      if (pointer_captured_) {
+        return true;
+      }
       // 第二根手指按下：取消单指按压，切换为双指滚动，避免触发点击或拖动
       if (touch_active_ && !touch_scrolling_) {
         if (pointer_entered_) {
@@ -674,14 +712,18 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
       return true;
     case AMOTION_EVENT_ACTION_MOVE: {
       if (multi_touch_) {
-        if (pointer_count < 2) return true;
+        if (pointer_count < 2) {
+          return true;
+        }
         const float y = average_y(event, pointer_count);
         const float dy = y - multi_last_y_;
         multi_last_y_ = y;
         emit_wheel(touch_last_x_, touch_last_y_, dy);
         return true;
       }
-      if (!touch_active_) return false;
+      if (!touch_active_) {
+        return false;
+      }
       std::size_t index = pointer_count;
       for (std::size_t i = 0; i < pointer_count; ++i) {
         if (AMotionEvent_getPointerId(event, i) == touch_pointer_id_) {
@@ -689,9 +731,13 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
           break;
         }
       }
-      if (index == pointer_count) return false;
+      if (index == pointer_count) {
+        return false;
+      }
       const auto [ok, position] = pointer_position(event, index);
-      if (!ok) return false;
+      if (!ok) {
+        return false;
+      }
       const float x = position.first;
       const float y = position.second;
       if (touch_scrolling_) {
@@ -724,12 +770,16 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
       return true;
     }
     case AMOTION_EVENT_ACTION_POINTER_UP:
-      if (pointer_captured_) return true;
+      if (pointer_captured_) {
+        return true;
+      }
       if (multi_touch_ && pointer_count > 1) {
         float sum = 0.f;
         std::size_t remaining = 0;
         for (std::size_t i = 0; i < pointer_count; ++i) {
-          if (i == pointer_index) continue;
+          if (i == pointer_index) {
+            continue;
+          }
           sum += AMotionEvent_getY(event, i);
           ++remaining;
         }
@@ -745,7 +795,9 @@ bool AndroidWindow::handle_touch_event(const AInputEvent *const event) {
         scroll_accumulator_ = 0.f;
         return true;
       }
-      if (!touch_active_) return false;
+      if (!touch_active_) {
+        return false;
+      }
       const auto [ok, position] = pointer_position(event, 0);
       const float x = ok ? position.first : touch_last_x_;
       const float y = ok ? position.second : touch_last_y_;
@@ -773,28 +825,38 @@ bool AndroidWindow::handle_mouse_event(const AInputEvent *const event) {
   const std::int32_t action = AMotionEvent_getAction(event);
   const std::int32_t masked = action & AMOTION_EVENT_ACTION_MASK;
   const auto [ok, position] = pointer_position(event, 0);
-  if (!ok) return false;
+  if (!ok) {
+    return false;
+  }
   const float x = position.first;
   const float y = position.second;
   switch (masked) {
     case AMOTION_EVENT_ACTION_HOVER_ENTER:
     case AMOTION_EVENT_ACTION_HOVER_MOVE:
-      if (pointer_captured_) return true;
+      if (pointer_captured_) {
+        return true;
+      }
       if (!pointer_entered_) {
         pointer_entered_ = true;
         dispatch(PointerEnter { x, y });
       }
-      if (masked == AMOTION_EVENT_ACTION_HOVER_MOVE) dispatch(PointerMotion { x, y });
+      if (masked == AMOTION_EVENT_ACTION_HOVER_MOVE) {
+        dispatch(PointerMotion { x, y });
+      }
       return true;
     case AMOTION_EVENT_ACTION_HOVER_EXIT:
-      if (pointer_captured_) return true;
+      if (pointer_captured_) {
+        return true;
+      }
       if (pointer_entered_) {
         pointer_entered_ = false;
         dispatch(PointerLeave {});
       }
       return true;
     case AMOTION_EVENT_ACTION_DOWN:
-      if (pointer_captured_) return true;
+      if (pointer_captured_) {
+        return true;
+      }
       if (!pointer_entered_) {
         pointer_entered_ = true;
         dispatch(PointerEnter { x, y });
@@ -816,7 +878,9 @@ bool AndroidWindow::handle_mouse_event(const AInputEvent *const event) {
       }
       return true;
     case AMOTION_EVENT_ACTION_SCROLL: {
-      if (pointer_captured_) return true;
+      if (pointer_captured_) {
+        return true;
+      }
       const float axis_x = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_HSCROLL, 0);
       const float axis_y = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_VSCROLL, 0);
       if (axis_x != 0.f || axis_y != 0.f) {
@@ -830,7 +894,9 @@ bool AndroidWindow::handle_mouse_event(const AInputEvent *const event) {
 
 bool AndroidWindow::handle_key_event(const AInputEvent *const event) {
   const Key key = translate_key(AKeyEvent_getKeyCode(event));
-  if (key == Key::None) return false;
+  if (key == Key::None) {
+    return false;
+  }
   const Modifiers modifiers = translate_modifiers(AKeyEvent_getMetaState(event));
   const std::int32_t action = AKeyEvent_getAction(event);
   if (action == AKEY_EVENT_ACTION_DOWN) {
@@ -873,7 +939,9 @@ std::int32_t AndroidDisplay::on_input_event(android_app *const app, AInputEvent 
 
 bool AndroidDisplay::deliver_frame() {
   auto *const window = std::exchange(pending_frame_, nullptr);
-  if (!window) return false;
+  if (!window) {
+    return false;
+  }
   window->dispatch(FramePresented {});
   return true;
 }
@@ -899,7 +967,9 @@ bool AndroidDisplay::poll() {
     int events = 0;
     void *data = nullptr;
     const int ident = ALooper_pollOnce(0, nullptr, &events, &data);
-    if (ident < 0) break;
+    if (ident < 0) {
+      break;
+    }
     if (data != nullptr) {
       auto *const source = static_cast<android_poll_source *>(data);
       if (source->process != nullptr) {
@@ -907,14 +977,20 @@ bool AndroidDisplay::poll() {
         processed = true;
       }
     }
-    if (app_->destroyRequested) break;
+    if (app_->destroyRequested) {
+      break;
+    }
   }
-  if (!choreographer_) processed = deliver_frame() || processed;
+  if (!choreographer_) {
+    processed = deliver_frame() || processed;
+  }
   return processed;
 }
 
 bool AndroidDisplay::wait(const std::optional<std::chrono::milliseconds> timeout) {
-  if (!choreographer_ && deliver_frame()) return true;
+  if (!choreographer_ && deliver_frame()) {
+    return true;
+  }
   int timeout_ms = -1;
   if (timeout.has_value()) {
     const auto count = std::clamp<std::int64_t>(timeout->count(), 0, 1'000'000'000);
@@ -988,7 +1064,9 @@ bool request_vsync() {
 }
 
 void AndroidDisplay::remove_window(AndroidWindow &window) noexcept {
-  if (pending_frame_ == &window) pending_frame_ = nullptr;
+  if (pending_frame_ == &window) {
+    pending_frame_ = nullptr;
+  }
   if (primary_ == &window) {
     primary_ = nullptr;
   }
@@ -1043,8 +1121,12 @@ void AndroidDisplay::handle_command(const std::int32_t cmd) {
 }
 
 std::int32_t AndroidDisplay::handle_input(AInputEvent *const event) {
-  if (event == nullptr) return 0;
-  if (primary_ == nullptr) return 0;
+  if (event == nullptr) {
+    return 0;
+  }
+  if (primary_ == nullptr) {
+    return 0;
+  }
   switch (AInputEvent_getType(event)) {
     case AINPUT_EVENT_TYPE_MOTION: return primary_->handle_motion_event(event) ? 1 : 0;
     case AINPUT_EVENT_TYPE_KEY: return primary_->handle_key_event(event) ? 1 : 0;

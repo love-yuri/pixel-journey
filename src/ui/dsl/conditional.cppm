@@ -96,19 +96,25 @@ public:
           const auto it = std::ranges::find(*cases, value, &CaseNode<Value>::value);
           const auto index = static_cast<std::size_t>(it - cases->begin());
           host->set_collapsed(it == cases->end());
-          if (index == active) return;
+          if (index == active) {
+            return;
+          }
           if (active < pages.size()) {
-            if (keep)
+            if (keep) {
               pages[active]->set_collapsed(true);
-            else
+            } else {
               delete std::exchange(pages[active], nullptr);
+            }
           }
           active = index;
-          if (it == cases->end()) return;
-          if (pages[index])
+          if (it == cases->end()) {
+            return;
+          }
+          if (pages[index]) {
             pages[index]->set_collapsed(false);
-          else
+          } else {
             pages[index] = it->create(*host);
+          }
         }
       ));
       return host;

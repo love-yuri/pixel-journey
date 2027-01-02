@@ -87,7 +87,9 @@ public:
 
   /** 获取浮层触发入口。 */
   Triggers &triggers() {
-    if (!triggers_) triggers_ = std::make_unique<Triggers>();
+    if (!triggers_) {
+      triggers_ = std::make_unique<Triggers>();
+    }
     return *triggers_;
   }
 
@@ -282,7 +284,9 @@ public:
    * @param value 是否启用
    */
   virtual void set_enabled(const bool value) {
-    if (enabled_ == value) return;
+    if (enabled_ == value) {
+      return;
+    }
     enabled_ = value;
     invalidate_hit_test(host_);
     request_repaint();
@@ -313,7 +317,9 @@ public:
    * @param value 是否从布局和命中测试中排除
    */
   void set_collapsed(const bool value) {
-    if (collapsed_ == value) return;
+    if (collapsed_ == value) {
+      return;
+    }
     collapsed_ = value;
     mark_layout_dirty();
   }
@@ -322,7 +328,9 @@ public:
    * 设置控件可见性
    */
   void set_visible(const bool v) noexcept {
-    if (visible_ == v) return;
+    if (visible_ == v) {
+      return;
+    }
     visible_ = v;
     mark_layout_dirty();
   }
@@ -694,7 +702,9 @@ protected:
    * @param removed 待删除的直接子控件
    */
   void destroy_children(const std::unordered_set<Widget *> &removed) {
-    if (removed.empty()) return;
+    if (removed.empty()) {
+      return;
+    }
     std::erase_if(children_, [&](Widget *child) {
       return removed.contains(child);
     });
@@ -808,7 +818,9 @@ Point Widget::map_from_ancestor(const Widget *ancestor, Point point) const noexc
 }
 
 void Widget::set_hit_test_mode(const HitTestMode mode) noexcept {
-  if (hit_mode_ == mode) return;
+  if (hit_mode_ == mode) {
+    return;
+  }
   hit_mode_ = mode;
   invalidate_hit_test(host_);
 }
@@ -913,7 +925,9 @@ void Widget::layout_children() {
 Widget::~Widget() {
   animation_manager->set_source_sink(this, nullptr);
   // 让宿主丢弃整棵子树的鼠标状态；随后子控件析构时不再逐个通知宿主
-  if (host_ != nullptr) forget_widget(*this);
+  if (host_ != nullptr) {
+    forget_widget(*this);
+  }
   for (auto *const child : children_) {
     // 本控件析构不需要再次处理自身
     child->parent_ = nullptr;
@@ -1012,7 +1026,9 @@ Size Widget::measure_content() const {
 
   float width = 0.f, height = 0.f;
   for (const auto *const child : children_) {
-    if (!child->visible()) continue;
+    if (!child->visible()) {
+      continue;
+    }
     const auto desired = child->desired_size();
     const auto margin = child->margin();
     width = std::max(width, desired.width + margin.left + margin.right);
@@ -1032,13 +1048,17 @@ void Widget::set_preferred_size(const float width, const float height) noexcept 
 }
 
 void Widget::set_preferred_width(const std::optional<float> width) noexcept {
-  if (preferred_width_ == width) return;
+  if (preferred_width_ == width) {
+    return;
+  }
   preferred_width_ = width;
   mark_layout_dirty();
 }
 
 void Widget::set_preferred_height(const std::optional<float> height) noexcept {
-  if (preferred_height_ == height) return;
+  if (preferred_height_ == height) {
+    return;
+  }
   preferred_height_ = height;
   mark_layout_dirty();
 }
@@ -1057,14 +1077,18 @@ void Widget::set_margin(const Insets &insets) noexcept {
 }
 
 void Widget::set_horizontal_alignment(const HorizontalAlignment alignment) noexcept {
-  if (horizontal_ == alignment) return;
+  if (horizontal_ == alignment) {
+    return;
+  }
 
   horizontal_ = alignment;
   mark_layout_dirty();
 }
 
 void Widget::set_vertical_alignment(const VerticalAlignment alignment) noexcept {
-  if (vertical_ == alignment) return;
+  if (vertical_ == alignment) {
+    return;
+  }
 
   vertical_ = alignment;
   mark_layout_dirty();
@@ -1180,7 +1204,9 @@ void Widget::set_y(const float y) noexcept {
 
 void Widget::set_host(WindowBase *host) noexcept {
   host_ = host;
-  if (host && triggers_) triggers_->attached.emit();
+  if (host && triggers_) {
+    triggers_->attached.emit();
+  }
   animation_manager->set_source_sink(this, frame_sink(*this));
   for (auto *const child : children_) {
     child->set_host(host);

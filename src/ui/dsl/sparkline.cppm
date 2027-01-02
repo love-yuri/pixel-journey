@@ -139,8 +139,12 @@ Create SparklineNode::take() && {
     if (colors) {
       self->set_colors(colors->line, colors->fill, colors->grid, colors->reference);
     }
-    if (reference) self->set_reference(*reference);
-    if (min_scale) self->set_min_scale(*min_scale);
+    if (reference) {
+      self->set_reference(*reference);
+    }
+    if (min_scale) {
+      self->set_min_scale(*min_scale);
+    }
     props.apply(*self);
     ref.assign(self);
     return self;

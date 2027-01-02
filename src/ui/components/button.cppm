@@ -346,7 +346,9 @@ void Button::on_theme_changed() {
 }
 
 void Button::set_text(const std::string_view text) {
-  if (render_text_.text() == text) return;
+  if (render_text_.text() == text) {
+    return;
+  }
   render_text_.set_text(text);
   mark_layout_dirty();
 }
@@ -356,7 +358,9 @@ void Button::set_text_alignment(const Alignment alignment) {
 }
 
 Size Button::measure_content() const {
-  if (layout_) return Widget::measure_content();
+  if (layout_) {
+    return Widget::measure_content();
+  }
   auto size = Size::make_empty();
   static constexpr auto state_list = {
     ButtonState::Normal,

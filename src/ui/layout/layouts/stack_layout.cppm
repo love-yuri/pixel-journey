@@ -97,17 +97,23 @@ private:
 
 bool StackLayout::show(const std::size_t index) const {
   const auto *const parent = owner();
-  if (parent == nullptr || index >= parent->children().size()) return false;
+  if (parent == nullptr || index >= parent->children().size()) {
+    return false;
+  }
   return select(index, parent->children()[index]);
 }
 
 bool StackLayout::show(const Widget &child) const {
   const auto *const parent = owner();
-  if (parent == nullptr) return false;
+  if (parent == nullptr) {
+    return false;
+  }
 
   const auto &children = parent->children();
   const auto it = std::ranges::find(children, &child);
-  if (it == children.end()) return false;
+  if (it == children.end()) {
+    return false;
+  }
   return select(static_cast<std::size_t>(it - children.begin()), *it);
 }
 
@@ -128,22 +134,30 @@ void LayersLayout::arrange(const Rect area, Widget *const current) {
                         std::min(desired.height, available_height);
   const auto child_width = constraints.clamp_width(width);
   const auto child_height = constraints.clamp_height(height);
-  const auto x = area.x() + margin.left + calc_aligned_offset(horizontal, available_width, child_width);
-  const auto y = area.y() + margin.top + calc_aligned_offset(vertical, available_height, child_height);
+  const auto x =
+    area.x() + margin.left + calc_aligned_offset(horizontal, available_width, child_width);
+  const auto y =
+    area.y() + margin.top + calc_aligned_offset(vertical, available_height, child_height);
   current->apply_layout_geometry(Rect::make_xywh(x, y, child_width, child_height));
 }
 
 void LayersLayout::apply(Widget &parent) const {
   for (auto *const child : parent.children()) {
-    if (child->visible()) arrange(parent.local_bounds(), child);
+    if (child->visible()) {
+      arrange(parent.local_bounds(), child);
+    }
   }
 }
 
 void StackLayout::apply(Widget &parent) const {
   auto &children = parent.children();
   auto *const current = resolve(children);
-  for (auto *const child : children) child->set_visible(child == current);
-  if (current) LayersLayout::arrange(parent.local_bounds(), current);
+  for (auto *const child : children) {
+    child->set_visible(child == current);
+  }
+  if (current) {
+    LayersLayout::arrange(parent.local_bounds(), current);
+  }
 }
 
 Size StackLayout::measure(const Widget &parent) const {
@@ -164,12 +178,16 @@ std::size_t StackLayout::current_index() const noexcept {
 }
 
 Widget *StackLayout::current_child() const noexcept {
-  if (owner() == nullptr) return nullptr;
+  if (owner() == nullptr) {
+    return nullptr;
+  }
   return resolve(owner()->children());
 }
 
 bool StackLayout::select(const std::size_t index, Widget *const child) const {
-  if (child == resolve(owner()->children())) return false;
+  if (child == resolve(owner()->children())) {
+    return false;
+  }
 
   index_ = index;
   current_ = child;

@@ -239,6 +239,7 @@ public:
   create_offscreen_target(std::uint32_t w, std::uint32_t h, std::uint32_t slots) override {
     return std::make_unique<MemorySurface>(state_, w, h, slots);
   }
+
   void wait_idle() override {
     state_->core->wait_idle();
   }

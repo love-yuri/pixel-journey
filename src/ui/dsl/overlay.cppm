@@ -80,13 +80,20 @@ public:
    * @param anchor 声明弹窗的控件
    */
   void install(Widget &anchor) const {
-    if (!content_) throw std::logic_error("Popup 需要 content");
+    if (!content_) {
+      throw std::logic_error("Popup 需要 content");
+    }
     auto update = [&anchor, options = options_, content = content_](const bool visible) mutable {
       auto *host = anchor.attached_window();
-      if (!host) return;
-      auto *popup = host->overlay_for(anchor, options.modal ? OverlayLayer::Modal : OverlayLayer::Popup);
+      if (!host) {
+        return;
+      }
+      auto *popup =
+        host->overlay_for(anchor, options.modal ? OverlayLayer::Modal : OverlayLayer::Popup);
       if (!visible) {
-        if (popup) host->hide_overlay(popup);
+        if (popup) {
+          host->hide_overlay(popup);
+        }
         return;
       }
       if (!popup) {
@@ -98,10 +105,11 @@ public:
         popup = root.release();
       }
       // 首次挂载可能早于锚点布局，此时由窗口在布局结束后定位。
-      if (anchor.local_bounds().is_empty())
+      if (anchor.local_bounds().is_empty()) {
         popup->set_visible(true);
-      else
+      } else {
         host->show_overlay(popup);
+      }
     };
     anchor.connect(anchor.triggers().attached, [update, open = open_]() mutable {
       update(open.get());

@@ -187,18 +187,28 @@ int hit_test(const win32::HWND hwnd, const win32::POINT point, const Widget *plu
   win32::RECT client {};
   win32::GetClientRect(hwnd, &client);
   // 左右和底部边框仍是系统非客户区，交给系统区分边和角。
-  if (!win32::PtInRect(&client, point)) return win32::kHtNowhere;
+  if (!win32::PtInRect(&client, point)) {
+    return win32::kHtNowhere;
+  }
   const auto dpi = win32::GetDpiForWindow(hwnd);
   const win32::RECT title = title_bounds(hwnd, client, dpi);
-  if (point.y >= title.bottom) return win32::kHtClient;
+  if (point.y >= title.bottom) {
+    return win32::kHtClient;
+  }
   if (point.y < title.top) {
-    if (point.x < title.top) return win32::kHtTopLeft;
-    if (point.x >= client.right - title.top) return win32::kHtTopRight;
+    if (point.x < title.top) {
+      return win32::kHtTopLeft;
+    }
+    if (point.x >= client.right - title.top) {
+      return win32::kHtTopRight;
+    }
     return win32::kHtTop;
   }
   for (int i = 0; i < std::ssize(kButtons); ++i) {
     const auto bounds = button_bounds(title, dpi, i);
-    if (win32::PtInRect(&bounds, point)) return kButtons[i];
+    if (win32::PtInRect(&bounds, point)) {
+      return kButtons[i];
+    }
   }
   // 插件区域交给客户区事件分发，插件以外的标题栏区域仍用于拖动窗口。
   if (plugin != nullptr && plugin->visible() && dpi > 0) {
@@ -221,9 +231,12 @@ int hit_test(const win32::HWND hwnd, const win32::POINT point, const Widget *plu
  */
 void invoke_button(const win32::HWND hwnd, const int button) {
   win32::WPARAM command = win32::kScMinimize;
-  if (button == win32::kHtClose) command = win32::kScClose;
-  if (button == win32::kHtMaxButton)
+  if (button == win32::kHtClose) {
+    command = win32::kScClose;
+  }
+  if (button == win32::kHtMaxButton) {
     command = win32::IsZoomed(hwnd) ? win32::kScRestore : win32::kScMaximize;
+  }
   win32::PostMessageW(hwnd, win32::kWmSysCommand, command, 0);
 }
 
@@ -296,7 +309,9 @@ bool set_title_bar_left_widget(Window &window, Widget *const widget) {
 void TitleBar::install(Window &window) {
   const auto hwnd = static_cast<win32::HWND>(window.native_window().native_handle().window);
   win32::DWORD_PTR data {};
-  if (win32::GetWindowSubclass(hwnd, procedure, 1, &data)) return;
+  if (win32::GetWindowSubclass(hwnd, procedure, 1, &data)) {
+    return;
+  }
   auto bar = std::unique_ptr<TitleBar>(new TitleBar(hwnd));
   window.add_overlay(bar.get(), { .layer = OverlayLayer::Decoration });
   bar.release();
@@ -306,7 +321,9 @@ void TitleBar::install(Window &window) {
 bool TitleBar::set_left(Window &window, Widget *const widget) {
   const auto hwnd = static_cast<win32::HWND>(window.native_window().native_handle().window);
   win32::DWORD_PTR data {};
-  if (!win32::GetWindowSubclass(hwnd, procedure, 1, &data)) return false;
+  if (!win32::GetWindowSubclass(hwnd, procedure, 1, &data)) {
+    return false;
+  }
   return reinterpret_cast<TitleBar *>(data)->set_left_widget(widget);
 }
 
@@ -320,12 +337,16 @@ TitleBar::TitleBar(const win32::HWND hwnd) : hwnd_(hwnd) {
 }
 
 TitleBar::~TitleBar() {
-  if (hwnd_ && win32::RemoveWindowSubclass(hwnd_, procedure, 1)) refresh_title_frame(hwnd_, false);
+  if (hwnd_ && win32::RemoveWindowSubclass(hwnd_, procedure, 1)) {
+    refresh_title_frame(hwnd_, false);
+  }
 }
 
 void TitleBar::layout_children() {
   const auto *host = attached_window();
-  if (!host) return;
+  if (!host) {
+    return;
+  }
   const auto width = static_cast<float>(host->content_width());
   apply_layout_geometry(Rect::make_xywh(0, 0, width, kTitleBarHeight));
   if (left_ != nullptr) {
@@ -343,17 +364,22 @@ void TitleBar::layout_children() {
 }
 
 bool TitleBar::set_left_widget(Widget *const widget) {
-  if (widget == left_) return true;
+  if (widget == left_) {
+    return true;
+  }
   if (
     widget != nullptr && (widget->attached_window() != nullptr || widget->root_widget() != widget)
-  )
+  ) {
     throw std::invalid_argument("标题栏左侧插件不能有父控件或属于其他窗口");
+  }
   if (left_ != nullptr) {
     remove_widget(left_);
     left_ = nullptr;
   }
   left_ = widget;
-  if (left_ != nullptr) add_widget(left_);
+  if (left_ != nullptr) {
+    add_widget(left_);
+  }
   return true;
 }
 
@@ -365,7 +391,9 @@ void TitleBar::update_contrast() {
 }
 
 void TitleBar::set_state(const int hovered, const int pressed) {
-  if (hovered_ == hovered && pressed_ == pressed) return;
+  if (hovered_ == hovered && pressed_ == pressed) {
+    return;
+  }
   hovered_ = hovered;
   pressed_ = pressed;
   request_repaint();
@@ -397,7 +425,9 @@ void TitleBar::paint(Canvas *canvas) {
     if (hovered || high_contrast_) {
       canvas->draw_round_rect(kTile, kButtonRadius, kButtonRadius, PaintDesc { .color = fill });
     }
-    if (pressed) canvas->scale(0.9f, 0.9f);
+    if (pressed) {
+      canvas->scale(0.9f, 0.9f);
+    }
     draw_glyph(canvas, button, maximized, ink);
     canvas->restore();
     x += kButtonWidth;
@@ -420,7 +450,9 @@ win32::LRESULT __stdcall TitleBar::procedure(
       // 让系统提供各按钮的本地化名称和可用状态，补上自绘区域的屏幕坐标。
       const auto result = win32::DefSubclassProc(hwnd, message, wparam, lparam);
       auto *info = reinterpret_cast<win32::TITLEBARINFOEX *>(lparam);
-      if (!info || info->cbSize != sizeof(*info)) return result;
+      if (!info || info->cbSize != sizeof(*info)) {
+        return result;
+      }
       const auto dpi = win32::GetDpiForWindow(hwnd);
       win32::RECT client {};
       win32::GetClientRect(hwnd, &client);
@@ -445,7 +477,9 @@ win32::LRESULT __stdcall TitleBar::procedure(
       win32::POINT point { win32::get_x_lparam(lparam), win32::get_y_lparam(lparam) };
       win32::ScreenToClient(hwnd, &point);
       const int hit = hit_test(hwnd, point, bar.left_);
-      if (hit != win32::kHtNowhere) return hit;
+      if (hit != win32::kHtNowhere) {
+        return hit;
+      }
       break;
     }
     case win32::kWmNcMouseMove: {
@@ -464,7 +498,9 @@ win32::LRESULT __stdcall TitleBar::procedure(
     case win32::kWmNcLButtonDown:
     case win32::kWmNcLButtonDblClk: {
       const int hit = static_cast<int>(wparam);
-      if (!std::ranges::contains(kButtons, hit)) break;
+      if (!std::ranges::contains(kButtons, hit)) {
+        break;
+      }
       win32::SetCapture(hwnd);
       bar.set_state(hit, hit);
       return 0;
@@ -472,13 +508,17 @@ win32::LRESULT __stdcall TitleBar::procedure(
     case win32::kWmMouseMove:
     case win32::kWmLButtonUp: {
       // 捕获后 Windows 改发客户区消息。拖出原按钮再释放时取消操作。
-      if (bar.pressed_ == win32::kHtNowhere) break;
+      if (bar.pressed_ == win32::kHtNowhere) {
+        break;
+      }
       const win32::POINT point { win32::get_x_lparam(lparam), win32::get_y_lparam(lparam) };
       const int hit = hit_test(hwnd, point, bar.left_);
       const bool inside = hit == bar.pressed_;
       if (message == win32::kWmLButtonUp) {
         win32::ReleaseCapture();
-        if (inside) invoke_button(hwnd, hit);
+        if (inside) {
+          invoke_button(hwnd, hit);
+        }
       } else {
         bar.set_state(inside ? hit : win32::kHtNowhere, bar.pressed_);
       }
