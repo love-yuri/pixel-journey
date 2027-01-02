@@ -3964,6 +3964,167 @@ void test_dsl_lazy_column() {
   require(requests == 1, "销毁列表后取消待处理请求");
 }
 
+/** 分页按即将到达的视口预取，追加内容不能改变滚动位置或重复挂载现有行。 */
+void test_lazy_column_prefetch() {
+  AnimationScope animation;
+  std::vector<Event> events;
+  InputHost root("root", events);
+  root.set_geometry(0, 0, 300, 300);
+  Property<std::vector<int>> rows;
+  const auto append = [&](int count) {
+    rows.update([&](auto &values) {
+      const auto start = values.size();
+      values.resize(start + count);
+      std::iota(values.begin() + start, values.end(), static_cast<int>(start));
+    });
+  };
+  append(30);
+  int created = 0;
+  int requests = 0;
+  ScrollArea *area = nullptr;
+  dsl::mount_into(
+    root,
+    dsl::LazyColumn(rows)
+      .ref(area)
+      .item_height(20)
+      .overscan(2)
+      .prefetch(6)
+      .key(std::identity {})
+      .item([&](const int value) {
+        ++created;
+        return dsl::Button(std::to_string(value));
+      })
+      .on_reach_end([&] {
+        ++requests;
+      })
+  );
+  area->set_geometry(0, 0, 200, 200);
+  area->update_layout();
+  dispatcher.process_pending();
+  require(created == 12 && !requests, "预取行不进入首屏挂载范围");
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -6);
+  animation.finish();
+  dispatcher.process_pending();
+  require(requests == 0 && area->scroll_offset() == 240.f, "阈值外不请求下一页");
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -1);
+  animation.advance(16);
+  dispatcher.process_pending();
+  require(requests == 1 && area->scroll_offset() < 260.f, "按滚轮目标在视口到达前发出一次预取");
+  area->layout_children();
+  dispatcher.process_pending();
+  require(requests == 1, "连续布局不重复请求");
+  const auto before = area->scroll_offset();
+  const auto old_rows = created;
+  append(20);
+  area->update_layout();
+  require(area->scroll_offset() == before && area->max_scroll() == 800.f, "新页仅扩展滚动范围");
+  require(old_rows == created, "追加视口外数据复用所有挂载行");
+  animation.finish();
+  require_near(area->scroll_offset(), 280.f, "预取返回不打断滚轮动画");
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -4);
+  animation.finish();
+  require_near(area->scroll_offset(), 440.f, "跨过上一页末尾无需再次触发滚动");
+
+  area->set_reset_key("drag");
+  root.send_mouse_event(MouseEventType::LeftPressed, 194, 10);
+  root.send_mouse_event(MouseEventType::Move, 194, 88);
+  const float held = area->scroll_offset();
+  require(held > 0.f && held < area->max_scroll(), "滚动条在拖动中");
+  append(50);
+  area->update_layout();
+  root.send_mouse_event(MouseEventType::Move, 194, 88);
+  require_near(area->scroll_offset(), held, "拖动中追加一页，指针不动时保持当前行");
+  root.send_mouse_event(MouseEventType::Move, 194, 89);
+  require(area->scroll_offset() > held && area->scroll_offset() < held + 15.f, "拖动延续当前行");
+  root.send_mouse_event(MouseEventType::Move, 194, 198);
+  root.send_mouse_event(MouseEventType::Move, 194, 45);
+  root.send_mouse_event(MouseEventType::LeftReleased, 194, 45);
+  dispatcher.process_pending();
+  require(requests == 1, "拖到末尾后立即回拉，取消尚未分发的预取");
+
+  area->set_reset_key("short");
+  rows = { 0, 1, 2, 3, 4 };
+  area->update_layout();
+  dispatcher.process_pending();
+  require(requests == 2, "不足一屏时自动补页");
+  append(5);
+  area->update_layout();
+  dispatcher.process_pending();
+  require(requests == 3, "短页追加后仍在预取范围，继续请求");
+  append(8);
+  area->update_layout();
+  dispatcher.process_pending();
+  require(requests == 3 && area->scroll_offset() == 0.f, "余量足够时停止补页");
+  root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -3);
+  animation.finish();
+  area->set_reset_key("cancel");
+  dispatcher.process_pending();
+  require(requests == 3, "离开阈值时取消尚未分发的预取");
+}
+
+/** 相同滚轮输入下，分页到达不能改变任何一帧的滚动轨迹。 */
+void test_lazy_column_continuous() {
+  const auto trace = [](const bool paged) {
+    AnimationScope animation;
+    std::vector<Event> events;
+    InputHost root("root", events);
+    root.set_geometry(0, 0, 300, 550);
+    Property<std::vector<int>> rows;
+    const auto append = [&](int count) {
+      rows.update([&](auto &values) {
+        const auto start = values.size();
+        values.resize(start + count);
+        std::iota(values.begin() + start, values.end(), static_cast<int>(start));
+      });
+    };
+    append(paged ? 25 : 75);
+    int frame = 0;
+    int response = -1;
+    int requests = 0;
+    ScrollArea *area = nullptr;
+    dsl::mount_into(
+      root,
+      dsl::LazyColumn(rows)
+        .ref(area)
+        .item_height(64)
+        .overscan(3)
+        .prefetch(12)
+        .key(std::identity {})
+        .item([](const int value) {
+          return dsl::Label(std::to_string(value));
+        })
+        .on_reach_end([&] {
+          require(response == -1, "同页只能有一个请求在途");
+          response = frame + 12; // 延迟 192 毫秒，期间继续滚动。
+          ++requests;
+        })
+    );
+    area->set_geometry(0, 0, 260, 516);
+    area->update_layout();
+    std::array<float, 176> offsets {};
+    for (auto &offset : offsets) {
+      if (frame < 160 && frame % 4 == 0) {
+        root.send_mouse_event(MouseEventType::Wheel, 20, 20, 0, -2);
+      }
+      if (response == frame) {
+        response = -1;
+        append(5);
+        area->update_layout();
+      }
+      animation.advance(16);
+      dispatcher.process_pending();
+      offset = area->scroll_offset();
+      ++frame;
+    }
+    require(requests == (paged ? 10 : 0) && rows.get().size() == 75, "按需连续追加十个短页");
+    require_near(offsets.back(), 3200.f, "连续滚轮输入无丢失");
+    return offsets;
+  };
+  const auto baseline = trace(false);
+  const auto paged = trace(true);
+  require(baseline == paged, "跨页时每帧的滚动位置与一次加载全部数据相同");
+}
+
 /** 验证嵌套视口的裁剪、命中、捕获及锚点坐标。 */
 void test_view_box() {
   std::vector<Event> events;
@@ -4388,6 +4549,8 @@ constexpr std::array kTestCases {
   TestCase { "button_appearance_binding", "动态按钮样式", test_button_appearance_binding },
   TestCase { "dsl_lists", "列表同步", test_dsl_lists },
   TestCase { "dsl_lazy_column", "虚拟列表", test_dsl_lazy_column },
+  TestCase { "lazy_column_prefetch", "虚拟列表分页预取", test_lazy_column_prefetch },
+  TestCase { "lazy_column_continuous", "虚拟列表连续滚动", test_lazy_column_continuous },
   TestCase { "dsl_overlays", "声明式浮层", test_dsl_overlays },
   TestCase { "live_path_invalidation", "分发中摘除和显式捕获取消", test_live_path_invalidation },
   TestCase { "stationary_overlay_hit", "静止指针与穿透", test_stationary_overlay_hit },

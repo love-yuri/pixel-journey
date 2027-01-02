@@ -19,6 +19,7 @@ struct ListOptions {
   bool indexed = false;                                    // 行内容是否依赖下标
   float height = 48.f;                                     // 固定行距
   std::size_t overscan = 2;                                // 两端额外挂载的行数
+  std::size_t prefetch = 0;                                // 距末尾多少行开始请求下一页
 };
 
 /** 虚拟列表只向父布局申请可分配空间，滚动范围仍由内容层的总高度决定。 */
@@ -175,11 +176,18 @@ private:
     const auto last = std::min(size, static_cast<std::size_t>(std::ceil((offset + height) / step)));
     const auto begin = first - std::min(first, options_->overscan);
     const auto end = height > 0 ? last + std::min(size - last, options_->overscan) : begin;
-    if (changed || begin != begin_ || end != end_) {
+    if (begin != begin_ || end != end_ || (changed && !same_rows(begin, end))) {
       sync_range(begin, end, changed);
       this->update_layout();
     }
-    const bool reached = size && height > 0 && last == size;
+
+    // 预取按滚轮将要到达的位置判断，不用为尚不可见的整页记录创建控件。
+    auto edge = last;
+    if (options_->prefetch && scroll_->scroll_target() > offset) {
+      const auto target = std::ceil((scroll_->scroll_target() + height) / step);
+      edge = std::min(size, static_cast<std::size_t>(target));
+    }
+    const bool reached = size && height > 0 && size - edge <= options_->prefetch;
     if (reached && !at_end_ && options_->reach_end) {
       // 分页可能立即写回数据，避开当前布局和滚动分发。
       const auto token = std::make_shared<bool>(true);
@@ -194,6 +202,25 @@ private:
       pending_.reset();
     }
     at_end_ = reached;
+  }
+
+  /** 追加的数据在挂载区外时，原有行的键和内容不变，无需重建索引和布局。 */
+  [[nodiscard]] bool same_rows(std::size_t begin, std::size_t end) const {
+    if constexpr (!std::equality_comparable<T>) {
+      return false;
+    } else {
+      if (mounted_.size() != end - begin) {
+        return false;
+      }
+      for (const auto &[row, snapshot] : mounted_) {
+        const auto i = snapshot.index;
+        const auto &value = (*values_)[i];
+        if (snapshot.value != value || this->item(options_->key(value, i)) != row) {
+          return false;
+        }
+      }
+      return true;
+    }
   }
 
   /**
@@ -262,7 +289,7 @@ private:
   components::ScrollArea *scroll_ = nullptr;  // 虚拟列表视口
   std::size_t begin_ = 0;                     // 挂载范围起点
   std::size_t end_ = 0;                       // 挂载范围终点
-  bool at_end_ = false;                       // 是否已经触底
+  bool at_end_ = false;                       // 是否已进入本页的预取范围
   std::shared_ptr<bool> pending_;             // 取消过期的分页请求
 };
 
@@ -311,6 +338,17 @@ public:
   }
 
   /**
+   * 提前触发分页，不扩大控件挂载范围。默认只在末行可见时触发。
+   * @param rows 视口下方剩余的行数阈值
+   */
+  ListNode &&prefetch(const std::size_t rows) &&
+    requires Lazy
+  {
+    options_.prefetch = rows;
+    return std::move(*this);
+  }
+
+  /**
    * 指定主键，支持成员指针与函数。
    * @param fn 提取行主键
    */
@@ -334,6 +372,7 @@ public:
     result.options_.indexed = options_.indexed;
     result.options_.height = options_.height;
     result.options_.overscan = options_.overscan;
+    result.options_.prefetch = options_.prefetch;
     return result;
   }
 
@@ -368,7 +407,7 @@ public:
   }
 
   /**
-   * 每次进入末行时请求下一页。
+   * 进入预取范围时请求下一页。短页追加后仍在范围内时会继续请求。
    * @param callback 分页回调
    */
   ListNode &&on_reach_end(std::function<void()> callback) &&

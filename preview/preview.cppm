@@ -2576,16 +2576,78 @@ private:
     const std::string &path,
     const std::shared_ptr<EffectGroup> &group
   ) {
-    auto *const host = new Widget(parent);
-    host->set_layout(new ui::layout::VBoxLayout());
-    host->set_flex(0.f);
     const auto &list = node.at("list");
+    const float item_height = static_cast<float>(list.get_number("itemHeight", 0));
     const Json source = list.at("source");
     const Json key_expr = list.at("key");
     const Json body = list.at("body");
     const std::string item_name = list.get_string("itemName", "item");
     const std::string index_name = list.get_string("indexName");
     PreviewContext *const ctx_ptr = &ctx_;
+
+    // 同正式程序共用 LazyColumn，滚动时只为视口和预加载范围创建控件及其效果。
+    struct Item {
+      std::string key;
+      std::shared_ptr<Env> row_env;
+      bool operator==(const Item &) const = default;
+    };
+
+    struct RowHost final : Widget {
+      explicit RowHost(Widget *parent) : Widget(parent) {
+        set_layout(new ui::layout::LayersLayout());
+      }
+
+      ~RowHost() override {
+        effects->clear();
+      }
+
+      std::shared_ptr<EffectGroup> effects = std::make_shared<EffectGroup>();
+    };
+
+    using Data = ui::Property<std::vector<Item>>;
+    std::shared_ptr<Data> data;
+    Widget *host;
+    if (item_height > 0.f) {
+      data = std::make_shared<Data>();
+      const auto *handler = node.at("events").find("reach-end");
+      std::function<void()> reach;
+      if (handler) {
+        reach = [ctx_ptr, expr = *handler, env] {
+          eval_expr(expr, env, *ctx_ptr);
+        };
+      }
+      auto create =
+        ui::dsl::LazyColumn(*data)
+          .item_height(item_height)
+          .overscan(static_cast<std::size_t>(list.get_number("overscan", 2)))
+          .prefetch(static_cast<std::size_t>(list.get_number("prefetch", 0)))
+          .on_reach_end(std::move(reach))
+          .key(&Item::key)
+          .item([ctx_ptr, body, path](const Item &item) -> ui::dsl::Create {
+            return [ctx_ptr, body, path, item](Widget &parent) -> Widget * {
+              auto *wrapper = new RowHost(&parent);
+              Builder inner(*ctx_ptr);
+              inner.build(
+                body,
+                item.row_env,
+                wrapper,
+                std::format("{}/row:{}", path, item.key),
+                wrapper->effects
+              );
+              return wrapper;
+            };
+          })
+          .take();
+      host = create(*parent);
+      bind_node_effect(node, env, group, [host](const WidgetSnapshot &snap) {
+        apply_common_widget(*host, snap);
+      });
+    } else {
+      host = new Widget(parent);
+      host->set_layout(new ui::layout::VBoxLayout());
+      host->set_flex(0.f);
+    }
+
     auto rows_group = ctx_.new_group();
 
     struct Row {
@@ -2600,6 +2662,7 @@ private:
        source,
        key_expr,
        body,
+       data,
        item_name,
        index_name,
        env,
@@ -2607,9 +2670,10 @@ private:
        rows_group,
        rows]() {
         const Value values = eval_expr(source, env, *ctx_ptr);
-        std::vector<Value> items;
-        if (values.kind == Value::Kind::Array) {
-          items = values.array;
+        const auto &items = values.array;
+        std::vector<Item> pending;
+        if (data) {
+          pending.reserve(items.size());
         }
         rows_group->clear();
         for (auto &row : *rows) {
@@ -2631,11 +2695,19 @@ private:
           const std::string key_text = stringify(key_value);
           if (!keys.insert(key_text).second) {
             ctx_ptr->log_error(std::format("v-for 主键重复：{}", key_text));
+            continue;
+          }
+          if (data) {
+            pending.push_back({ key_text, std::move(row_env) });
+            continue;
           }
           Builder inner(*ctx_ptr);
           Widget *const widget =
             inner.build(body, row_env, host, std::format("{}/row:{}", path, key_text), rows_group);
           rows->push_back(Row { widget });
+        }
+        if (data) {
+          data->set(std::move(pending));
         }
         if (ctx_ptr->requestRedraw) {
           ctx_ptr->requestRedraw();

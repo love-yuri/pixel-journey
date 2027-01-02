@@ -100,6 +100,11 @@ public:
     return scroll_offset_;
   }
 
+  /** 滚轮动画的纵向目标，供虚拟列表在到达目标前预取数据。 */
+  [[nodiscard]] float scroll_target() const noexcept {
+    return target_scroll_offset_;
+  }
+
   /**
    * 设置滚动方向，布局时将禁用方向的偏移归零。
    * @param axes 允许滚动的轴
@@ -240,6 +245,7 @@ private:
   bool thumb_dragging_ = false;                      // 是否正在拖动滑块
   std::optional<std::uint32_t> fade_timer_;          // 一次性淡出定时器
   std::shared_ptr<bool> fade_token_;                 // 仅当前交互对应的回调有效
+  float thumb_drag_pointer_ = 0;                     // 最近一次拖动的指针坐标
   float thumb_drag_start_ = 0;                       // 拖动起点在所选轴上的坐标
   float drag_start_scroll_ = 0;                      // 拖动起始 scroll_offset_
   static constexpr float kBarWidth = 4;              // 滚动条宽度（激活前后一致）
@@ -440,7 +446,7 @@ bool ScrollArea::on_mouse_press(const MouseButton button, const float x, const f
     return false;
   }
   thumb_dragging_ = true;
-  thumb_drag_start_ = dragging_x_ ? x : y;
+  thumb_drag_start_ = thumb_drag_pointer_ = dragging_x_ ? x : y;
   // 终止进行中的滚轮动画和滚动条动画，拖动期间滚动位置只由滑块决定
   animation_manager->cancel(this);
   drag_start_scroll_ = dragging_x_ ? offset_x_ : scroll_offset_;
@@ -476,13 +482,15 @@ bool ScrollArea::on_mouse_move(const float x, const float y) {
   const float travel =
     dragging_x_ ? track.width() - thumb.width() : track.height() - thumb.height();
   if (travel > 0.f) {
-    const float delta = ((dragging_x_ ? x : y) - thumb_drag_start_) / travel;
+    thumb_drag_pointer_ = dragging_x_ ? x : y;
+    const float delta = (thumb_drag_pointer_ - thumb_drag_start_) / travel;
     if (dragging_x_) {
       set_scroll_offset_x(drag_start_scroll_ + delta * limit_x_);
       target_x_ = offset_x_;
     } else {
-      set_scroll_offset(drag_start_scroll_ + delta * limit_y_);
-      target_scroll_offset_ = scroll_offset_;
+      // 偏移更新会同步通知预取逻辑，反向拖动时不能沿用上一帧的目标。
+      target_scroll_offset_ = std::clamp(drag_start_scroll_ + delta * limit_y_, 0.f, limit_y_);
+      set_scroll_offset(target_scroll_offset_);
     }
   }
   return true;
@@ -632,12 +640,19 @@ void ScrollArea::layout_children() {
   vertical = vertical || (allow_y && horizontal && desired.height > h - gutter);
   const float inner_w = std::max(0.f, w - (vertical ? gutter : 0.f));
   const float inner_h = std::max(0.f, h - (horizontal ? gutter : 0.f));
+  const float old_limit = dragging_x_ ? limit_x_ : limit_y_;
   limit_x_ = allow_x ? std::max(0.f, desired.width - inner_w) : 0.f;
   limit_y_ = allow_y ? std::max(0.f, desired.height - inner_h) : 0.f;
   offset_x_ = std::clamp(offset_x_, 0.f, limit_x_);
   target_x_ = std::clamp(target_x_, 0.f, limit_x_);
   scroll_offset_ = std::clamp(scroll_offset_, 0.f, limit_y_);
   target_scroll_offset_ = std::clamp(target_scroll_offset_, 0.f, limit_y_);
+
+  // 拖动期间追加一页会改变滑块行程。以当前指针和偏移为新起点，避免下一帧按旧比例跳行。
+  if (thumb_dragging_ && old_limit != (dragging_x_ ? limit_x_ : limit_y_)) {
+    thumb_drag_start_ = thumb_drag_pointer_;
+    drag_start_scroll_ = dragging_x_ ? offset_x_ : scroll_offset_;
+  }
 
   viewport_->set_geometry(
     padding_.left, 0.f, inner_w, std::max(0.f, height() - (horizontal ? gutter : 0.f))

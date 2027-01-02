@@ -197,7 +197,7 @@ dsl::ForEach(songs).key(&SongInfo::mid).item([](const SongInfo &song) {
 });
 
 dsl::LazyColumn(songs)
-  .item_height(68).overscan(4)
+  .item_height(68).overscan(4).prefetch(12)
   .key(&SongInfo::mid)
   .item([this](const SongInfo &song, std::size_t index) {
     return dsl::Component<SongItem>(static_cast<int>(index), song, false)
@@ -208,8 +208,10 @@ dsl::LazyColumn(songs)
 
 输入可以是 `std::vector<T>` 快照、对应的属性或表达式。键应唯一、稳定且可哈希。
 `ForEach` 创建全部行，按新键顺序复用和重排。`LazyColumn` 自带滚动区域，需设置高度或放在能分配高度的拉伸布局中。
-固定行高包含外边距，`overscan` 为视口两侧各自的预加载行数。进入末行时通过调度器请求一次分页。
-离开预加载范围的控件会被销毁，需持久化的选中状态等应保存在数据模型里。
+固定行高包含外边距。`overscan` 设置视口两侧各自额外挂载的行数。离开挂载范围的控件会被销毁，需持久化的选中状态等应保存在数据模型里。
+
+`prefetch` 单独控制提前多少行触发 `on_reach_end`，不会增加挂载行数。默认值为 0，末行进入视口时触发。正数还会考虑滚轮动画的目标位置。
+进入范围时通过调度器分发一次，分发前退出范围或销毁列表会取消请求。追加短页后余量仍不足时继续补页。回调应检查是否已经在加载、是否有下一页及是否需要用户手动重试。
 
 行工厂可选接收第二个参数，即从零开始的下标。数据更新时，同键且相等的行继续复用。
 若工厂使用下标，位置变化的行会重建。元素没有相等比较时，每次数据更新重建当前挂载行。
