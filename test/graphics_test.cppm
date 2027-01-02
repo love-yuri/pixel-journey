@@ -298,6 +298,28 @@ void test_shadow_slices() {
   }
 }
 
+/** CSS opacity 对整个容器合成一次，内部不透明元素应盖住宿主背景。 */
+void test_style_group_opacity() {
+  ui::style::Style style;
+  style.normal().background(0xffff0000).opacity(.5f);
+  ui::style::StyleBox host;
+  host.set_style(style);
+  auto *child = new ui::components::Border(&host);
+  child->set_background(0xff0000ff);
+  host.set_geometry(0, 0, 32, 32);
+  host.update_layout();
+  Surface surface(32, 32);
+  surface.draw([&](Canvas *c) {
+    host.render(c);
+  });
+  surface.readback();
+  auto p = surface.pixel(16, 16);
+  require(
+    surface.alpha(16, 16) >= 126 && surface.alpha(16, 16) <= 129 && (p & 0xff0000) == 0,
+    "宿主合成透明度不会遗漏子控件或透出底色"
+  );
+}
+
 /** 平移、换色与裁剪复用网格，缩放、描边或路径变化后必须重建。 */
 void test_cached_path() {
   auto path =
@@ -1238,6 +1260,7 @@ constexpr std::array kTestCases {
   TestCase { "scaled_text", test_scaled_text },
   TestCase { "image_mask", test_image_mask },
   TestCase { "shadow_slices", test_shadow_slices },
+  TestCase { "style_group_opacity", test_style_group_opacity },
   TestCase { "cached_path", test_cached_path },
   TestCase { "path_fill_and_stroke", test_path_fill_and_stroke },
   TestCase { "rotate_and_oval", test_rotate_and_oval },

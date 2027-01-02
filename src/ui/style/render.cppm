@@ -89,20 +89,26 @@ void draw_shadows(
 }
 
 /** 绘制宿主阴影与背景。 */
-void draw_host_surface(Canvas &canvas, const Rect &bounds, const VisualState &host, const float dpr) {
+void draw_host_surface(
+  Canvas &canvas,
+  const Rect &bounds,
+  const VisualState &host,
+  const float dpr,
+  const float opacity
+) {
   draw_shadows(
     canvas,
     bounds,
     host.shadows,
     host.radius,
-    host.opacity * std::clamp(host.brightness, 0.0f, 4.0f),
+    opacity * std::clamp(host.brightness, 0.0f, 4.0f),
     dpr
   );
 
   if (host.gradient != nullptr && !host.gradient->stops.empty()) {
     if (near(host.brightness, 1.0f)) {
       canvas.draw_linear_gradient(
-        bounds, host.radius, host.radius, host.gradient->angle, host.gradient->stops, host.opacity
+        bounds, host.radius, host.radius, host.gradient->angle, host.gradient->stops, opacity
       );
     } else {
       std::vector<graphics::GradientStop> stops = host.gradient->stops;
@@ -110,12 +116,12 @@ void draw_host_surface(Canvas &canvas, const Rect &bounds, const VisualState &ho
         stop.color = brighten_color(stop.color, host.brightness);
       }
       canvas.draw_linear_gradient(
-        bounds, host.radius, host.radius, host.gradient->angle, stops, host.opacity
+        bounds, host.radius, host.radius, host.gradient->angle, stops, opacity
       );
     }
   } else if (graphics::color_alpha(host.background) > 0u) {
     Paint paint;
-    paint.set_color(scale_alpha(brighten_color(host.background, host.brightness), host.opacity));
+    paint.set_color(scale_alpha(brighten_color(host.background, host.brightness), opacity));
     canvas.draw_round_rect(bounds, host.radius, host.radius, paint);
   }
 }
@@ -153,21 +159,28 @@ void draw_decoration(
     );
   } else if (graphics::color_alpha(visual.background) > 0u) {
     Paint paint;
-    paint.set_color(scale_alpha(brighten_color(visual.background, visual.brightness), visual.opacity));
+    paint.set_color(
+      scale_alpha(brighten_color(visual.background, visual.brightness), visual.opacity)
+    );
     canvas.draw_round_rect(rect, radius, radius, paint);
   }
   canvas.restore();
 }
 
 /** 绘制宿主边框，描边位于控件边界内侧。 */
-void draw_host_border(Canvas &canvas, const Rect &bounds, const VisualState &host) {
+void draw_host_border(
+  Canvas &canvas,
+  const Rect &bounds,
+  const VisualState &host,
+  const float opacity
+) {
   if (host.border_width <= 0.0f || graphics::color_alpha(host.border_color) == 0u) {
     return;
   }
   Paint paint;
   paint.set_style(graphics::PaintStyle::Stroke);
   paint.set_stroke_width(host.border_width);
-  paint.set_color(scale_alpha(brighten_color(host.border_color, host.brightness), host.opacity));
+  paint.set_color(scale_alpha(brighten_color(host.border_color, host.brightness), opacity));
   const float inset = host.border_width * 0.5f;
   canvas.draw_round_rect(
     bounds.make_inset(inset, inset),

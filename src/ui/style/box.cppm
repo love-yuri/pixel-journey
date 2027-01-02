@@ -711,10 +711,19 @@ void StyleBox::render(graphics::Canvas *const canvas) {
   const Rect bounds = Rect::make_wh(width_, height_);
   const float dpr = std::max(0.25f, canvas->total_matrix().uniform_scale());
 
-  canvas->save();
+  // CSS opacity 作用于合成后的整棵子树，避免背景与子控件重叠处重复叠加透明度。
+  // 无透明度变化时不创建离屏图层，简单叶节点直接折算颜色。
+  const bool group =
+    host.opacity < .9999f
+    && (!children_.empty() || style.before_decoration.present || style.after_decoration.present);
+  const float alpha = group ? 1.f : host.opacity;
+  const auto count = canvas->save();
   canvas->translate(x_, y_);
   detail::apply_css_transform(*canvas, bounds, host.transform);
-  detail::draw_host_surface(*canvas, bounds, host, dpr);
+  if (group) {
+    canvas->save_layer_alpha(host.opacity);
+  }
+  detail::draw_host_surface(*canvas, bounds, host, dpr, alpha);
 
   const bool clip_content = style.overflow_value;
   if (clip_content) {
@@ -740,7 +749,8 @@ void StyleBox::render(graphics::Canvas *const canvas) {
   detail::draw_decoration(
     *canvas, style.after_decoration, impl_->after_displayed, width_, height_, host.radius, dpr
   );
-  detail::draw_host_border(*canvas, bounds, host);
-  canvas->restore();
+  detail::draw_host_border(*canvas, bounds, host, alpha);
+  canvas->restore_to_count(count);
 }
+
 } // namespace yuri::ui::style
