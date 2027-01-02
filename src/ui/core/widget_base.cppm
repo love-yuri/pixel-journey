@@ -296,6 +296,19 @@ public:
   }
 
   /**
+   * 检查当前控件及祖先是否都可见，用于停止隐藏分支的刷新订阅。
+   * @return 整条父链是否可见
+   */
+  [[nodiscard]] bool visible_in_tree() const noexcept {
+    for (auto *node = this; node; node = node->parent_) {
+      if (!node->visible()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
    * 条件容器隐藏分支，保留控件自身的可见性绑定。
    * @param value 是否从布局和命中测试中排除
    */

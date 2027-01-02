@@ -18,6 +18,7 @@ module;
 export module yuri.platform.android;
 
 import std;
+import yuri.core;
 import yuri.platform;
 
 export namespace yuri::platform::android {
@@ -31,6 +32,15 @@ void set_application(void *application) noexcept;
 
 /** 在手势转为鼠标或滚轮之前允许宿主接管触摸，偏移量为内容区域的物理像素原点。 */
 inline std::function<bool(const AInputEvent *, int, int)> touch_filter;
+
+/** 原生事件线程上的显示刷新信号，时间戳为单调时钟纳秒。 */
+inline Signal<std::int64_t> vsync;
+
+/**
+ * 与窗口提交共享下一次显示刷新，无需为等待刷新而提交空帧。
+ * @return 当前线程是否有可用的 Choreographer
+ */
+[[nodiscard]] bool request_vsync();
 
 /**
  * 连接 Android 平台。
@@ -353,6 +363,9 @@ public:
    */
   void request_frame(AndroidWindow &window);
 
+  /** 合并同一轮窗口提交和内容采样的刷新请求。 */
+  bool post_vsync();
+
   /**
    * 窗口销毁时清除登记的主窗口指针。
    * @param window 正在销毁的窗口
@@ -403,11 +416,12 @@ private:
   /** 向仍在等待本次刷新信号的窗口投递 FramePresented。 */
   bool deliver_frame();
 
-  android_app *app_ = nullptr;                  // Android 应用对象
-  AndroidWindow *primary_ = nullptr;            // Activity 主窗口
-  AChoreographer *choreographer_ = nullptr;     // 绑定到当前原生线程的 Looper
-  AndroidWindow *pending_frame_ = nullptr;      // 等待刷新信号的唯一窗口
-  bool destroy_requested_ = false;              // 是否已收到销毁命令
+  android_app *app_ = nullptr;              // Android 应用对象
+  AndroidWindow *primary_ = nullptr;        // Activity 主窗口
+  AChoreographer *choreographer_ = nullptr; // 绑定到当前原生线程的 Looper
+  AndroidWindow *pending_frame_ = nullptr;  // 等待刷新信号的唯一窗口
+  bool vsync_posted_ = false;               // 已在原生 Looper 登记刷新回调
+  bool destroy_requested_ = false;          // 是否已收到销毁命令
 };
 
 AndroidWindow::AndroidWindow(
@@ -935,20 +949,42 @@ AndroidDisplay::create_window(const WindowDesc &desc, WindowHandler &handler) {
 }
 
 void AndroidDisplay::request_frame(AndroidWindow &window) {
-  if (pending_frame_) return;
+  if (pending_frame_) {
+    return;
+  }
   pending_frame_ = &window;
-  if (!choreographer_) return;
+  post_vsync();
+}
+
+bool AndroidDisplay::post_vsync() {
+  if (!choreographer_) {
+    return false;
+  }
+  if (std::exchange(vsync_posted_, true)) {
+    return true;
+  }
   // 回调仅在原生线程轮询 Looper 时触发。通过胶水对象查找仍存活的显示连接。
   AChoreographer_postFrameCallback64(
     choreographer_,
-    [](std::int64_t, void *data) {
+    [](const std::int64_t time_ns, void *const data) {
       auto *const app = static_cast<android_app *>(data);
       if (auto *const display = static_cast<AndroidDisplay *>(app->userData)) {
+        display->vsync_posted_ = false;
         display->deliver_frame();
+        if (display->primary_ && display->primary_->is_ready() && !display->destroy_requested_) {
+          vsync.emit(time_ns);
+        }
       }
     },
     app_
   );
+  return true;
+}
+
+bool request_vsync() {
+  auto *const display =
+    registered_app ? static_cast<AndroidDisplay *>(registered_app->userData) : nullptr;
+  return display && display->post_vsync();
 }
 
 void AndroidDisplay::remove_window(AndroidWindow &window) noexcept {
