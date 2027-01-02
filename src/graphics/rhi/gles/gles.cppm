@@ -2,7 +2,7 @@ module;
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
-#include <GLES3/gl3.h>
+#include <GLES3/gl31.h>
 #include <GLES2/gl2ext.h>
 #include <android/log.h>
 #include <android/native_window.h>
@@ -172,11 +172,12 @@ private:
   void bind(const Target &target);
 
   /**
-   * 使用实例偏移重定位属性，兼容没有 baseInstance 的 ES 3.0。
+   * 只更新实例缓冲及起始偏移，复用 VAO 的属性布局。
    * @param buffer 实例缓冲
    * @param first 首个实例
    * @param count 实例数量
    * @param texture 采样纹理
+   * @param external 是否采样外部纹理
    */
   void quads(GLuint buffer, GLuint first, GLsizei count, GLuint texture, bool external = false);
 
@@ -225,19 +226,30 @@ Renderer::Renderer() {
   glGenBuffers(3, buffers_);
   glGenVertexArrays(2, vaos_);
   glBindVertexArray(vaos_[0]);
+  // 位置、裁剪和 UV 用浮点格式，标志和颜色必须保留整数属性。
+  for (GLuint i = 0; i < 3; ++i) {
+    glVertexAttribFormat(i, 4, GL_FLOAT, GL_FALSE, i * 16);
+  }
+  glVertexAttribIFormat(3, 4, GL_UNSIGNED_INT, 48);
   for (GLuint i = 0; i < 4; ++i) {
     glEnableVertexAttribArray(i);
-    glVertexAttribDivisor(i, 1);
+    glVertexAttribBinding(i, 0);
   }
+  glVertexBindingDivisor(0, 1);
   glBindVertexArray(vaos_[1]);
-  glBindBuffer(GL_ARRAY_BUFFER, buffers_[1]);
-  for (GLuint i = 0; i < 5; ++i) glEnableVertexAttribArray(i);
-  constexpr GLsizei kStride = sizeof(PathVertex);
-  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, kStride, nullptr);
-  glVertexAttribIPointer(1, 1, GL_UNSIGNED_INT, kStride, reinterpret_cast<void *>(8));
-  glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, kStride, reinterpret_cast<void *>(12));
-  glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, kStride, reinterpret_cast<void *>(28));
-  glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, kStride, reinterpret_cast<void *>(44));
+  glBindVertexBuffer(0, buffers_[1], 0, sizeof(PathVertex));
+  glVertexAttribFormat(0, 2, GL_FLOAT, GL_FALSE, 0);
+  glVertexAttribIFormat(1, 1, GL_UNSIGNED_INT, 8);
+  glVertexAttribFormat(2, 4, GL_FLOAT, GL_FALSE, 12);
+  glVertexAttribFormat(3, 4, GL_FLOAT, GL_FALSE, 28);
+  glVertexAttribFormat(4, 1, GL_FLOAT, GL_FALSE, 44);
+  for (GLuint i = 0; i < 5; ++i) {
+    glEnableVertexAttribArray(i);
+    glVertexAttribBinding(i, 0);
+  }
+  if (const auto error = glGetError(); error != GL_NO_ERROR) {
+    throw std::runtime_error(std::format("GLES 3.1 顶点布局初始化失败，GL 错误 {:#x}", error));
+  }
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glEnable(GL_BLEND);
   glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -332,14 +344,7 @@ void Renderer::quads(
 ) {
   glUseProgram(external ? external_ : quad_);
   glBindVertexArray(vaos_[0]);
-  glBindBuffer(GL_ARRAY_BUFFER, buffer);
-  constexpr GLsizei kStride = sizeof(QuadInstance);
-  const std::uintptr_t base = first * kStride;
-  for (GLuint i = 0; i < 3; ++i)
-    glVertexAttribPointer(
-      i, 4, GL_FLOAT, GL_FALSE, kStride, reinterpret_cast<void *>(base + i * 16)
-    );
-  glVertexAttribIPointer(3, 4, GL_UNSIGNED_INT, kStride, reinterpret_cast<void *>(base + 48));
+  glBindVertexBuffer(0, buffer, first * sizeof(QuadInstance), sizeof(QuadInstance));
   glBindTexture(external ? GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D, texture);
   glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, count);
   ++counters_.texture_switches;
@@ -539,7 +544,7 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
 struct Context {
   EGLDisplay display = EGL_NO_DISPLAY; // EGL 显示连接
   EGLConfig config {};                 // RGBA8 表面格式
-  EGLContext context = EGL_NO_CONTEXT; // ES 3.0 上下文
+  EGLContext context = EGL_NO_CONTEXT; // ES 3.1 及以上的上下文
   EGLSurface pbuffer = EGL_NO_SURFACE; // 无窗口时的离屏表面
   std::unique_ptr<Renderer> renderer;  // GPU 资源
   std::string adapter;                 // 驱动名称
@@ -565,11 +570,14 @@ struct Context {
       EGL_NONE
     };
     EGLint count = 0;
-    if (!eglChooseConfig(display, kConfig, &config, 1, &count) || !count)
-      throw std::runtime_error("未找到 GLES 3.0 RGBA8 配置");
+    if (!eglChooseConfig(display, kConfig, &config, 1, &count) || !count) {
+      throw std::runtime_error("未找到 GLES 3.1 RGBA8 配置");
+    }
     constexpr EGLint kSize[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
     pbuffer = eglCreatePbufferSurface(display, config, kSize);
-    if (!pbuffer || !activate(pbuffer)) throw std::runtime_error("无法创建 GLES 3.0 上下文");
+    if (!pbuffer || !activate(pbuffer)) {
+      throw std::runtime_error("无法创建 GLES 3.1 上下文");
+    }
     detach();
   }
 
@@ -593,20 +601,36 @@ struct Context {
    */
   bool activate(EGLSurface surface) {
     if (!context) {
-      constexpr EGLint kAttrs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+      constexpr EGLint kAttrs[] = {
+        EGL_CONTEXT_MAJOR_VERSION_KHR, 3, EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_NONE
+      };
       context = eglCreateContext(display, config, EGL_NO_CONTEXT, kAttrs);
-      if (!context) return false;
+      if (!context) {
+        __android_log_print(
+          ANDROID_LOG_ERROR, "YuriGLES", "eglCreateContext ES 3.1: 0x%x", eglGetError()
+        );
+        return false;
+      }
       ++generation;
     }
     if (eglGetCurrentContext() != context || eglGetCurrentSurface(EGL_DRAW) != surface) {
       if (!eglMakeCurrent(display, surface, surface, context)) {
         const auto error = eglGetError();
         __android_log_print(ANDROID_LOG_ERROR, "YuriGLES", "eglMakeCurrent: 0x%x", error);
-        if (error == EGL_CONTEXT_LOST) reset();
+        if (error == EGL_CONTEXT_LOST) {
+          reset();
+        }
         return false;
       }
     }
     if (!renderer) {
+      // 初次创建和上下文丢失重建时都校验实际版本，防止驱动忽略次版本请求。
+      GLint major = 0, minor = 0;
+      glGetIntegerv(GL_MAJOR_VERSION, &major);
+      glGetIntegerv(GL_MINOR_VERSION, &minor);
+      if (major < 3 || (major == 3 && minor < 1)) {
+        throw std::runtime_error(std::format("需要 GLES 3.1 或以上，当前为 {}.{}", major, minor));
+      }
       adapter = reinterpret_cast<const char *>(glGetString(GL_RENDERER));
       __android_log_print(
         ANDROID_LOG_INFO,
@@ -854,7 +878,7 @@ private:
   Canvas canvas_;                // 复用的画布
 };
 
-/** Android OpenGL ES 3.0 渲染设备。 */
+/** Android OpenGL ES 3.1 渲染设备。 */
 class Device final : public RenderDevice {
 public:
   Device() {
@@ -891,7 +915,7 @@ private:
   std::shared_ptr<Context> ctx_ = std::make_shared<Context>(); // 窗口和离屏目标共享同一个上下文
 };
 
-/** 创建 Android OpenGL ES 3.0 渲染设备。 */
+/** 创建 Android OpenGL ES 3.1 渲染设备。 */
 export std::unique_ptr<RenderDevice> create_gles_device() {
   return std::make_unique<Device>();
 }

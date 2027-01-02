@@ -18,7 +18,7 @@ using platform::NativeWindowHandle;
 enum class BackendType : std::uint8_t {
   Vulkan,     // Vulkan 1.3/1.4 图形后端
   Direct3D11, // Direct3D 11 图形后端
-  OpenGLES3,  // Android EGL / OpenGL ES 3.0
+  OpenGLES3,  // Android EGL / OpenGL ES 3.1 及以上
 };
 
 /** 交换链呈现模式（映射 Vulkan PresentModeKHR 与 DXGI SyncInterval/Tearing）。 */

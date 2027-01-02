@@ -1,7 +1,8 @@
-// GLES 3.0 的离屏场景。对象只属于一个 EGL 上下文，不跨 generation 删除旧句柄。
+// GLES 3.1 的离屏场景。对象只属于一个 EGL 上下文，不跨 generation 删除旧句柄。
 module;
-#include <GLES3/gl3.h>
+#include <GLES3/gl31.h>
 #include <android/log.h>
+#include <cstddef>
 export module yuri.graphics.rhi.gles:scene_pass;
 
 import std;
@@ -103,9 +104,69 @@ class ScenePass {
     }
   };
 
+  /** 无贴图四边形只需位置、着色模型与非预乘颜色，保留浮点透明度。 */
+  struct FlatVertex {
+    scene::Vec3 position;
+    float mode;
+    scene::Vec4 color;
+  };
+
+  static_assert(sizeof(FlatVertex) == 32);
+
+  /** 保存该 VAO 实际持有的缓冲内容，缩短绘制区间时保留仍然有效的尾部。 */
+  struct QuadStream {
+    std::vector<FlatVertex> vertices; // 与 GPU 存储等长的镜像
+    std::size_t indices = 0;          // 已上传的四边形索引前缀长度
+    bool transparent = false;         // 分开回收道路和半透明轨迹
+
+    /**
+     * 只写回变化区间。绑定 VAO 时已恢复对应的索引缓冲。
+     * @param vb 当前顶点缓冲
+     * @param mesh 使用固定拓扑的四边形
+     * @return 实际上传的字节数
+     */
+    std::size_t upload(const GLuint vb, const scene::Mesh &mesh) {
+      std::size_t bytes = 0;
+      if (mesh.indices.size() > indices) {
+        indices = mesh.indices.size();
+        bytes = indices * sizeof(std::uint32_t);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, bytes, mesh.indices.data(), GL_STATIC_DRAW);
+      }
+      const auto count = mesh.vertices.size();
+      const bool grow = count > vertices.size();
+      if (grow) {
+        vertices.resize(count);
+      }
+      std::size_t begin = count, end = 0;
+      for (std::size_t i = 0; i < count; ++i) {
+        const auto &v = mesh.vertices[i];
+        const FlatVertex next { v.position, v.surface.w, v.color };
+        if (!grow && std::memcmp(&vertices[i], &next, sizeof(next)) == 0) {
+          continue;
+        }
+        vertices[i] = next;
+        begin = std::min(begin, i);
+        end = i + 1;
+      }
+      if (!end) {
+        return bytes;
+      }
+      glBindBuffer(GL_ARRAY_BUFFER, vb);
+      const auto size = (end - begin) * sizeof(FlatVertex);
+      if (end - begin == vertices.size()) {
+        // 整段替换时让驱动重命名存储，避免等待上一帧的绘制完成。
+        glBufferData(GL_ARRAY_BUFFER, size, vertices.data(), GL_STREAM_DRAW);
+      } else {
+        glBufferSubData(GL_ARRAY_BUFFER, begin * sizeof(FlatVertex), size, vertices.data() + begin);
+      }
+      return bytes + size;
+    }
+  };
+
   struct Geometry {
     std::weak_ptr<const scene::Mesh> owner;
     GLuint vao = 0, vb = 0, ib = 0;
+    std::optional<QuadStream> stream; // 普通模型不保留 CPU 副本
 
     void release() {
       glDeleteVertexArrays(1, &vao);
@@ -117,7 +178,9 @@ class ScenePass {
   std::vector<Target> slots_;
   std::unordered_map<const DrawBatch *, GLuint> views_;
   std::unordered_map<const scene::Mesh *, Geometry> meshes_;
+  std::vector<Geometry> spare_; // 同一上下文内回收的动态网格对象
   scene::Prepared work_;
+  std::vector<scene::Instance> uploaded_; // 实例缓冲中的实际内容，按本上下文共享的缓冲比较
   GLuint program_ = 0, instances_ = 0;
   GLint uniforms_ = -1, max_samples_ = 1, max_size_ = 1;
 
@@ -139,50 +202,67 @@ class ScenePass {
     auto [it, fresh] = meshes_.try_emplace(mesh.get());
     auto &g = it->second;
     if (fresh) {
-      g.owner = mesh;
-      glGenVertexArrays(1, &g.vao);
-      glBindVertexArray(g.vao);
-      glGenBuffers(1, &g.vb);
-      glGenBuffers(1, &g.ib);
-      const auto vb = mesh->vertices.size() * sizeof(scene::Vertex);
-      const auto ib = mesh->indices.size() * sizeof(std::uint32_t);
-      glBindBuffer(GL_ARRAY_BUFFER, g.vb);
-      glBufferData(GL_ARRAY_BUFFER, vb, mesh->vertices.data(), GL_STATIC_DRAW);
-      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ib);
-      glBufferData(GL_ELEMENT_ARRAY_BUFFER, ib, mesh->indices.data(), GL_STATIC_DRAW);
-      work_.stats.upload_bytes += vb + ib;
-      for (unsigned i = 0; i < 10; ++i) {
-        glEnableVertexAttribArray(i);
+      const auto spare = std::ranges::find_if(spare_, [&](const Geometry &item) {
+        return item.stream.has_value() == mesh->flat_quads
+               && (!item.stream || item.stream->transparent == mesh->transparent);
+      });
+      if (spare != spare_.end()) {
+        g = std::move(*spare);
+        spare_.erase(spare);
       }
-      constexpr unsigned sizes[] { 3, 3, 4, 4, 2 };
-      constexpr std::uintptr_t offsets[] { 0, 12, 24, 40, 56 };
-      for (unsigned i = 0; i < 5; ++i) {
-        glVertexAttribPointer(
-          i,
-          sizes[i],
-          GL_FLOAT,
-          GL_FALSE,
-          sizeof(scene::Vertex),
-          reinterpret_cast<const void *>(offsets[i])
-        );
-        glVertexAttribDivisor(i + 5, 1);
+      const bool create = !g.vao;
+      g.owner = mesh;
+      if (create) {
+        glGenVertexArrays(1, &g.vao);
+        glGenBuffers(1, &g.vb);
+        glGenBuffers(1, &g.ib);
+      }
+      glBindVertexArray(g.vao);
+      if (create) {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ib);
+        // 顶点和实例各占一个绑定点，切换实例批次时不必重设顶点格式。
+        const auto attribute = [](const GLuint index, const GLint size, const GLuint offset) {
+          glEnableVertexAttribArray(index);
+          glVertexAttribFormat(index, size, GL_FLOAT, GL_FALSE, offset);
+          glVertexAttribBinding(index, 0);
+        };
+        if (mesh->flat_quads) {
+          g.stream.emplace().transparent = mesh->transparent;
+          glBindVertexBuffer(0, g.vb, 0, sizeof(FlatVertex));
+          attribute(0, 3, 0);
+          attribute(2, 4, offsetof(FlatVertex, color));
+          // unlit 与 ground 只读取 surface.w，前三个分量直接与位置共享。
+          attribute(3, 4, 0);
+        } else {
+          glBindVertexBuffer(0, g.vb, 0, sizeof(scene::Vertex));
+          attribute(0, 3, 0);
+          attribute(1, 3, 12);
+          attribute(2, 4, 24);
+          attribute(3, 4, 40);
+          attribute(4, 2, 56);
+        }
+        for (unsigned i = 0; i < 5; ++i) {
+          glEnableVertexAttribArray(i + 5);
+          glVertexAttribFormat(i + 5, 4, GL_FLOAT, GL_FALSE, 16 * i);
+          glVertexAttribBinding(i + 5, 1);
+        }
+        glVertexBindingDivisor(1, 1);
+      }
+      if (g.stream) {
+        work_.stats.upload_bytes += g.stream->upload(g.vb, *mesh);
+      } else {
+        const auto vb = mesh->vertices.size() * sizeof(scene::Vertex);
+        const auto ib = mesh->indices.size() * sizeof(std::uint32_t);
+        const auto usage = create ? GL_STATIC_DRAW : GL_STREAM_DRAW;
+        glBindBuffer(GL_ARRAY_BUFFER, g.vb);
+        glBufferData(GL_ARRAY_BUFFER, vb, mesh->vertices.data(), usage);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, ib, mesh->indices.data(), usage);
+        work_.stats.upload_bytes += vb + ib;
       }
     } else {
       glBindVertexArray(g.vao);
     }
-    // ES 3.0 没有 baseInstance，以属性地址指向本次合批的第一个实例。
-    glBindBuffer(GL_ARRAY_BUFFER, instances_);
-    for (unsigned i = 0; i < 5; ++i) {
-      const std::uintptr_t offset = first * sizeof(scene::Instance) + 16 * i;
-      glVertexAttribPointer(
-        i + 5,
-        4,
-        GL_FLOAT,
-        GL_FALSE,
-        sizeof(scene::Instance),
-        reinterpret_cast<const void *>(offset)
-      );
-    }
+    glBindVertexBuffer(1, instances_, first * sizeof(scene::Instance), sizeof(scene::Instance));
   }
 
   template <typename Lookup>
@@ -201,19 +281,19 @@ class ScenePass {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glUseProgram(program_);
     glUniform4fv(uniforms_, 8, &work_.params.eye.x);
-    glBindBuffer(GL_ARRAY_BUFFER, instances_);
-    if (!work_.instances.empty()) {
-      glBufferData(
-        GL_ARRAY_BUFFER,
-        work_.instances.size() * sizeof(scene::Instance),
-        work_.instances.data(),
-        GL_STREAM_DRAW
-      );
+    const auto data = std::as_bytes(std::span(work_.instances));
+    if (std::ranges::equal(data, std::as_bytes(std::span(uploaded_)))) {
+      work_.stats.upload_bytes -= data.size();
+    } else if (!data.empty()) {
+      glBindBuffer(GL_ARRAY_BUFFER, instances_);
+      glBufferData(GL_ARRAY_BUFFER, data.size(), data.data(), GL_STREAM_DRAW);
+      uploaded_.swap(work_.instances);
     }
     glActiveTexture(GL_TEXTURE0);
     glDisable(GL_BLEND);
     std::size_t first = 0;
     bool blend = false;
+    std::optional<GLuint> bound;
     for (const auto *g : work_.order) {
       if (g->blend && !blend) {
         blend = true;
@@ -222,7 +302,11 @@ class ScenePass {
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
       }
       const auto &m = g->mesh;
-      glBindTexture(GL_TEXTURE_2D, m->base_color ? lookup(m->base_color) : 0);
+      const GLuint texture = m->base_color ? lookup(m->base_color) : 0;
+      if (bound != texture) {
+        glBindTexture(GL_TEXTURE_2D, texture);
+        bound = texture;
+      }
       bind(m, first);
       if (g->blend && m->single_layer) {
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
@@ -273,7 +357,7 @@ public:
     views_.clear();
     for (auto it = meshes_.begin(); it != meshes_.end();) {
       if (it->second.owner.expired()) {
-        it->second.release();
+        spare_.push_back(std::move(it->second));
         it = meshes_.erase(it);
       } else {
         ++it;
@@ -303,6 +387,11 @@ public:
       }
       views_.emplace(&batch, t.texture);
     }
+    // 只复用本次提交需要的对象，离开场景后不囤积模型和道路缓冲。
+    for (auto &geometry : spare_) {
+      geometry.release();
+    }
+    spare_.clear();
     while (slots_.size() > used) {
       slots_.back().release();
       slots_.pop_back();

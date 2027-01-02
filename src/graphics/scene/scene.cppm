@@ -8,10 +8,16 @@ export namespace yuri::graphics::scene {
 
 struct Vec2 {
   float x = 0, y = 0;
+
+  /** 按分量精确比较投影中心。 */
+  constexpr bool operator==(const Vec2 &) const = default;
 };
 
 struct Vec3 {
   float x = 0, y = 0, z = 0;
+
+  /** 按分量精确比较位置和方向。 */
+  constexpr bool operator==(const Vec3 &) const = default;
 
   constexpr Vec3 operator+(Vec3 b) const {
     return { x + b.x, y + b.y, z + b.z };
@@ -98,6 +104,8 @@ struct Mesh {
   bool transparent = false;
   float alpha_cutoff = 0;
   bool single_layer = false; // 整体淡出的实心网格仅混合最近一层
+  // 动态无贴图四边形，每组四点按 012、023 索引，整组只用 unlit 或 ground。
+  bool flat_quads = false;
 };
 
 using MeshPtr = std::shared_ptr<const Mesh>;
@@ -110,6 +118,9 @@ struct Camera {
   float near_z = .12f;
   float far_z = 450.f;
   Vec2 center { .5f, .5f }; // 归一化投影中心，左上角为原点
+
+  /** 所有视图和投影参数都相同才允许复用画面。 */
+  constexpr bool operator==(const Camera &) const = default;
 };
 
 struct Light {

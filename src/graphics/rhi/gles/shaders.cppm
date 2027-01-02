@@ -1,9 +1,9 @@
-// 复用 Vulkan 后端的图元布局和覆盖率算法，使用 ES 3.0 的普通 uniform 与顶点编号。
+// 复用 Vulkan 后端的图元布局和覆盖率算法，使用 GLSL ES 3.10。
 export module yuri.graphics.rhi.gles:shaders;
 
 namespace yuri::graphics::rhi::gles::shaders {
 
-constexpr char kSceneVertGlsl[] = R"glsl(#version 300 es
+constexpr char kSceneVertGlsl[] = R"glsl(#version 310 es
 precision highp float;
 uniform vec4 u[8];
 layout(location=0) in vec3 pos;
@@ -28,9 +28,14 @@ void main() {
   vec4 clipPos = vec4(dot(v,u[1].xyz)*u[1].w + z*u[4].x,
                           dot(v,u[2].xyz)*u[2].w + z*u[4].y, z*u[4].z+u[4].w,z);
   v_world = p;
-  v_norm = normalize(ax.xyz*(normal.x/max(dot(ax.xyz,ax.xyz),0.000001))
-                   + ay.xyz*(normal.y/max(dot(ay.xyz,ay.xyz),0.000001))
-                   + az.xyz*(normal.z/max(dot(az.xyz,az.xyz),0.000001)));
+  // 精简的四边形流不提供法线，也不参与光照。
+  if (surface.w == 1.0 || surface.w == 3.0) {
+    v_norm = vec3(0.0,1.0,0.0);
+  } else {
+    v_norm = normalize(ax.xyz*(normal.x/max(dot(ax.xyz,ax.xyz),0.000001))
+                     + ay.xyz*(normal.y/max(dot(ay.xyz,ay.xyz),0.000001))
+                     + az.xyz*(normal.z/max(dot(az.xyz,az.xyz),0.000001)));
+  }
   v_col = color * tint;
   v_surf = surface;
   v_tex = vec3(uv,channels.w);
@@ -41,7 +46,7 @@ void main() {
 }
 )glsl";
 
-constexpr char kSceneFragGlsl[] = R"glsl(#version 300 es
+constexpr char kSceneFragGlsl[] = R"glsl(#version 310 es
 precision highp float;
 uniform vec4 u[8];
 uniform highp sampler2D baseColor;
@@ -117,7 +122,7 @@ void main() {
 }
 )glsl";
 
-constexpr char kQuadVertGlsl[] = R"glsl(#version 300 es
+constexpr char kQuadVertGlsl[] = R"glsl(#version 310 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -262,7 +267,7 @@ void main() {
 }
 )glsl";
 
-constexpr char kQuadFragGlsl[] = R"glsl(#version 300 es
+constexpr char kQuadFragGlsl[] = R"glsl(#version 310 es
 #ifdef EXTERNAL_IMAGE
 #extension GL_OES_EGL_image_external_essl3 : require
 #endif
@@ -465,7 +470,7 @@ void main() {
 }
 )glsl";
 
-constexpr char kMeshVertGlsl[] = R"glsl(#version 300 es
+constexpr char kMeshVertGlsl[] = R"glsl(#version 310 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -500,7 +505,7 @@ void main() {
 }
 )glsl";
 
-constexpr char kMeshFragGlsl[] = R"glsl(#version 300 es
+constexpr char kMeshFragGlsl[] = R"glsl(#version 310 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -555,7 +560,7 @@ void main() {
 }
 )glsl";
 
-constexpr char kBlurVertGlsl[] = R"glsl(#version 300 es
+constexpr char kBlurVertGlsl[] = R"glsl(#version 310 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
@@ -569,7 +574,7 @@ void main() {
 }
 )glsl";
 
-constexpr char kBlurFragGlsl[] = R"glsl(#version 300 es
+constexpr char kBlurFragGlsl[] = R"glsl(#version 310 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
