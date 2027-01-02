@@ -281,6 +281,7 @@ private:
     ClipCornerRadii clip_radii {};      // 设备像素空间四角圆角裁剪半径（0 表示直角）
     float opacity = 1.0f;               // 累计图层不透明度
     bool layer_open = false;            // 本层是否打开了需要合成回去的离屏图层
+    bool first_layer = false;           // 图层之前只有窗口清屏色
   };
 
   /** 写入一个图元实例的公共裁剪信息。 */
@@ -530,7 +531,7 @@ inline void Canvas::restore() {
     return;
   }
   if (current_.layer_open) {
-    draw_list_.push_end_layer();
+    draw_list_.push_end_layer(current_.first_layer);
   }
   current_ = state_stack_.back();
   state_stack_.pop_back();
@@ -574,6 +575,7 @@ int Canvas::save_layer(const Rect *const bounds, const Paint *const paint) {
   }
   // 图层范围与合成裁剪都取当前裁剪矩形，其内容已被裁剪到这个范围内
   const float clip_radius = max_clip_radius();
+  current_.first_layer = draw_list_.batches().empty();
   draw_list_.push_begin_layer(
     current_.clip_rect,
     current_.clip_rect,

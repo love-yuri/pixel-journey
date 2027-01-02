@@ -683,6 +683,61 @@ void test_texture_snapshot() {
   );
 }
 
+/** 全屏首层可省去离屏透明度合成，其他情况保留正常的图层语义。 */
+void test_root_fade() {
+  Surface surface(90, 48);
+  auto draw = [](Canvas *c) {
+    c->save_layer_alpha(.5f);
+    Paint p;
+    p.set_color(colors::red);
+    c->draw_rect(Rect::make_xywh(0, 0, 50, 40), p);
+    c->save();
+    c->translate(24, 0);
+    p.set_color(colors::blue);
+    c->draw_rect(Rect::make_xywh(0, 0, 48, 40), p);
+    c->restore();
+    c->restore();
+  };
+  auto layered = [](Canvas *c) {
+    return std::ranges::contains(c->draw_list().batches(), BatchKind::BeginLayer, &DrawBatch::kind);
+  };
+  surface.draw(
+    [&](Canvas *c) {
+      draw(c);
+      require(!layered(c), "纯色窗口首个全屏淡入不分配离屏图层");
+    },
+    colors::white
+  );
+  surface.readback();
+  auto center = surface.pixel(33, 22);
+  require(
+    center == surface.pixel(60, 22) && (center & 255) == 255 && ((center >> 16) & 255) >= 126
+      && ((center >> 16) & 255) <= 129 && surface.pixel(85, 43) == colors::white,
+    "重叠处只淡入一次，不会透出下层红色"
+  );
+  surface.draw([&](Canvas *c) {
+    draw(c);
+    require(layered(c), "透明窗口保留图层合成");
+  });
+  surface.draw(
+    [&](Canvas *c) {
+      c->save_layer_alpha(.5f);
+      c->erase_round_rect(Rect::make_wh(18, 18), 3);
+      c->restore();
+      require(layered(c), "含擦除的批次保留原图层");
+    },
+    colors::white
+  );
+  surface.draw(
+    [&](Canvas *c) {
+      c->clip_rect(Rect::make_wh(72, 32));
+      draw(c);
+      require(layered(c), "局部裁剪保留图层");
+    },
+    colors::white
+  );
+}
+
 /**
  * 验证不透明清屏下图层之前的内容仍然保留。真实窗口的背景色不透明；图层若跟着用它清屏，
  * 合成时就会把图层范围内之前画好的内容整片盖掉。
@@ -1271,6 +1326,7 @@ constexpr std::array kTestCases {
   TestCase { "blur_layer_sequence", test_blur_layer_sequence },
   TestCase { "alpha_layer", test_alpha_layer },
   TestCase { "texture_snapshot", test_texture_snapshot },
+  TestCase { "root_fade", test_root_fade },
   TestCase { "layer_over_opaque_clear", test_layer_over_opaque_clear },
   TestCase { "quads_after_mesh", test_quads_after_mesh },
   TestCase { "nested_alpha_layer", test_nested_alpha_layer },

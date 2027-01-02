@@ -352,7 +352,31 @@ public:
   }
 
   /** 结束最近开始的离屏图层。 */
-  void push_end_layer() {
+  void push_end_layer(const bool first_layer = false) {
+    // 在不透明实色窗口上，整页先绘制再覆盖 1-alpha 的底色，与独立图层淡入等价。
+    // 前面有内容、局部裁剪、模糊、擦除或透明窗口时保留原合成路径。
+    if (first_layer && has_clear_ && color_alpha(clear_color_) == 255u && !batches_.empty()) {
+      const auto &layer = batches_.front();
+      const auto &b = layer.bounds;
+      if (
+        layer.kind == BatchKind::BeginLayer && layer.sigma == 0.f && layer.clip_radius == 0.f
+        && b.left == 0.f && b.top == 0.f && b.right == viewport_width_
+        && b.bottom == viewport_height_ && layer.clip == b
+        && !std::ranges::contains(batches_, BatchKind::Erase, &DrawBatch::kind)
+      ) {
+        const auto color = with_alpha_f(clear_color_, 1.f - layer.alpha);
+        batches_.erase(batches_.begin());
+        if (!batches_.empty() && color_alpha(color)) {
+          push_quad(
+            QuadInstance { .bounds = { -1.f, -1.f, viewport_width_ + 1.f, viewport_height_ + 1.f },
+                           .clip_rect = { 0.f, 0.f, viewport_width_, viewport_height_ },
+                           .color = color,
+                           .type_clip = pack_type_clip(PrimitiveType::FilledRect, 0.f) }
+          );
+        }
+        return;
+      }
+    }
     batches_.push_back(DrawBatch { .kind = BatchKind::EndLayer });
   }
 

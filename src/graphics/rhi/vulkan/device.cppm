@@ -277,6 +277,14 @@ private:
   /** 对图层颜色纹理做两次可分离高斯模糊，结果写回颜色纹理。 */
   void record_blur(vk::CommandBuffer cmd, LayerSlot &slot, float sigma);
 
+  /** 透明度合成仅用颜色目标，模糊时再按需创建中间纹理。 */
+  void init_layer_target(
+    vk::CommandBuffer cmd,
+    LayerTarget &target,
+    std::uint32_t texture_width,
+    std::uint32_t texture_height
+  );
+
   /** 回收所属图像已被销毁的图片纹理。 */
   void prune_image_textures() noexcept;
 
@@ -1119,36 +1127,43 @@ LayerSlot &VulkanDeviceCore::acquire_layer_slot(
   slot.height = texture_height;
   slot.used_this_frame = true;
 
-  auto &dev = ctx_->logic_device;
-  for (LayerTarget *const target : { &slot.color, &slot.temp }) {
-    ++counters_.texture_creations;
-    target->texture = create_texture_2d(
-      texture_width,
-      texture_height,
-      kLayerFormat,
-      1,
-      vk::ImageUsageFlagBits::eColorAttachment,
-      vk::ImageLayout::eGeneral,
-      linear_sampler_
-    );
-    // 新建的图像处于 UNDEFINED 布局，先转换到图层纹理常驻的 GENERAL 布局
-    transition(
-      cmd,
-      target->texture,
-      {},
-      {},
-      vk::ImageLayout::eUndefined,
-      vk::ImageLayout::eGeneral,
-      vk::PipelineStageFlagBits::eTopOfPipe,
-      vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eFragmentShader
-    );
-    const vk::FramebufferCreateInfo framebuffer_info {
-      {}, layer_pipelines_.render_pass, 1, &target->texture.view, texture_width, texture_height, 1,
-    };
-    target->framebuffer =
-      vk::check_vk_result(dev.createFramebuffer(framebuffer_info), "创建图层帧缓冲");
-  }
+  init_layer_target(cmd, slot.color, texture_width, texture_height);
   return slot;
+}
+
+void VulkanDeviceCore::init_layer_target(
+  vk::CommandBuffer cmd,
+  LayerTarget &target,
+  const std::uint32_t texture_width,
+  const std::uint32_t texture_height
+) {
+  auto &dev = ctx_->logic_device;
+  ++counters_.texture_creations;
+  target.texture = create_texture_2d(
+    texture_width,
+    texture_height,
+    kLayerFormat,
+    1,
+    vk::ImageUsageFlagBits::eColorAttachment,
+    vk::ImageLayout::eGeneral,
+    linear_sampler_
+  );
+  // 新建的图像处于 UNDEFINED 布局，先转换到图层纹理常驻的 GENERAL 布局
+  transition(
+    cmd,
+    target.texture,
+    {},
+    {},
+    vk::ImageLayout::eUndefined,
+    vk::ImageLayout::eGeneral,
+    vk::PipelineStageFlagBits::eTopOfPipe,
+    vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eFragmentShader
+  );
+  const vk::FramebufferCreateInfo framebuffer_info {
+    {}, layer_pipelines_.render_pass, 1, &target.texture.view, texture_width, texture_height, 1,
+  };
+  target.framebuffer =
+    vk::check_vk_result(dev.createFramebuffer(framebuffer_info), "创建图层帧缓冲");
 }
 
 void VulkanDeviceCore::finish_layers(FrameUploadRing &ring) noexcept {
@@ -1160,6 +1175,9 @@ void VulkanDeviceCore::finish_layers(FrameUploadRing &ring) noexcept {
 }
 
 void VulkanDeviceCore::record_blur(vk::CommandBuffer cmd, LayerSlot &slot, const float sigma) {
+  if (!slot.temp.framebuffer) {
+    init_layer_target(cmd, slot.temp, slot.width, slot.height);
+  }
   auto &color = slot.color.texture;
   auto &temp = slot.temp.texture;
   // 图层颜色纹理刚作为渲染目标写入，之后要被采样；两次模糊依次在两张纹理之间往返

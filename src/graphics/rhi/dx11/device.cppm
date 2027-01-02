@@ -1084,9 +1084,8 @@ Dx11DeviceCore::acquire_layer_slot(const std::uint32_t width, const std::uint32_
   slot.width = tex_w;
   slot.height = tex_h;
   slot.used_this_frame = true;
-  counters_.texture_creations += 2;
+  ++counters_.texture_creations;
   slot.color = create_layer_target(tex_w, tex_h);
-  slot.temp = create_layer_target(tex_w, tex_h);
   return slot;
 }
 
@@ -1101,6 +1100,11 @@ void Dx11DeviceCore::finish_layers() noexcept {
 void Dx11DeviceCore::record_blur(LayerSlot &slot, const float sigma) {
   if (sigma < 0.25f) {
     return;
+  }
+  // 透明度合成无需第二张等大的纹理，只在真正执行模糊时分配中间目标。
+  if (!slot.temp.rtv.get()) {
+    slot.temp = create_layer_target(slot.width, slot.height);
+    ++counters_.texture_creations;
   }
 
   const float standard_deviation = std::max(sigma, 0.5f);
