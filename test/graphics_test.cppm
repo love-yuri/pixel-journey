@@ -208,6 +208,47 @@ void test_mipmap_chain() {
   require(red > 118 && red < 138 && blue > 118 && blue < 138, "缩小绘制使用 mipmap 得到平均色");
 }
 
+/** 平移、换色与裁剪复用网格，缩放、描边或路径变化后必须重建。 */
+void test_cached_path() {
+  auto path =
+    PathBuilder().move_to(3, 3).line_to(16, 3).line_to(16, 16).line_to(3, 16).close().detach();
+  CachedPath cache(path);
+  Paint paint;
+  paint.set_color(0xffe32165);
+  Surface s(64, 36);
+  s.draw([&](Canvas *c) {
+    c->draw_path(cache, paint);
+    c->save();
+    c->translate(21, 0);
+    c->clip_rect(Rect::make_xywh(0, 0, 10, 26));
+    paint.set_color(0xff3162ad);
+    c->draw_path(cache, paint);
+    c->restore();
+    c->translate(35, 0);
+    c->scale(1.5f, 1.5f);
+    c->draw_path(cache, paint);
+  });
+  s.readback();
+  require(s.pixel(8, 8) == 0xffe32165 && s.pixel(28, 8) == 0xff3162ad, "网格平移与换色");
+  require(s.alpha(33, 8) == 0 && s.alpha(56, 21) == 255, "缓存遵守裁剪并响应缩放");
+  s.draw([&](Canvas *c) {
+    paint.set_style(PaintStyle::Stroke);
+    paint.set_stroke_width(4);
+    c->draw_path(cache, paint);
+    paint.set_stroke_width(1);
+    c->translate(22, 0);
+    c->draw_path(cache, paint);
+    cache.reset(PathBuilder().move_to(20, 27).line_to(40, 27).detach());
+    paint.set_stroke_width(3);
+    c->draw_path(cache, paint);
+  });
+  s.readback();
+  require(
+    s.alpha(8, 8) == 0 && s.alpha(4, 8) > 220 && s.alpha(26, 8) < 10, "填充切换描边并调整线宽"
+  );
+  require(s.alpha(51, 27) > 220, "显式重置路径会更换网格");
+}
+
 /** 验证路径填充的抗锯齿，以及半透明折线描边在拐角处不叠加变深。 */
 void test_path_fill_and_stroke() {
   PathBuilder triangle_builder;
@@ -632,6 +673,48 @@ void test_svg_rendering() {
   }
   require(surface.alpha(0, 0) == 0, "角落透明");
   require(surface.pixel(8, 10) == 0xFF0000FFu, "填充路径使用 currentColor");
+
+  const auto asym = Surface::write_svg(
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
+         <rect x="1" y="2" width="5" height="8" fill="currentColor"/>
+       </svg>)"
+  );
+  const auto doc = yuri::ui::render::load_svg(asym.string());
+  std::filesystem::remove(asym);
+  require(doc != nullptr, "加载非对称图标");
+  Surface pair(32, 16);
+  pair.draw([&](Canvas *c) {
+    c->draw_svg(*doc, Rect::make_wh(16, 16), colors::blue);
+    c->translate(32, 0);
+    c->scale(-1, 1);
+    c->draw_svg(*doc, Rect::make_wh(16, 16), colors::red, .5f);
+  });
+  pair.readback();
+  require(pair.pixel(3, 5) == 0xFF0000FFu, "首个图标保持原始颜色");
+  require(
+    pair.alpha(20, 5) == 0 && pair.alpha(28, 5) >= 127 && pair.alpha(28, 5) <= 128
+      && (pair.pixel(28, 5) & 0x00FFFFu) == 0,
+    "相同缩放的翻转图标独立平移、着色和透明度"
+  );
+
+  // 兼容直接取三角网格的调用方。平移和换色复用几何，等面积的非均匀拉伸需要重建。
+  std::vector<geometry::FillVertex> mesh;
+  doc->emit(Matrix::identity(), colors::blue, 1.f, mesh);
+  const auto count = mesh.size();
+  require(count > 0, "SVG 输出三角网格");
+  doc->emit(Matrix::make_translate(9, 4), colors::red, 1.f, mesh);
+  require(
+    mesh.size() == count * 2 && mesh[0].color == colors::blue && mesh[count].color == colors::red
+      && std::abs(mesh[count].x - mesh[0].x - 9) < .001f
+      && std::abs(mesh[count].y - mesh[0].y - 4) < .001f,
+    "输出网格追加并单独应用颜色和平移"
+  );
+  mesh.clear();
+  doc->emit(Matrix::make_scale(2.f, .5f), colors::blue, 1.f, mesh);
+  require(
+    !mesh.empty() && std::ranges::max_element(mesh, {}, &geometry::FillVertex::x)->x > 10.f,
+    "等面积变换时按 X 与 Y 两个轴重建几何"
+  );
 }
 
 /** 同一份矢量文档平移、换色、镜像和旋转后不能复用错误的几何或颜色。 */
@@ -1033,6 +1116,7 @@ constexpr std::array kTestCases {
   TestCase { "multi_upload", test_multi_upload },
   TestCase { "glyph_updates", test_glyph_updates },
   TestCase { "scaled_text", test_scaled_text },
+  TestCase { "cached_path", test_cached_path },
   TestCase { "path_fill_and_stroke", test_path_fill_and_stroke },
   TestCase { "rotate_and_oval", test_rotate_and_oval },
   TestCase { "stroked_text", test_stroked_text },

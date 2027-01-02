@@ -12,14 +12,14 @@ export namespace yuri::graphics {
 
 /** 实例化 2D 图元类型枚举（与着色器 v_type 数值严格对应）。 */
 enum class PrimitiveType : std::uint32_t {
-  FilledRect = 0,  // 实心矩形 / 圆角矩形
-  StrokedRect = 1, // 描边矩形 / 圆角边框
-  Glyph = 2,       // R8 字形图集文本
-  Image = 3,       // 预乘 RGBA8 纹理图片
-  Circle = 4,      // 实心或描边圆
-  Line = 5,        // 圆头抗锯齿线段
-  RotatedRect = 6, // 旋转的实心或描边圆角矩形
-  Ellipse = 7,     // 实心或描边椭圆
+  FilledRect = 0,     // 实心矩形 / 圆角矩形
+  StrokedRect = 1,    // 描边矩形 / 圆角边框
+  Glyph = 2,          // R8 字形图集文本
+  Image = 3,          // 预乘 RGBA8 纹理图片
+  Circle = 4,         // 实心或描边圆
+  Line = 5,           // 圆头抗锯齿线段
+  RotatedRect = 6,    // 旋转的实心或描边圆角矩形
+  Ellipse = 7,        // 实心或描边椭圆
   LinearGradient = 8, // 任意仿射变换的线性渐变圆角矩形（纹理为色标查找表）
 };
 
@@ -289,7 +289,15 @@ public:
    * @param vertices 顶点列表
    */
   void push_triangles(const std::span<const PathVertex> vertices) {
-    std::ranges::copy(vertices, allocate_triangles(vertices.size()).begin());
+    append_triangles(vertices);
+  }
+
+  /** 将惰性变换的顶点流直接写入当前批次。 */
+  template <std::ranges::sized_range R>
+    requires std::same_as<std::ranges::range_value_t<R>, PathVertex>
+  void append_triangles(R &&vertices) {
+    auto output = allocate_triangles(std::ranges::size(vertices));
+    std::ranges::copy(vertices, output.begin());
   }
 
   /**

@@ -40,7 +40,7 @@ struct Style {
   bool current_set = false;            // 是否显式指定了 color 属性
 };
 
-/** SVG 文档：解析一次，按缩放缓存三角化结果，可重复绘制。 */
+/** SVG 文档：解析一次，按线性变换缓存三角化结果，可重复绘制。 */
 class SvgDocument final {
 public:
   /**
@@ -98,10 +98,24 @@ public:
    * @param matrix 文档到画布的变换，平移由调用方应用
    * @param fallback_color 文档未指定的 currentColor
    * @param opacity 整体不透明度
-   * @return 文档持有的顶点，在下次调用 triangles 或 emit 前有效
+   * @return 文档持有的顶点，在下次调用 triangles、visit_mesh 或 emit 前有效
    */
   [[nodiscard]] std::span<const FillVertex>
   triangles(const Matrix &matrix, Color fallback_color, float opacity) const;
+
+  /**
+   * 按文档顺序访问填充和描边，共用已着色的三角网格。
+   * @param matrix 文档到画布的变换，平移由调用方应用
+   * @param fallback_color 文档未指定的 currentColor
+   * @param opacity 整体不透明度
+   * @param visit 接收仅在回调期间有效的顶点区间和对应颜色
+   */
+  void visit_mesh(
+    const Matrix &matrix,
+    Color fallback_color,
+    float opacity,
+    const std::function<void(std::span<const FillVertex>, Color)> &visit
+  ) const;
 
 private:
   SvgDocument() = default;
@@ -1097,6 +1111,27 @@ std::span<const FillVertex> SvgDocument::triangles(
     }
   }
   return cache_;
+}
+
+void SvgDocument::visit_mesh(
+  const Matrix &matrix,
+  const Color fallback_color,
+  const float opacity,
+  const std::function<void(std::span<const FillVertex>, Color)> &visit
+) const {
+  const auto vertices = triangles(matrix, fallback_color, opacity);
+  for (const auto &range : ranges_) {
+    if (range.fill_end > range.begin) {
+      visit(
+        vertices.subspan(range.begin, range.fill_end - range.begin), vertices[range.begin].color
+      );
+    }
+    if (range.end > range.fill_end) {
+      visit(
+        vertices.subspan(range.fill_end, range.end - range.fill_end), vertices[range.fill_end].color
+      );
+    }
+  }
 }
 
 void SvgDocument::emit(

@@ -34,6 +34,38 @@ constexpr Color apply_layer_opacity(const Color color, const float opacity) noex
 
 export namespace yuri::graphics {
 
+/**
+ * 控件持有的路径网格。颜色、透明度、裁剪和平移可变，不重复细分曲线。
+ * 缩放、旋转、描边参数或路径变化时自动重建，不使用全局缓存。
+ */
+class CachedPath {
+public:
+  CachedPath() = default;
+
+  explicit CachedPath(Path path) : path_(std::move(path)) {
+  }
+
+  /** 更换几何，下一次绘制时再按当前 DPI 生成网格。 */
+  void reset(Path path) {
+    path_ = std::move(path);
+    key_.reset();
+  }
+
+private:
+  friend class Canvas;
+
+  struct Key {
+    float sx, sy, kx, ky, width; // 变换的线性部分与描边宽度
+    StrokeCap cap;
+    StrokeJoin join;
+    bool operator==(const Key &) const = default;
+  };
+
+  Path path_;
+  std::optional<Key> key_;
+  std::vector<geometry::FillVertex> vertices_;
+};
+
 /** 2D 矢量与文本绘图画布，后端无关，所有绘制均录制至 DrawList。 */
 class Canvas final {
 public:
@@ -157,6 +189,9 @@ public:
    */
   void draw_path(const Path &path, const Paint &paint);
 
+  /** 重用控件持有的几何网格。一个缓存只在同一绘制线程使用。 */
+  void draw_path(CachedPath &path, const Paint &paint);
+
   /**
    * 在指定基线原点绘制预烘焙文本块，画笔为描边样式时沿字形轮廓描边。
    * @param blob 文本块
@@ -216,11 +251,11 @@ public:
 private:
   /** 画布状态栈帧。 */
   struct State {
-    Matrix matrix = Matrix::identity();  // 局部到设备像素变换矩阵
-    Rect clip_rect {};                   // 设备像素空间裁剪矩形
-    ClipCornerRadii clip_radii {};       // 设备像素空间四角圆角裁剪半径（0 表示直角）
-    float opacity = 1.0f;                // 累计图层不透明度
-    bool layer_open = false;             // 本层是否打开了需要合成回去的离屏图层
+    Matrix matrix = Matrix::identity(); // 局部到设备像素变换矩阵
+    Rect clip_rect {};                  // 设备像素空间裁剪矩形
+    ClipCornerRadii clip_radii {};      // 设备像素空间四角圆角裁剪半径（0 表示直角）
+    float opacity = 1.0f;               // 累计图层不透明度
+    bool layer_open = false;            // 本层是否打开了需要合成回去的离屏图层
   };
 
   /** 写入一个图元实例的公共裁剪信息。 */
@@ -253,13 +288,22 @@ private:
     PrimitiveType type
   );
 
-  /**
-   * 把带抗锯齿边距的三角形直接写入绘制列表。
-   * @param vertices 路径或 SVG 的顶点
-   * @param dx 画布横向平移量
-   * @param dy 画布纵向平移量
-   */
-  void push_fill_triangles(std::span<const FillVertex> vertices, float dx = 0, float dy = 0);
+  /** 把带抗锯齿边距的三角形写入绘制列表。 */
+  void push_fill_triangles(
+    const std::span<const FillVertex> vertices,
+    float dx = 0.f,
+    float dy = 0.f,
+    std::optional<Color> tint = {}
+  );
+
+  /** 曲线展平、描边与三角化共用一条路径，缓存与直接绘制使用同一套边缘覆盖率。 */
+  void build_path_mesh(
+    const Path &path,
+    const Paint &paint,
+    Color color,
+    const Matrix &m,
+    std::vector<FillVertex> &out
+  );
 
   /** 当前的等比缩放因子。 */
   [[nodiscard]] float current_scale() const noexcept {
@@ -867,24 +911,24 @@ void Canvas::draw_line(
 void Canvas::push_fill_triangles(
   const std::span<const FillVertex> vertices,
   const float dx,
-  const float dy
+  const float dy,
+  const std::optional<Color> tint
 ) {
   const auto &clip = current_.clip_rect;
-  auto output = draw_list_.allocate_triangles(vertices.size());
-  for (std::size_t i = 0; i < vertices.size(); ++i) {
-    const auto &vertex = vertices[i];
-    auto &out = output[i];
-    out.x = vertex.x + dx;
-    out.y = vertex.y + dy;
-    out.color = vertex.color;
-    out.clip_rect[0] = clip.left;
-    out.clip_rect[1] = clip.top;
-    out.clip_rect[2] = clip.right;
-    out.clip_rect[3] = clip.bottom;
-    for (std::size_t k = 0; k < 5; ++k) {
-      out.edge[k] = vertex.edge[k];
-    }
-  }
+  draw_list_.append_triangles(vertices | std::views::transform([&](const FillVertex &vertex) {
+                                PathVertex out {};
+                                out.x = vertex.x + dx;
+                                out.y = vertex.y + dy;
+                                out.color = tint.value_or(vertex.color);
+                                out.clip_rect[0] = clip.left;
+                                out.clip_rect[1] = clip.top;
+                                out.clip_rect[2] = clip.right;
+                                out.clip_rect[3] = clip.bottom;
+                                for (std::size_t k = 0; k < 5; ++k) {
+                                  out.edge[k] = vertex.edge[k];
+                                }
+                                return out;
+                              }));
 }
 
 void Canvas::draw_path(const Path &path, const Paint &paint) {
@@ -900,14 +944,52 @@ void Canvas::draw_path(const Path &path, const Paint &paint) {
     return;
   }
 
-  const float s = std::max(current_scale(), 1.0e-4f);
-  // 曲线与折线的偏差控制在约 1/4 设备像素
-  const float tolerance = 0.1f / s;
-  const Matrix &m = current_.matrix;
+  build_path_mesh(path, paint, color, current_.matrix, tmp_fill_);
+  if (!tmp_fill_.empty()) {
+    push_fill_triangles(tmp_fill_);
+  }
+}
+
+void Canvas::draw_path(CachedPath &cache, const Paint &paint) {
+  if (cache.path_.empty() || current_.clip_rect.is_empty()) {
+    return;
+  }
+  const Color color = apply_layer_opacity(paint.color(), current_.opacity);
+  if (color_alpha(color) == 0u) {
+    return;
+  }
+  const bool stroke = paint.style() == PaintStyle::Stroke;
+  if (stroke && paint.stroke_width() <= 0.f) {
+    return;
+  }
+  const auto &m = current_.matrix;
+  const CachedPath::Key key {
+    m.scale_x,          m.scale_y,          m.skew_x, m.skew_y, stroke ? paint.stroke_width() : 0.f,
+    paint.stroke_cap(), paint.stroke_join()
+  };
+  if (cache.key_ != key) {
+    auto linear = m;
+    linear.trans_x = linear.trans_y = 0.f;
+    build_path_mesh(cache.path_, paint, color, linear, cache.vertices_);
+    cache.key_ = key;
+  }
+  if (!cache.vertices_.empty()) {
+    push_fill_triangles(cache.vertices_, m.trans_x, m.trans_y, color);
+  }
+}
+
+void Canvas::build_path_mesh(
+  const Path &path,
+  const Paint &paint,
+  Color color,
+  const Matrix &m,
+  std::vector<FillVertex> &out
+) {
+  const float tolerance = 0.1f / std::max(current_scale(), 1.0e-4f);
   tmp_contours_ = flatten_path(path, tolerance);
-  tmp_fill_.clear();
-  if (!is_stroke) {
-    tessellate_fill(tmp_contours_, color, m, tmp_fill_);
+  out.clear();
+  if (paint.style() != PaintStyle::Stroke) {
+    tessellate_fill(tmp_contours_, color, m, out);
   } else {
     const StrokeOptions options {
       .width = paint.stroke_width(),
@@ -916,11 +998,8 @@ void Canvas::draw_path(const Path &path, const Paint &paint) {
     };
     for (const auto &contour : tmp_contours_) {
       tmp_outlines_ = stroke_contour(contour, options, tolerance);
-      tessellate_fill(tmp_outlines_, color, m, tmp_fill_);
+      tessellate_fill(tmp_outlines_, color, m, out);
     }
-  }
-  if (!tmp_fill_.empty()) {
-    push_fill_triangles(tmp_fill_);
   }
 }
 
@@ -1091,8 +1170,9 @@ void Canvas::draw_image_rect(
   if (!image || dst.is_empty() || current_.clip_rect.is_empty()) {
     return;
   }
-  const float alpha =
-    std::clamp(opacity * current_.opacity * static_cast<float>(color_alpha(tint)) / 255.0f, 0.0f, 1.0f);
+  const float alpha = std::clamp(
+    opacity * current_.opacity * static_cast<float>(color_alpha(tint)) / 255.0f, 0.0f, 1.0f
+  );
   if (alpha <= 0.0f) {
     return;
   }
@@ -1132,8 +1212,17 @@ void Canvas::draw_svg(
 
   Matrix total = current_.matrix;
   total.pre_concat(local);
-  push_fill_triangles(
-    document.triangles(total, current_color, opacity), total.trans_x, total.trans_y
+  document.visit_mesh(
+    total,
+    current_color,
+    opacity * current_.opacity,
+    [this,
+     x = total.trans_x,
+     y = total.trans_y](std::span<const FillVertex> vertices, Color color) {
+      if (color_alpha(color)) {
+        push_fill_triangles(vertices, x, y, color);
+      }
+    }
   );
 }
 
