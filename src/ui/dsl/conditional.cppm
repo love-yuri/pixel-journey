@@ -7,6 +7,35 @@ import yuri.ui.layout;
 
 export namespace yuri::ui::dsl {
 
+/**
+ * 以响应式键区分同一位置的组件实例。键变化时用工厂重新构建组件，
+ * 相同键保留组件内的 ref、滚动位置和已安装的绑定。
+ */
+template <Observable Source, typename Factory>
+Create Keyed(const Source &source, Factory make) {
+  using Key = typename Source::ValueType;
+  return [expr = source.expression(), make = std::move(make)](Widget &parent) {
+    auto *host = new Widget(&parent);
+    host->set_layout(new layout::LayersLayout());
+    host->events().append(
+      expr.bind([host, make, old = std::optional<Key> {}, child = static_cast<Widget *>(nullptr)](
+                  const Key &key
+                ) mutable {
+        if (old == key) {
+          return;
+        }
+        old = key;
+        if (child) {
+          host->remove_widget(child);
+        }
+        child = mount_into(*host, make());
+        host->set_flex(child->flex());
+      })
+    );
+    return host;
+  };
+}
+
 /** 值与其分支的延迟创建函数。 */
 template <typename T>
 struct CaseNode {

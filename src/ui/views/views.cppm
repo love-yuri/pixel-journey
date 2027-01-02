@@ -37,9 +37,52 @@ inline Expression<bool> dark_scheme() {
 template <typename T>
 Expression<T> constant(T value) {
   auto stored = std::make_shared<T>(std::move(value));
-  return Expression<T>([stored]() -> T {
-    return *stored;
-  }, {});
+  return Expression<T>(
+    [stored]() -> T {
+      return *stored;
+    },
+    {}
+  );
+}
+
+/** 固定列表项只在挂载时保存一份。子组件各字段读取时不再复制整个结构体。 */
+template <typename T>
+Expression<const T &> record_expression(T value) {
+  auto record = std::make_shared<const T>(std::move(value));
+  return { [record]() -> const T & {
+            return *record;
+          },
+           {} };
+}
+
+/** 原生 Property 和上级组件的只读 props 可直接透传。 */
+template <typename T>
+Expression<const T &> record_expression(Expression<const T &> source) {
+  return source;
+}
+
+/** 对按值返回的动态表达式，每次原始数据改变只求值一次。 */
+template <typename T>
+Expression<const T &> record_expression(Expression<T> source) {
+  struct Projection {
+    std::optional<T> item;
+    Signal<> changed;
+    Scope scope;
+  };
+
+  auto state = std::make_shared<Projection>();
+  state->scope = source.bind([weak = std::weak_ptr(state)](T next) {
+    if (auto current = weak.lock()) {
+      current->item.emplace(std::move(next));
+      current->changed.emit();
+    }
+  });
+  return { [state]() -> const T & {
+            return *state->item;
+          },
+           { { state.get(), [state](std::function<void()> update) {
+                return state->changed.connect(std::move(update));
+              } } } };
 }
 
 /** 将表达式的结果统一为值类型，保留原有依赖和求值逻辑。 */

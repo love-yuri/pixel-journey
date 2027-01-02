@@ -12,12 +12,13 @@ namespace yuri::ui::dsl::detail {
 /** 列表声明，由多次挂载共享。 */
 template <typename T, typename Key>
 struct ListOptions {
-  std::function<Key(const T &, std::size_t)> key;     // 根据数据及全局下标提取键
-  std::function<Create(const T &, std::size_t)> item; // 数据到行节点
-  std::function<void()> reach_end;                    // 到达末尾
-  bool indexed = false;                               // 行内容是否依赖下标
-  float height = 48.f;                                // 固定行距
-  std::size_t overscan = 2;                           // 两端预加载行数
+  std::function<Key(const T &, std::size_t)> key;          // 根据数据及全局下标提取键
+  std::function<Create(const T &, std::size_t)> item;      // 数据到行节点
+  std::function<Create(Expression<const T &>)> bound_item; // 将整行作为响应式 prop 传入
+  std::function<void()> reach_end;                         // 到达末尾
+  bool indexed = false;                                    // 行内容是否依赖下标
+  float height = 48.f;                                     // 固定行距
+  std::size_t overscan = 2;                                // 两端额外挂载的行数
 };
 
 /** 虚拟列表只向父布局申请可分配空间，滚动范围仍由内容层的总高度决定。 */
@@ -30,6 +31,65 @@ protected:
   [[nodiscard]] graphics::Size measure_content() const override {
     return graphics::Size::make_empty();
   }
+};
+
+/** 整行直接传给子组件时，主键决定生命周期，数据变化只通知组件的绑定。 */
+template <typename T, typename Key>
+class BoundRows final : public components::KeyedRows<Key> {
+public:
+  using Options = ListOptions<T, Key>;
+
+  BoundRows(Widget &parent, std::shared_ptr<Options> options) :
+    components::KeyedRows<Key>(&parent), options_(std::move(options)) {
+  }
+
+  void set_items(const std::vector<T> &values) {
+    // 常规采样只改读数，键序不变时无需重排子控件。
+    if (values.size() == records_.size() && values.size() == keys_.size()) {
+      std::size_t i = 0;
+      for (; i < values.size() && options_->key(values[i], i) == keys_[i]; ++i) {}
+      if (i == values.size()) {
+        for (i = 0; i < values.size(); ++i) {
+          refresh(keys_[i], values[i]);
+        }
+        return;
+      }
+    }
+    keys_.clear();
+    keys_.reserve(values.size());
+    for (std::size_t i = 0; i < values.size(); ++i) {
+      keys_.push_back(options_->key(values[i], i));
+    }
+    this->sync(
+      keys_,
+      [&](std::size_t i) {
+        auto [it, inserted] = records_.try_emplace(keys_[i], values[i]);
+        return options_->bound_item(it->second.expression())(*this);
+      },
+      [&](const Key &key, std::size_t i) {
+        refresh(key, values[i]);
+        return false;
+      }
+    );
+    std::erase_if(records_, [&](const auto &entry) {
+      return !this->item(entry.first);
+    });
+  }
+
+private:
+  void refresh(const Key &key, const T &value) {
+    auto &record = records_.at(key);
+    if constexpr (std::equality_comparable<T>) {
+      if (record.get() == value) {
+        return;
+      }
+    }
+    record.set(value);
+  }
+
+  std::shared_ptr<Options> options_;
+  std::unordered_map<Key, Property<T>> records_;
+  std::vector<Key> keys_;
 };
 
 /** 仅为视口及预加载范围维护控件与键索引。 */
@@ -269,6 +329,7 @@ public:
     result.ref_ = std::move(ref_);
     result.options_.key = std::move(extract);
     result.options_.item = std::move(options_.item);
+    result.options_.bound_item = std::move(options_.bound_item);
     result.options_.reach_end = std::move(options_.reach_end);
     result.options_.indexed = options_.indexed;
     result.options_.height = options_.height;
@@ -282,6 +343,7 @@ public:
    */
   template <typename F>
   ListNode &&item(F fn) && {
+    options_.bound_item = {};
     options_.indexed = std::invocable<F &, const Item &, std::size_t>;
     options_.item = [fn = std::move(fn)](const Item &item, const std::size_t index) mutable {
       if constexpr (std::invocable<F &, const Item &, std::size_t>) {
@@ -289,6 +351,18 @@ public:
       } else {
         return detail::to_create(std::invoke(fn, item));
       }
+    };
+    return std::move(*this);
+  }
+
+  /** 以稳定的行表达式挂载子组件，适用于频繁更新的非虚拟列表。 */
+  template <typename F>
+  ListNode &&bind_item(F fn) &&
+    requires(!Lazy)
+  {
+    options_.item = {};
+    options_.bound_item = [fn = std::move(fn)](Expression<const Item &> item) mutable {
+      return detail::to_create(std::invoke(fn, std::move(item)));
     };
     return std::move(*this);
   }
@@ -316,7 +390,7 @@ public:
 
   /** 挂载列表并订阅数据变化。 */
   Create take() && {
-    if (!options_.key || !options_.item) {
+    if (!options_.key || (!options_.item && !options_.bound_item)) {
       throw std::logic_error("列表需要 key 和 item");
     }
     return [props = take_props(),
@@ -324,6 +398,17 @@ public:
             ref = std::move(ref_),
             options =
               std::make_shared<Options>(std::move(options_))](Widget &parent) mutable -> Widget * {
+      if constexpr (!Lazy) {
+        if (options->bound_item) {
+          auto *bound = new detail::BoundRows<Item, Key>(parent, options);
+          props.apply(*bound);
+          bound->events().append(source.bind([bound](const auto &values) {
+            bound->set_items(values);
+          }));
+          ref.assign(bound);
+          return bound;
+        }
+      }
       using Rows = detail::ListRows<Item, Key, Lazy>;
       Widget *host = &parent;
       if constexpr (Lazy) {

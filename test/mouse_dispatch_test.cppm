@@ -3542,6 +3542,43 @@ void test_dark_scheme() {
   theme::set_theme(saved);
 }
 
+void test_record_expression() {
+  struct Row {
+    int id;
+    std::string title;
+    bool operator==(const Row &) const = default;
+  };
+
+  const auto fixed = views::record_expression<Row>(Row { 1, "第一首" });
+  const auto forwarded = views::record_expression<Row>(fixed);
+  require(&fixed.get() == &forwarded.get() && fixed.dependencies().empty(), "固定结构体只保留一份");
+
+  Property<Row> row(Row { 2, "第二首" });
+  const auto direct = views::record_expression<Row>(row.expression());
+  require(&direct.get() == &row.get(), "原生属性不复制内容");
+  Property<int> version(0);
+  int evaluations = 0;
+  {
+    const auto computed = views::record_expression<Row>(version.map([&](int n) {
+      ++evaluations;
+      return Row { n, std::to_string(n) };
+    }));
+    int id = -1;
+    std::string name;
+    auto first = computed.bind([&](const Row &item) {
+      id = item.id;
+    });
+    auto second = computed.bind([&](const Row &item) {
+      name = item.title;
+    });
+    require(id == 0 && name == "0" && evaluations == 1, "多个字段共用一次计算");
+    version = 3;
+    require(id == 3 && name == "3" && evaluations == 2, "更新时先替换数据，后通知字段");
+  }
+  version = 4;
+  require(evaluations == 2, "组件卸载后停止计算");
+}
+
 void test_dsl_expressions() {
   Property<bool> logged_in, loading;
   Property<int> count;
@@ -3683,6 +3720,21 @@ void test_dsl_branches() {
     button->clicked.emit();
     require(!active.get() && dynamic_cast<Label *>(branch->children().front()), "回调关闭自身分支");
   }
+  Property<int> key;
+  int mounts = 0;
+  auto *keyed = dsl::mount_into(root, dsl::Keyed(key, [&] {
+                                  ++mounts;
+                                  return dsl::Label(std::to_string(key.get())).take();
+                                }));
+  key = 0;
+  require(mounts == 1, "相同键保留组件状态");
+  key = 1;
+  require(
+    mounts == 2 && keyed->children().size() == 1
+      && static_cast<Label *>(keyed->children().front())->text() == "1",
+    "键变化重新创建组件"
+  );
+  dispatcher.process_pending();
   Property<int> page;
   auto *pages = dsl::mount_into(
     root,
@@ -4329,6 +4381,7 @@ constexpr std::array kTestCases {
   TestCase { "view_box", "嵌套缩放与浮层坐标", test_view_box },
   TestCase { "dsl_touch_controls", "设计坐标与触摸组件", test_dsl_touch_controls },
   TestCase { "dark_scheme", "明暗主题变体", test_dark_scheme },
+  TestCase { "record_expression", "结构体属性", test_record_expression },
   TestCase { "dsl_expressions", "属性表达式", test_dsl_expressions },
   TestCase { "dsl_member_slots", "组件成员槽", test_dsl_member_slots },
   TestCase { "dsl_branches", "条件分支", test_dsl_branches },
