@@ -365,10 +365,11 @@ template <std::size_t N, typename Resolve>
  * 用统一原生样式包裹子节点，返回可直接交给 dsl::custom 的创建函数。
  * @param spec 样式描述
  * @param child 子节点或创建函数
+ * @param click 容器点击处理函数，空回调时保留鼠标穿透行为
  * @return 创建并挂载 StyleBox 和子节点的函数
  */
 template <dsl::Buildable T>
-dsl::Create style_wrap(style::Style spec, T &&child) {
+dsl::Create style_wrap(style::Style spec, T &&child, std::function<void()> click = {}) {
   dsl::Create child_create;
   if constexpr (std::convertible_to<T, dsl::Create>) {
     child_create = dsl::Create(std::forward<T>(child));
@@ -376,9 +377,14 @@ dsl::Create style_wrap(style::Style spec, T &&child) {
     child_create = std::move(child).take();
   }
   auto shared = std::make_shared<const style::Style>(std::move(spec));
-  return [shared, child = std::move(child_create)](Widget &parent) mutable -> Widget * {
+  return [shared,
+          click = std::move(click),
+          child = std::move(child_create)](Widget &parent) mutable -> Widget * {
     auto *const box = new style::StyleBox(&parent);
     box->set_style(*shared);
+    if (click) {
+      box->set_on_click(click);
+    }
     if (child) {
       child(*box);
     }

@@ -37,6 +37,12 @@ public:
   ~StyleBox() override;
 
   /**
+   * 订阅未被子控件消费的左键点击。
+   * @param callback 空回调恢复鼠标穿透
+   */
+  void set_on_click(std::function<void()> callback);
+
+  /**
    * 应用样式。会替换原有动画与过渡，并重新测量布局。
    * @param style 样式描述
    */
@@ -118,6 +124,7 @@ std::optional<DebugState> style_debug_state() {
 
 /** 统一原生样式宿主的内部状态。 */
 struct StyleBox::Impl {
+  std::function<void()> click;     // 可选的点击处理函数
   StyleBox *owner = nullptr;       // 所属控件
   std::unique_ptr<Style> style;    // 当前样式
   bool hovered = false;            // 指针悬停
@@ -724,6 +731,11 @@ void StyleBox::set_enabled(const bool value) {
   }
 }
 
+void StyleBox::set_on_click(std::function<void()> callback) {
+  impl_->click = std::move(callback);
+  set_cursor(impl_->click ? std::optional { CursorShape::Hand } : std::nullopt);
+}
+
 void StyleBox::on_mouse_enter(const float, const float) {
   if (impl_->hovered) {
     return;
@@ -751,7 +763,7 @@ bool StyleBox::on_mouse_press(const platform::MouseButton button, const float, c
     impl_->pressed = true;
     impl_->after_flags_change();
   }
-  return false;
+  return static_cast<bool>(impl_->click);
 }
 
 bool StyleBox::on_mouse_release(const platform::MouseButton button, const float, const float) {
@@ -762,6 +774,12 @@ bool StyleBox::on_mouse_release(const platform::MouseButton button, const float,
     impl_->before_flags_change();
     impl_->pressed = false;
     impl_->after_flags_change();
+    if (enabled_ && is_hovered() && impl_->click) {
+      // 点击可以切走当前页面并销毁自身，调用期间独立持有回调。
+      const auto invoke = impl_->click;
+      invoke();
+      return true;
+    }
   }
   return false;
 }

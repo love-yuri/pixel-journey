@@ -100,12 +100,25 @@ private:
  * @param text 提示文字
  */
 void install_tooltip(Widget &anchor, std::string text) {
+  if (auto *host = anchor.attached_window()) {
+    if (auto *old = host->overlay_for(anchor, OverlayLayer::Tooltip)) {
+      host->remove_overlay(old);
+    }
+  }
+  if (text.empty()) {
+    anchor.triggers().hover = {};
+    return;
+  }
   anchor.triggers().hover = [&anchor, text = std::move(text)](const bool hovered) {
     auto *host = anchor.attached_window();
-    if (!host) return;
+    if (!host) {
+      return;
+    }
     auto *tip = host->overlay_for(anchor, OverlayLayer::Tooltip);
     if (!hovered) {
-      if (tip) host->hide_overlay(tip);
+      if (tip) {
+        host->hide_overlay(tip);
+      }
       return;
     }
     if (!tip) {
@@ -161,6 +174,7 @@ export struct CommonProps {
   std::optional<float> max_height;                                 // 最大高度
   std::optional<float> flex;                                       // 弹性伸缩权重
   std::optional<bool> enabled;                                     // 是否启用
+  std::optional<HitTestMode> hit_mode;                             // 指针命中策略
   std::optional<bool> visible;                                     // 可见性
   std::optional<layout::HorizontalAlignment> horizontal_alignment; // 水平对齐
   std::optional<layout::VerticalAlignment> vertical_alignment;     // 垂直对齐
@@ -462,6 +476,26 @@ public:
     return std::move(self);
   }
 
+  /** 指定鼠标命中策略。 */
+  template <detail::MutableRvalue Self>
+  Self &&hit_test(this Self &&self, const HitTestMode value) {
+    self.props_.hit_mode = value;
+    return std::move(self);
+  }
+
+  /** 动态提示在下次悬停时反映新值，空字符串关闭提示。 */
+  template <detail::MutableRvalue Self, Observable Source>
+  Self &&tooltip(this Self &&self, const Source &source) {
+    self.props_.bindings_.push_back(
+      { nullptr, [expr = source.expression()](Widget &anchor) {
+         anchor.events().append(expr.bind([&anchor](const std::string &text) {
+           detail::install_tooltip(anchor, text);
+         }));
+       } }
+    );
+    return std::move(self);
+  }
+
   /**
    * 给节点添加悬停文字。
    * @param text 提示内容
@@ -664,19 +698,48 @@ void dump_widget(const Widget &widget, std::string &out, const std::size_t depth
 }
 
 void CommonProps::apply(Widget &widget) {
-  if (margin) widget.set_margin(*margin);
-  if (width) widget.set_preferred_width(*width);
-  if (height) widget.set_preferred_height(*height);
-  if (min_width) widget.set_min_width(*min_width);
-  if (max_width) widget.set_max_width(*max_width);
-  if (min_height) widget.set_min_height(*min_height);
-  if (max_height) widget.set_max_height(*max_height);
-  if (flex) widget.set_flex(*flex);
-  if (fixed_size) widget.set_fixed_size(fixed_size->width, fixed_size->height);
-  if (enabled) widget.set_enabled(*enabled);
-  if (visible) widget.set_visible(*visible);
-  if (horizontal_alignment) widget.set_horizontal_alignment(*horizontal_alignment);
-  if (vertical_alignment) widget.set_vertical_alignment(*vertical_alignment);
+  if (margin) {
+    widget.set_margin(*margin);
+  }
+  if (width) {
+    widget.set_preferred_width(*width);
+  }
+  if (height) {
+    widget.set_preferred_height(*height);
+  }
+  if (min_width) {
+    widget.set_min_width(*min_width);
+  }
+  if (max_width) {
+    widget.set_max_width(*max_width);
+  }
+  if (min_height) {
+    widget.set_min_height(*min_height);
+  }
+  if (max_height) {
+    widget.set_max_height(*max_height);
+  }
+  if (flex) {
+    widget.set_flex(*flex);
+  }
+  if (fixed_size) {
+    widget.set_fixed_size(fixed_size->width, fixed_size->height);
+  }
+  if (enabled) {
+    widget.set_enabled(*enabled);
+  }
+  if (hit_mode) {
+    widget.set_hit_test_mode(*hit_mode);
+  }
+  if (visible) {
+    widget.set_visible(*visible);
+  }
+  if (horizontal_alignment) {
+    widget.set_horizontal_alignment(*horizontal_alignment);
+  }
+  if (vertical_alignment) {
+    widget.set_vertical_alignment(*vertical_alignment);
+  }
   for (auto &binding : bindings_) {
     binding.apply(widget);
   }
