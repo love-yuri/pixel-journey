@@ -333,7 +333,7 @@ class ScenePass {
       glBufferData(GL_ARRAY_BUFFER, data.size(), data.data(), GL_STREAM_DRAW);
       uploaded_.swap(work_.instances);
     }
-    glActiveTexture(GL_TEXTURE0);
+    // 图标上传和独立图片绑定结束时均已恢复单元 0，场景只在此单元采样。
     glDisable(GL_BLEND);
     std::size_t first = 0;
     bool blend = false;

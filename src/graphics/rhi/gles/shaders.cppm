@@ -227,7 +227,7 @@ void main() {
   v_clip_flags = in_meta.w;
   // 圆角裁剪用到图形相对裁剪矩形中心的偏移
   v_clip_info = vec4(center - clip_center, clip_half);
-  v_extra = vec4(uv, clip_radius, 0.0);
+  v_extra = vec4(uv, clip_radius, float((in_meta.z >> 8u) & 255u));
   v_color = unpack_premul_argb(in_meta.x);
 
   // 把包围盒夹到裁剪矩形内，被完全裁掉或面积为零的图元输出到视口外
@@ -281,6 +281,8 @@ uniform mat4 texture_matrix;
 uniform bool probe_nonblack;
 #else
 uniform sampler2D u_tex;
+uniform sampler2D u_images[7];
+uniform highp sampler2DArray u_icons[2];
 #endif
 
 in vec2 v_local;
@@ -389,7 +391,25 @@ void main() {
     // 与原来 RGBA8 缩略图的非零判断一致，遮挡查询只统计有颜色的采样点。
     if (probe_nonblack && all(lessThan(texel.rgb, vec3(0.5 / 255.0)))) discard;
 #else
-    vec4 texel = texture(u_tex, v_local);
+    // GLES 采样器数组使用常量下标。分支前计算梯度，保留每张图片原有的 mipmap 采样。
+    vec2 dx = dFdx(v_local);
+    vec2 dy = dFdy(v_local);
+    vec4 texel;
+    int slot = int(v_extra.w);
+    if (slot >= 192) {
+      texel = textureGrad(u_icons[1], vec3(v_local, float(slot-192)), dx, dy);
+    } else if (slot >= 128) {
+      texel = textureGrad(u_icons[0], vec3(v_local, float(slot-128)), dx, dy);
+    } else switch (slot) {
+      case 1: texel = textureGrad(u_images[0], v_local, dx, dy); break;
+      case 2: texel = textureGrad(u_images[1], v_local, dx, dy); break;
+      case 3: texel = textureGrad(u_images[2], v_local, dx, dy); break;
+      case 4: texel = textureGrad(u_images[3], v_local, dx, dy); break;
+      case 5: texel = textureGrad(u_images[4], v_local, dx, dy); break;
+      case 6: texel = textureGrad(u_images[5], v_local, dx, dy); break;
+      case 7: texel = textureGrad(u_images[6], v_local, dx, dy); break;
+      default: texel = textureGrad(u_tex, v_local, dx, dy); break;
+    }
 #endif
     float cov = clip_coverage();
     out_color = texel * v_color * cov;

@@ -132,6 +132,25 @@ private:
     GLuint query = 0;           // 外部图像的非黑采样查询
     bool pending = false;       // 查询结果尚未返回
     bool probe_again = false;   // 合并等待期间的新检测请求
+    unsigned layer = 0;         // 图标数组中的采样编号，0 表示独立纹理
+  };
+
+  // 0 号单元留给字形图集、独立图层和场景，图片单元与片元着色器一一对应。
+  static constexpr unsigned kImageUnits = 7;
+  static constexpr unsigned kFirstLayer = 128, kLayersPerPage = 64;
+
+  /** 同尺寸图标共用一个采样器，各层独立存放完整的 mipmap 链。 */
+  struct IconPage {
+    int side;               // 方形图标边长
+    unsigned capacity;      // 最大层数
+    GLuint texture = 0;     // 首次命中才分配
+    std::uint64_t used = 0; // 在用层位图
+  };
+
+  struct QuadRun {
+    std::size_t begin = 0, end = 0;                      // 原始批次区间，右端不包含
+    GLsizei count = 0;                                   // 连续实例数
+    std::array<const ImagePtr *, kImageUnits> images {}; // 引用本次提交内的图片
   };
 
   struct Layer {
@@ -153,7 +172,12 @@ private:
   GLuint vaos_[2] {};                                    // 四边形与路径顶点布局
   GLuint atlas_ = 0;                                     // 字形图集
   std::unordered_map<std::uint64_t, ImageEntry> images_; // 图片纹理缓存
+  // 桌面常用的两档分辨率，含所有 mipmap 合计不超过 6.75 MiB。
+  std::array<IconPage, 2> icons_ { { { 96, 48 }, { 192, 24 } } };
+  std::array<std::uint64_t, kImageUnits> bound_images_ {}; // 独立图片单元的图像 ID
   std::vector<Layer> layers_;                            // 按嵌套深度复用的图层
+  std::vector<QuadInstance> packed_;                     // 写入图片单元号的实例副本
+  std::vector<QuadRun> runs_;                            // 可在同一次绘制中提交的相邻图元
   profiling::FrameCounters counters_ {};                 // 当前帧统计
 
   /** 同步字形脏区并回收过期图片。 */
@@ -164,6 +188,19 @@ private:
    * @param image 预乘 RGBA 图片
    */
   GLuint image_texture(const ImagePtr &image);
+
+  /**
+   * 首次使用常用尺寸的图标时分配数组层，数组已满时沿用独立纹理。
+   * @param image 非外部图片
+   * @return 片元着色器使用的数组采样编号，0 表示需要独立单元
+   */
+  unsigned icon_layer(const ImagePtr &image);
+
+  /**
+   * 按原顺序合并图集与普通图片，不跨越外部纹理、图层或混合状态边界。
+   * @param list 本帧只读绘制列表
+   */
+  void pack_quads(const DrawList &list);
 
   /**
    * 更新两条管线的画布变换。
@@ -199,6 +236,11 @@ private:
 Renderer::Renderer() {
   using namespace shaders;
   quad_ = link_program(kQuadVertGlsl, kQuadFragGlsl);
+  glUseProgram(quad_);
+  constexpr GLint units[kImageUnits] { 1, 2, 3, 4, 5, 6, 7 };
+  glUniform1iv(glGetUniformLocation(quad_, "u_images[0]"), kImageUnits, units);
+  constexpr GLint pages[] { 8, 9 };
+  glUniform1iv(glGetUniformLocation(quad_, "u_icons[0]"), 2, pages);
   bool direct = false;
   GLint extensions = 0;
   glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
@@ -270,10 +312,20 @@ Renderer::Renderer() {
 }
 
 void Renderer::sync_textures() {
-  std::erase_if(images_, [](const auto &item) {
-    if (!item.second.owner.expired()) return false;
-    if (item.second.query) glDeleteQueries(1, &item.second.query);
-    glDeleteTextures(1, &item.second.texture);
+  std::erase_if(images_, [this](const auto &item) {
+    if (!item.second.owner.expired()) {
+      return false;
+    }
+    if (item.second.query) {
+      glDeleteQueries(1, &item.second.query);
+    }
+    if (item.second.texture) {
+      glDeleteTextures(1, &item.second.texture);
+    }
+    if (item.second.layer) {
+      const auto index = item.second.layer - kFirstLayer;
+      icons_[index / kLayersPerPage].used &= ~(std::uint64_t { 1 } << (index % kLayersPerPage));
+    }
     return true;
   });
   auto &atlas = global_glyph_atlas();
@@ -311,8 +363,11 @@ void Renderer::sync_textures() {
 }
 
 GLuint Renderer::image_texture(const ImagePtr &image) {
-  const auto id = image->id();
-  if (auto it = images_.find(id); it != images_.end()) return it->second.texture;
+  // 三维材质也可能引用已进入图标数组的图片，按需为它保留独立的二维视图。
+  auto &entry = images_.try_emplace(image->id(), ImageEntry { image, 0 }).first->second;
+  if (entry.texture) {
+    return entry.texture;
+  }
   const auto texture = texture_2d();
   const auto levels = std::max(1u, image->level_count());
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
@@ -323,8 +378,111 @@ GLuint Renderer::image_texture(const ImagePtr &image) {
     glTexImage2D(GL_TEXTURE_2D, i, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, bytes.data());
     counters_.upload_bytes += bytes.size();
   }
-  images_.emplace(id, ImageEntry { image, texture });
+  entry.texture = texture;
   return texture;
+}
+
+unsigned Renderer::icon_layer(const ImagePtr &image) {
+  if (image->width() != image->height()) {
+    return 0;
+  }
+  if (const auto it = images_.find(image->id()); it != images_.end()) {
+    return it->second.layer;
+  }
+  for (unsigned i = 0; i < icons_.size(); ++i) {
+    auto &page = icons_[i];
+    if (image->width() != page.side) {
+      continue;
+    }
+    const auto layer = unsigned(std::countr_one(page.used));
+    if (layer >= page.capacity) {
+      return 0;
+    }
+    // 单元 8、9 由当前 EGL 上下文的图标数组独占，后续绘制无需再绑定。
+    glActiveTexture(GL_TEXTURE8 + i);
+    if (!page.texture) {
+      glGenTextures(1, &page.texture);
+      glBindTexture(GL_TEXTURE_2D_ARRAY, page.texture);
+      glTexStorage3D(
+        GL_TEXTURE_2D_ARRAY, image->level_count(), GL_RGBA8, page.side, page.side, page.capacity
+      );
+      if (glGetError() != GL_NO_ERROR) {
+        glDeleteTextures(1, &page.texture);
+        page.texture = 0;
+        page.capacity = 0;
+        glActiveTexture(GL_TEXTURE0);
+        return 0;
+      }
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      ++counters_.texture_switches;
+    }
+    for (unsigned level = 0; level < image->level_count(); ++level) {
+      std::uint32_t w = 0, h = 0;
+      const auto bytes = image->level(level, &w, &h);
+      glTexSubImage3D(
+        GL_TEXTURE_2D_ARRAY, level, 0, 0, layer, w, h, 1, GL_RGBA, GL_UNSIGNED_BYTE, bytes.data()
+      );
+      counters_.upload_bytes += bytes.size();
+    }
+    glActiveTexture(GL_TEXTURE0);
+    page.used |= std::uint64_t { 1 } << layer;
+    const auto selector = kFirstLayer + i * kLayersPerPage + layer;
+    images_.emplace(image->id(), ImageEntry { .owner = image, .texture = 0, .layer = selector });
+    return selector;
+  }
+  return 0;
+}
+
+void Renderer::pack_quads(const DrawList &list) {
+  const auto batches = list.batches();
+  const auto instances = list.quads();
+  packed_.assign(instances.begin(), instances.end());
+  runs_.clear();
+  // 图层或场景会切断合批，但不会占用图片单元。整帧按首次出现顺序保留槽位。
+  std::array<const Image *, kImageUnits> assigned {};
+  for (std::size_t i = 0; i < batches.size(); ++i) {
+    const auto &batch = batches[i];
+    const bool image =
+      batch.kind == BatchKind::QuadImage && batch.image && !batch.image->external();
+    if (!image && batch.kind != BatchKind::QuadAtlas) {
+      continue;
+    }
+    if (runs_.empty() || runs_.back().end != i) {
+      runs_.push_back({ .begin = i });
+    }
+    if (image) {
+      auto selector = icon_layer(batch.image);
+      if (!selector) {
+        unsigned slot = 0;
+        while (slot < kImageUnits && assigned[slot] && assigned[slot] != batch.image.get()) {
+          ++slot;
+        }
+        if (slot == kImageUnits) {
+          // 超出整帧容量后，只能覆盖当前绘制尚未引用的槽位。
+          slot = 0;
+          while (slot < kImageUnits && runs_.back().images[slot]) {
+            ++slot;
+          }
+          if (slot == kImageUnits) {
+            runs_.push_back({ .begin = i });
+            slot = 0;
+          }
+        }
+        assigned[slot] = batch.image.get();
+        runs_.back().images[slot] = &batch.image;
+        selector = slot + 1;
+      }
+      // type_clip 的 8..15 位未使用。只改本地副本，保留半径和非对称圆角。
+      for (auto &quad : std::span(packed_).subspan(batch.first, batch.count)) {
+        quad.type_clip |= selector << 8;
+      }
+    }
+    runs_.back().end = i + 1;
+    runs_.back().count += batch.count;
+  }
 }
 
 void Renderer::bind(const Target &t) {
@@ -446,7 +604,8 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
   scenes_.prepare(list, counters_, link_program, [this](const ImagePtr &image) {
     return image_texture(image);
   });
-  const auto instances = list.quads();
+  pack_quads(list);
+  const auto instances = std::span<const QuadInstance>(packed_);
   const auto vertices = list.mesh_vertices();
   counters_.quad_count = instances.size();
   counters_.mesh_vertices = vertices.size();
@@ -490,7 +649,36 @@ void Renderer::draw(const Target &target, const DrawList &list, profiling::Frame
     counters_.upload_bytes += sizeof(q);
     quads(buffers_[2], 0, 1, layer.color.texture);
   };
-  for (const auto &batch : list.batches()) {
+  const auto batches = list.batches();
+  auto run = runs_.begin();
+  for (std::size_t i = 0; i < batches.size(); ++i) {
+    const auto &batch = batches[i];
+    if (run != runs_.end() && i == run->begin) {
+      if (!skip) {
+        bool switched = false;
+        for (unsigned slot = 0; slot < kImageUnits; ++slot) {
+          if (!run->images[slot]) {
+            continue;
+          }
+          const auto &picture = *run->images[slot];
+          if (bound_images_[slot] == picture->id()) {
+            continue;
+          }
+          glActiveTexture(GL_TEXTURE1 + slot);
+          glBindTexture(GL_TEXTURE_2D, image_texture(picture));
+          bound_images_[slot] = picture->id();
+          switched = true;
+          ++counters_.texture_switches;
+        }
+        if (switched) {
+          glActiveTexture(GL_TEXTURE0);
+        }
+        quads(buffers_[0], batch.first, run->count, atlas_);
+      }
+      i = run->end - 1;
+      ++run;
+      continue;
+    }
     if (skip) {
       if (batch.kind == BatchKind::BeginLayer) ++skip;
       if (batch.kind == BatchKind::EndLayer) --skip;
