@@ -65,6 +65,14 @@ public:
   [[nodiscard]] static std::shared_ptr<Image>
   from_rgba(int width, int height, std::span<const std::uint8_t> rgba, bool premultiplied = true);
 
+  /** 接管预乘 RGBA 缓冲。原尺寸使用的截图和遮罩只需一个纹理层级。 */
+  [[nodiscard]] static std::shared_ptr<Image> from_premultiplied_rgba(
+    int width,
+    int height,
+    std::vector<std::uint8_t> &&pixels,
+    bool mipmaps = false
+  );
+
   /** 图像唯一标识。 */
   [[nodiscard]] inline std::uint64_t id() const noexcept {
     return id_;
@@ -131,7 +139,12 @@ private:
 #ifdef __ANDROID__
   std::unique_ptr<External> external_;
 #endif
-  Image(std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t> pixels);
+  Image(
+    std::uint32_t width,
+    std::uint32_t height,
+    std::vector<std::uint8_t> pixels,
+    bool mipmaps = true
+  );
 
   std::uint64_t id_ = 0;             // 图像唯一标识
   int width_ = 0;                    // 图像宽度
@@ -188,6 +201,14 @@ std::vector<Image::Level> build_mipmaps(
   const std::uint32_t width,
   const std::uint32_t height
 ) {
+  // 提前算出精确容量，避免不断扩容并长期保留多余的像素空间。
+  std::size_t bytes = pixels.size();
+  for (auto w = width, h = height; w > 1u || h > 1u;) {
+    w = std::max(1u, w / 2u);
+    h = std::max(1u, h / 2u);
+    bytes += static_cast<std::size_t>(w) * h * 4u;
+  }
+  pixels.reserve(bytes);
   std::vector<Image::Level> levels;
   levels.push_back(Image::Level { .offset = 0, .width = width, .height = height });
   std::uint32_t w = width;
@@ -368,11 +389,33 @@ namespace yuri::graphics {
 Image::Image(
   const std::uint32_t width,
   const std::uint32_t height,
-  std::vector<std::uint8_t> pixels
+  std::vector<std::uint8_t> pixels,
+  const bool mipmaps
 ) :
   id_(next_image_id()), width_(static_cast<int>(width)), height_(static_cast<int>(height)),
   pixels_(std::move(pixels)) {
-  levels_ = build_mipmaps(pixels_, width, height);
+  if (mipmaps) {
+    levels_ = build_mipmaps(pixels_, width, height);
+  } else {
+    levels_.push_back(Level { .offset = 0, .width = width, .height = height });
+  }
+}
+
+std::shared_ptr<Image> Image::from_premultiplied_rgba(
+  const int width,
+  const int height,
+  std::vector<std::uint8_t> &&pixels,
+  const bool mipmaps
+) {
+  if (width <= 0 || height <= 0 || pixels.size() != static_cast<std::size_t>(width) * height * 4u) {
+    return {};
+  }
+  return std::shared_ptr<Image>(new Image(
+    static_cast<std::uint32_t>(width),
+    static_cast<std::uint32_t>(height),
+    std::move(pixels),
+    mipmaps
+  ));
 }
 
 std::shared_ptr<Image> Image::from_rgba(

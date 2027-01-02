@@ -21,6 +21,7 @@ enum class PrimitiveType : std::uint32_t {
   RotatedRect = 6,    // 旋转的实心或描边圆角矩形
   Ellipse = 7,        // 实心或描边椭圆
   LinearGradient = 8, // 任意仿射变换的线性渐变圆角矩形（纹理为色标查找表）
+  RadialImage = 9,    // 圆形图片遮罩，支持保留圆内或圆外
 };
 
 /** 将像素浮点半径/线宽量化为 12.4 定点 16 位无符号整数（支持 0~4095.9375 px）。 */

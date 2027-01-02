@@ -225,6 +225,15 @@ public:
   /** 在目标矩形绘制栅格图像。 */
   void draw_image_rect(const ImagePtr &image, const Rect &dst, float opacity = 1.0f);
 
+  /** 在现有裁剪范围内保留圆内或圆外的图片，圆心和半径均使用画布坐标。 */
+  void draw_radial_image(
+    const ImagePtr &image,
+    const Rect &dst,
+    Point center,
+    float radius,
+    bool outside = false
+  );
+
   /**
    * 在目标矩形绘制带色调的栅格图像。
    * @param image 图像
@@ -233,6 +242,13 @@ public:
    * @param opacity 额外不透明度
    */
   void draw_image_rect(const ImagePtr &image, const Rect &dst, Color tint, float opacity);
+
+  /**
+   * 用独立的圆角矩形遮罩绘制图像。矩形视口内只提交一个纹理实例，
+   * 遮罩可越过视口边界，适用于圆形揭示与窗口转场。
+   */
+  void
+  draw_masked_image(const ImagePtr &image, const Rect &dst, const RRect &mask, float opacity = 1.f);
 
   /**
    * 把 SVG 文档等比缩放并居中绘制到目标矩形，目标矩形没有有效尺寸时按原始尺寸绘制。
@@ -1188,6 +1204,81 @@ void Canvas::draw_image_rect(
   quad.uv_rect[3] = 1.0f;
   quad.color = with_alpha_f(tint, alpha);
   quad.type_clip = pack_type_clip(PrimitiveType::Image, max_clip_radius());
+  draw_list_.push_image_quad(quad, image);
+}
+
+void Canvas::draw_radial_image(
+  const ImagePtr &image,
+  const Rect &dst,
+  const Point center,
+  const float radius,
+  const bool outside
+) {
+  if (!image || dst.is_empty() || current_.clip_rect.is_empty()) {
+    return;
+  }
+  if (radius <= 0.f) {
+    if (outside) {
+      draw_image_rect(image, dst);
+    }
+    return;
+  }
+  const auto mapped = current_.matrix.map_rect(dst);
+  if (mapped.intersect(current_.clip_rect).is_empty()) {
+    return;
+  }
+  const auto origin = current_.matrix.map_point(center.x, center.y);
+  QuadInstance quad { .bounds = { mapped.left, mapped.top, mapped.right, mapped.bottom },
+                      .uv_rect = { origin.x - mapped.left,
+                                   origin.y - mapped.top,
+                                   radius * current_scale(),
+                                   outside ? -1.f : 1.f },
+                      .color = with_alpha_f(colors::white, current_.opacity),
+                      .type_clip = pack_type_clip(PrimitiveType::RadialImage, max_clip_radius()) };
+  fill_clip(quad);
+  draw_list_.push_image_quad(quad, image);
+}
+
+void Canvas::draw_masked_image(
+  const ImagePtr &image,
+  const Rect &dst,
+  const RRect &mask,
+  const float opacity
+) {
+  if (!image || dst.is_empty() || mask.rect.is_empty() || current_.clip_rect.is_empty()) {
+    return;
+  }
+  if (max_clip_radius() > 0.f) {
+    // 已有圆角裁剪时走与其他嵌套圆角相同的交集规则。
+    save();
+    clip_rrect(mask);
+    draw_image_rect(image, dst, opacity);
+    restore();
+    return;
+  }
+  const auto mapped = current_.matrix.map_rect(dst);
+  const auto clipped = mapped.intersect(current_.clip_rect);
+  const auto shape = current_.matrix.map_rect(mask.rect);
+  if (clipped.is_empty() || clipped.intersect(shape).is_empty()) {
+    return;
+  }
+  // 将原有矩形裁剪移入顶点和纹理坐标，给着色器保留完整遮罩中心和半径。
+  QuadInstance quad {};
+  quad.bounds[0] = clipped.left;
+  quad.bounds[1] = clipped.top;
+  quad.bounds[2] = clipped.right;
+  quad.bounds[3] = clipped.bottom;
+  quad.uv_rect[0] = (clipped.left - mapped.left) / mapped.width();
+  quad.uv_rect[1] = (clipped.top - mapped.top) / mapped.height();
+  quad.uv_rect[2] = (clipped.right - mapped.left) / mapped.width();
+  quad.uv_rect[3] = (clipped.bottom - mapped.top) / mapped.height();
+  quad.clip_rect[0] = shape.left;
+  quad.clip_rect[1] = shape.top;
+  quad.clip_rect[2] = shape.right;
+  quad.clip_rect[3] = shape.bottom;
+  quad.color = with_alpha_f(colors::white, std::clamp(opacity * current_.opacity, 0.f, 1.f));
+  quad.type_clip =
+    pack_type_clip(PrimitiveType::Image, std::max(mask.rx, mask.ry) * current_scale());
   draw_list_.push_image_quad(quad, image);
 }
 

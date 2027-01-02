@@ -208,6 +208,50 @@ void test_mipmap_chain() {
   require(red > 118 && red < 138 && blue > 118 && blue < 138, "缩小绘制使用 mipmap 得到平均色");
 }
 
+/** 图像圆形遮罩中心在裁剪区外时仍使用完整半径。 */
+void test_image_mask() {
+  const auto image = Image::from_rgba(4, 4, std::vector<std::uint8_t>(64, 255), true);
+  Surface s(50, 32);
+  s.draw([&](Canvas *c) {
+    c->clip_rect(Rect::make_xywh(2, 3, 34, 26));
+    c->draw_masked_image(
+      image, Rect::make_wh(50, 32), RRect::make_rect_xy(Rect::make_xywh(12, -10, 52, 52), 26, 26)
+    );
+  });
+  s.readback();
+  require(
+    s.alpha(13, 16) > 230 && s.alpha(13, 4) < 15 && s.alpha(23, 16) == 255,
+    "圆形揭示遮罩保持原始圆心"
+  );
+  require(
+    s.alpha(38, 16) == 0 && s.alpha(26, 1) == 0 && s.alpha(5, 16) == 0, "图像遮罩与原裁剪区域取交集"
+  );
+  Surface circles(100, 32);
+  circles.draw([&](Canvas *c) {
+    for (int n = 0; n < 2; ++n) {
+      c->save();
+      c->translate(n * 50.f, 0);
+      c->clip_rect(Rect::make_xywh(2, 1, 46, 30));
+      c->draw_radial_image(image, Rect::make_wh(50, 32), { 46.f, 4.f }, 25.f, n != 0);
+      c->restore();
+    }
+  });
+  circles.readback();
+  require(
+    circles.alpha(45, 5) == 255 && circles.alpha(95, 5) == 0 && circles.alpha(52, 30) == 255
+      && circles.alpha(49, 20) == 0 && circles.alpha(99, 20) == 0,
+    "圆内与圆外均保留视口裁剪"
+  );
+  for (int i = 2; i < 48; ++i) {
+    const auto sum = circles.alpha(i, 12) + circles.alpha(i + 50, 12);
+    require(sum >= 254 && sum <= 256, "正向和反向圆形遮罩应当互补");
+  }
+  auto single = Image::from_premultiplied_rgba(4, 4, std::vector<std::uint8_t>(64, 255));
+  require(
+    single && single->level_count() == 1 && image->level_count() == 3, "原尺寸纹理无需额外 mip 层级"
+  );
+}
+
 /** 平移、换色与裁剪复用网格，缩放、描边或路径变化后必须重建。 */
 void test_cached_path() {
   auto path =
@@ -1116,6 +1160,7 @@ constexpr std::array kTestCases {
   TestCase { "multi_upload", test_multi_upload },
   TestCase { "glyph_updates", test_glyph_updates },
   TestCase { "scaled_text", test_scaled_text },
+  TestCase { "image_mask", test_image_mask },
   TestCase { "cached_path", test_cached_path },
   TestCase { "path_fill_and_stroke", test_path_fill_and_stroke },
   TestCase { "rotate_and_oval", test_rotate_and_oval },

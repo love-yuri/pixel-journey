@@ -387,7 +387,8 @@ GLuint Renderer::image_texture(const ImagePtr &image) {
 }
 
 unsigned Renderer::icon_layer(const ImagePtr &image) {
-  if (image->width() != image->height()) {
+  // 同一图标数组共享完整的 mip 链，单层快照和遮罩使用独立纹理单元。
+  if (image->width() != image->height() || image->level_count() <= 1u) {
     return 0;
   }
   if (const auto it = images_.find(image->id()); it != images_.end()) {

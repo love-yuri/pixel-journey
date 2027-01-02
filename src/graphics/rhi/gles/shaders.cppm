@@ -192,6 +192,11 @@ void main() {
     shape = vec4(radius, 0.0, 0.0, 0.0);
     axes = vec4(ax, ay);
     uv = in_uv_rect.zw;
+  } else if (prim_type == 9u) {
+    // 圆形遮罩复用原有的四个轴参数。局部坐标始终是相对于图片原点的像素值。
+    center = in_bounds.xy;
+    shape = vec4(1.0 / size, 0.0, 0.0);
+    axes = in_uv_rect;
   } else if (prim_type == 2u || prim_type == 3u) {
     // 字形与图片：按包围盒插值纹理坐标，裁剪后不会拉伸；局部坐标相对包围盒原点
     uv = in_uv_rect.xy;
@@ -382,36 +387,40 @@ void main() {
     return;
   }
 
-  if (v_type == 3u) {
-    // 先采样保证 mipmap 梯度完整，再施加圆角裁剪与不透明度调制
+  if (v_type == 3u || v_type == 9u) {
+    // 圆形遮罩保留像素坐标计算覆盖率，采样时和普通图片使用相同的合批槽位。
+    vec2 uv = v_type == 9u ? v_local * v_shape.xy : v_local;
 #ifdef EXTERNAL_IMAGE
     // 画布原点在左上。先转为 GL 纹理坐标，再应用生产者的裁切与方向变换。
-    vec2 uv = (texture_matrix * vec4(v_local.x, 1.0 - v_local.y, 0.0, 1.0)).xy;
+    uv = (texture_matrix * vec4(uv.x, 1.0 - uv.y, 0.0, 1.0)).xy;
     vec4 texel = texture(u_tex, uv);
     // 与原来 RGBA8 缩略图的非零判断一致，遮挡查询只统计有颜色的采样点。
     if (probe_nonblack && all(lessThan(texel.rgb, vec3(0.5 / 255.0)))) discard;
 #else
     // GLES 采样器数组使用常量下标。分支前计算梯度，保留每张图片原有的 mipmap 采样。
-    vec2 dx = dFdx(v_local);
-    vec2 dy = dFdy(v_local);
+    vec2 dx = dFdx(uv);
+    vec2 dy = dFdy(uv);
     vec4 texel;
     int slot = int(v_extra.w);
     if (slot >= 192) {
-      texel = textureGrad(u_icons[1], vec3(v_local, float(slot-192)), dx, dy);
+      texel = textureGrad(u_icons[1], vec3(uv, float(slot-192)), dx, dy);
     } else if (slot >= 128) {
-      texel = textureGrad(u_icons[0], vec3(v_local, float(slot-128)), dx, dy);
+      texel = textureGrad(u_icons[0], vec3(uv, float(slot-128)), dx, dy);
     } else switch (slot) {
-      case 1: texel = textureGrad(u_images[0], v_local, dx, dy); break;
-      case 2: texel = textureGrad(u_images[1], v_local, dx, dy); break;
-      case 3: texel = textureGrad(u_images[2], v_local, dx, dy); break;
-      case 4: texel = textureGrad(u_images[3], v_local, dx, dy); break;
-      case 5: texel = textureGrad(u_images[4], v_local, dx, dy); break;
-      case 6: texel = textureGrad(u_images[5], v_local, dx, dy); break;
-      case 7: texel = textureGrad(u_images[6], v_local, dx, dy); break;
-      default: texel = textureGrad(u_tex, v_local, dx, dy); break;
+      case 1: texel = textureGrad(u_images[0], uv, dx, dy); break;
+      case 2: texel = textureGrad(u_images[1], uv, dx, dy); break;
+      case 3: texel = textureGrad(u_images[2], uv, dx, dy); break;
+      case 4: texel = textureGrad(u_images[3], uv, dx, dy); break;
+      case 5: texel = textureGrad(u_images[4], uv, dx, dy); break;
+      case 6: texel = textureGrad(u_images[5], uv, dx, dy); break;
+      case 7: texel = textureGrad(u_images[6], uv, dx, dy); break;
+      default: texel = textureGrad(u_tex, uv, dx, dy); break;
     }
 #endif
     float cov = clip_coverage();
+    if (v_type == 9u) {
+      cov *= clamp((v_axes.z - length(v_local - v_axes.xy)) * v_axes.w + 0.5, 0.0, 1.0);
+    }
     out_color = texel * v_color * cov;
     return;
   }
