@@ -1,6 +1,6 @@
 # 代码样式
 
-本文是 `libs/pixel-journey` 的权威代码规范。修改代码前先读本文，提交前对每个改动文件
+本文是 `libs/yuri-ui` 的权威代码规范。修改代码前先读本文，提交前对每个改动文件
 运行一次 `clang-format -i <file>`。`AGENTS.md` 的 “Coding Conventions” 指向本文。
 
 ## 1. 工具与提交前检查

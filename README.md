@@ -71,7 +71,7 @@ yuc types --check
 ## 项目结构
 
 ```
-pixel-journey/
+yuri-ui/
 ├── cmake/                          # CMake 构建配置
 │   ├── compiler_options.cmake      # 编译器选项
 │   ├── cxx_modules.cmake           # C++23 模块支持
@@ -198,8 +198,8 @@ Linux 版打开窗口需要原生 Wayland 会话；自动化测试和离屏基�
 
 ```bash
 # 克隆项目
-git clone https://github.com/love-yuri/pixel-journey.git
-cd pixel-journey
+git clone https://github.com/love-yuri/yuri-ui.git
+cd yuri-ui
 
 # 构建项目
 mkdir build && cd build
