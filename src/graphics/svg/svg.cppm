@@ -80,7 +80,7 @@ public:
 
   /**
    * 把文档的全部图形展开为带抗锯齿边距的三角形。
-   * 矩阵只含轴对齐缩放和平移时，复用按缩放缓存的三角化结果。
+   * 只改变平移、颜色或透明度时复用三角化结果。
    * @param matrix 文档坐标到目标坐标的变换，原点为 viewBox 左上角
    * @param fallback_color 文档内未指定 color 属性时 currentColor 的取值
    * @param opacity 整体不透明度
@@ -92,6 +92,16 @@ public:
     float opacity,
     std::vector<FillVertex> &out
   ) const;
+
+  /**
+   * 获取已经着色、尚未平移的顶点，供画布直接写入绘制列表。
+   * @param matrix 文档到画布的变换，平移由调用方应用
+   * @param fallback_color 文档未指定的 currentColor
+   * @param opacity 整体不透明度
+   * @return 文档持有的顶点，在下次调用 triangles 或 emit 前有效
+   */
+  [[nodiscard]] std::span<const FillVertex>
+  triangles(const Matrix &matrix, Color fallback_color, float opacity) const;
 
 private:
   SvgDocument() = default;
@@ -113,8 +123,11 @@ private:
     Style style;              // 样式
   };
 
-  /** 把全部图形三角化到 cache_，顶点不含平移与颜色。 */
-  void rebuild(const Matrix &matrix, float scale) const;
+  /**
+   * 重建不含平移的三角形和样式区间。
+   * @param matrix 去除平移后的变换
+   */
+  void rebuild(const Matrix &matrix) const;
 
   std::vector<Shape> shapes_;              // 按文档顺序排列的图形
   Rect view_box_ = Rect::make_empty();     // 根元素的 viewBox
@@ -122,7 +135,9 @@ private:
   float height_ = 0.0f;                    // 文档高度
   mutable std::vector<FillVertex> cache_;  // 缓存的三角形顶点
   mutable std::vector<ShapeRange> ranges_; // 缓存中各图形的区间
-  mutable float cache_scale_ = -1.0f;      // 缓存对应的等比缩放
+  mutable std::optional<Matrix> transform_; // 平移以外的完整变换，区分旋转、镜像与非等比缩放
+  mutable Color color_ = 0;                 // 顶点使用的 currentColor
+  mutable float opacity_ = 0;               // 顶点使用的整体透明度
 };
 
 /** SVG 文档共享指针别名。 */
@@ -1008,23 +1023,27 @@ std::shared_ptr<SvgDocument> SvgDocument::load_from_file(const std::filesystem::
   return parse(xml);
 }
 
-void SvgDocument::rebuild(const Matrix &matrix, const float scale) const {
+void SvgDocument::rebuild(const Matrix &matrix) const {
   cache_.clear();
   ranges_.clear();
-  const float tolerance = 0.1f / std::max(std::abs(scale), 1.0e-4f);
+  const float scale =
+    std::max(std::hypot(matrix.scale_x, matrix.skew_y), std::hypot(matrix.skew_x, matrix.scale_y));
+  const float tolerance = 0.1f / std::max(scale, 1.0e-4f);
   std::vector<Contour> contours;
   std::vector<Contour> outlines;
   for (const auto &shape : shapes_) {
     ShapeRange range;
     range.style = shape.style;
     range.begin = cache_.size();
-    if (shape.style.has_fill) {
+    const bool stroke = shape.style.has_stroke && shape.style.stroke_width > 0.f;
+    if (shape.style.has_fill || stroke) {
       contours = flatten_path(shape.path, tolerance);
+    }
+    if (shape.style.has_fill) {
       tessellate_fill(contours, 0, matrix, cache_);
     }
     range.fill_end = cache_.size();
-    if (shape.style.has_stroke && shape.style.stroke_width > 0.0f) {
-      contours = flatten_path(shape.path, tolerance);
+    if (stroke) {
       // 描边在文档坐标系中按用户单位展开，再随矩阵一起缩放
       const StrokeOptions options { .width = shape.style.stroke_width,
                                     .cap = shape.style.cap,
@@ -1040,30 +1059,27 @@ void SvgDocument::rebuild(const Matrix &matrix, const float scale) const {
       ranges_.push_back(range);
     }
   }
-  cache_scale_ = scale;
+  transform_ = matrix;
 }
 
-void SvgDocument::emit(
+std::span<const FillVertex> SvgDocument::triangles(
   const Matrix &matrix,
   const Color fallback_color,
-  const float opacity,
-  std::vector<FillVertex> &out
+  const float opacity
 ) const {
-  const float scale = matrix.uniform_scale();
-  const bool cacheable = matrix.is_axis_aligned();
   if (
-    !cacheable || cache_scale_ < 0.0f
-    || std::abs(scale - cache_scale_) > 1.0e-3f * std::max(1.0f, std::abs(scale))
+    !transform_ || transform_->scale_x != matrix.scale_x || transform_->scale_y != matrix.scale_y
+    || transform_->skew_x != matrix.skew_x || transform_->skew_y != matrix.skew_y
   ) {
     Matrix local = matrix;
     local.trans_x = 0.0f;
     local.trans_y = 0.0f;
-    rebuild(local, cacheable ? scale : -2.0f);
+    rebuild(local);
+  } else if (fallback_color == color_ && opacity == opacity_) {
+    return cache_;
   }
-
-  const float offset_x = matrix.trans_x;
-  const float offset_y = matrix.trans_y;
-  out.reserve(out.size() + cache_.size());
+  color_ = fallback_color;
+  opacity_ = opacity;
   for (const auto &range : ranges_) {
     const Style &style = range.style;
     const Color current = style.current_set ? style.current : fallback_color;
@@ -1074,19 +1090,27 @@ void SvgDocument::emit(
       style.stroke_current ? current : style.stroke, opacity * style.opacity * style.stroke_opacity
     );
     for (std::size_t i = range.begin; i < range.fill_end; ++i) {
-      FillVertex vertex = cache_[i];
-      vertex.x += offset_x;
-      vertex.y += offset_y;
-      vertex.color = fill;
-      out.push_back(vertex);
+      cache_[i].color = fill;
     }
     for (std::size_t i = range.fill_end; i < range.end; ++i) {
-      FillVertex vertex = cache_[i];
-      vertex.x += offset_x;
-      vertex.y += offset_y;
-      vertex.color = stroke;
-      out.push_back(vertex);
+      cache_[i].color = stroke;
     }
+  }
+  return cache_;
+}
+
+void SvgDocument::emit(
+  const Matrix &matrix,
+  const Color fallback_color,
+  const float opacity,
+  std::vector<FillVertex> &out
+) const {
+  const auto vertices = triangles(matrix, fallback_color, opacity);
+  out.reserve(out.size() + vertices.size());
+  for (auto vertex : vertices) {
+    vertex.x += matrix.trans_x;
+    vertex.y += matrix.trans_y;
+    out.push_back(vertex);
   }
 }
 

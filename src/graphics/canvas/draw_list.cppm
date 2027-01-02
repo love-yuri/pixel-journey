@@ -289,17 +289,27 @@ public:
    * @param vertices 顶点列表
    */
   void push_triangles(const std::span<const PathVertex> vertices) {
-    if (vertices.empty()) {
-      return;
+    std::ranges::copy(vertices, allocate_triangles(vertices.size()).begin());
+  }
+
+  /**
+   * 让路径和 SVG 直接写入当前帧，省去临时顶点数组和整段复制。
+   * @param size 三角形顶点数
+   * @return 本次追加的可写区间，下次追加前完成写入
+   */
+  [[nodiscard]] std::span<PathVertex> allocate_triangles(const std::size_t size) {
+    if (size == 0) {
+      return {};
     }
     const auto first = static_cast<std::uint32_t>(mesh_vertices_.size());
-    mesh_vertices_.insert(mesh_vertices_.end(), vertices.begin(), vertices.end());
-    const auto count = static_cast<std::uint32_t>(vertices.size());
+    mesh_vertices_.resize(mesh_vertices_.size() + size);
+    const auto count = static_cast<std::uint32_t>(size);
     if (!batches_.empty() && batches_.back().kind == BatchKind::Mesh) {
       batches_.back().count += count;
     } else {
       batches_.push_back(DrawBatch { .kind = BatchKind::Mesh, .first = first, .count = count });
     }
+    return std::span(mesh_vertices_).last(size);
   }
 
   /**

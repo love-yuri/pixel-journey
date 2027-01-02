@@ -253,8 +253,13 @@ private:
     PrimitiveType type
   );
 
-  /** 把带抗锯齿边距的三角形写入绘制列表。 */
-  void push_fill_triangles(const std::vector<FillVertex> &vertices) noexcept;
+  /**
+   * 把带抗锯齿边距的三角形直接写入绘制列表。
+   * @param vertices 路径或 SVG 的顶点
+   * @param dx 画布横向平移量
+   * @param dy 画布纵向平移量
+   */
+  void push_fill_triangles(std::span<const FillVertex> vertices, float dx = 0, float dy = 0);
 
   /** 当前的等比缩放因子。 */
   [[nodiscard]] float current_scale() const noexcept {
@@ -267,7 +272,6 @@ private:
   std::vector<Contour> tmp_contours_; // 复用的路径展平缓冲
   std::vector<Contour> tmp_outlines_; // 复用的描边展开缓冲
   std::vector<FillVertex> tmp_fill_;  // 复用的三角化缓冲
-  std::vector<PathVertex> tmp_mesh_;  // 复用的三角形顶点缓冲
 };
 
 } // namespace yuri::graphics
@@ -425,7 +429,6 @@ ClipCornerRadii intersect_clip_radii(
 Canvas::Canvas() {
   state_stack_.reserve(32);
   tmp_fill_.reserve(256);
-  tmp_mesh_.reserve(256);
 }
 
 void Canvas::begin(const float width, const float height) {
@@ -862,14 +865,18 @@ void Canvas::draw_line(
   draw_list_.push_quad(quad);
 }
 
-void Canvas::push_fill_triangles(const std::vector<FillVertex> &vertices) noexcept {
+void Canvas::push_fill_triangles(
+  const std::span<const FillVertex> vertices,
+  const float dx,
+  const float dy
+) {
   const auto &clip = current_.clip_rect;
-  tmp_mesh_.clear();
-  tmp_mesh_.reserve(vertices.size());
-  for (const auto &vertex : vertices) {
-    PathVertex out {};
-    out.x = vertex.x;
-    out.y = vertex.y;
+  auto output = draw_list_.allocate_triangles(vertices.size());
+  for (std::size_t i = 0; i < vertices.size(); ++i) {
+    const auto &vertex = vertices[i];
+    auto &out = output[i];
+    out.x = vertex.x + dx;
+    out.y = vertex.y + dy;
     out.color = vertex.color;
     out.clip_rect[0] = clip.left;
     out.clip_rect[1] = clip.top;
@@ -878,9 +885,7 @@ void Canvas::push_fill_triangles(const std::vector<FillVertex> &vertices) noexce
     for (std::size_t k = 0; k < 5; ++k) {
       out.edge[k] = vertex.edge[k];
     }
-    tmp_mesh_.push_back(out);
   }
-  draw_list_.push_triangles(tmp_mesh_);
 }
 
 void Canvas::draw_path(const Path &path, const Paint &paint) {
@@ -1128,11 +1133,9 @@ void Canvas::draw_svg(
 
   Matrix total = current_.matrix;
   total.pre_concat(local);
-  tmp_fill_.clear();
-  document.emit(total, current_color, opacity, tmp_fill_);
-  if (!tmp_fill_.empty()) {
-    push_fill_triangles(tmp_fill_);
-  }
+  push_fill_triangles(
+    document.triangles(total, current_color, opacity), total.trans_x, total.trans_y
+  );
 }
 
 } // namespace yuri::graphics

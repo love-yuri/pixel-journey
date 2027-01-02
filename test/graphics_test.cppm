@@ -634,6 +634,40 @@ void test_svg_rendering() {
   require(surface.pixel(8, 10) == 0xFF0000FFu, "填充路径使用 currentColor");
 }
 
+/** 同一份矢量文档平移、换色、镜像和旋转后不能复用错误的几何或颜色。 */
+void test_svg_transform_cache() {
+  const auto document = svg::SvgDocument::parse(
+    R"(<svg width="16" height="16" viewBox="0 0 16 16">
+    <rect x="1" y="2" width="5" height="6" fill="currentColor" stroke="#00ff00"/>
+    </svg>)"
+  );
+  require(document != nullptr, "加载非对称 SVG");
+  Surface target(32, 24);
+  const auto draw = [&](const Matrix &matrix, const Color color, const float opacity) {
+    target.draw([&](Canvas *canvas) {
+      canvas->concat(matrix);
+      canvas->draw_svg(*document, Rect::make_wh(16, 16), color, opacity);
+    });
+    target.readback();
+  };
+  draw(Matrix::identity(), 0xffff0000u, 1.f);
+  require(target.pixel(3, 5) == 0xffff0000u, "初次绘制使用红色");
+  draw(Matrix::make_translate(8, 0), 0xff0000ffu, 1.f);
+  require(target.pixel(11, 5) == 0xff0000ffu && !target.alpha(3, 5), "平移与换色独立生效");
+  draw(Matrix::make_translate(4, 3), 0xff0000ffu, .5f);
+  require(std::abs(int(target.alpha(7, 8)) - 128) <= 1, "透明度改变时更新顶点颜色");
+  auto mirror = Matrix::make_scale(-1, 1);
+  mirror.trans_x = 16;
+  draw(mirror, 0xffff0000u, 1.f);
+  require(target.pixel(13, 5) == 0xffff0000u && !target.alpha(3, 5), "镜像与原图不能混用");
+  auto rotation = Matrix::make_rotate(90);
+  rotation.trans_x = 16;
+  draw(rotation, 0xffff0000u, 1.f);
+  require(target.pixel(10, 3) == 0xffff0000u && !target.alpha(3, 5), "旋转后位置正确");
+  draw(Matrix::make_scale(2, .5f), 0xffff0000u, 1.f);
+  require(target.pixel(9, 2) == 0xffff0000u && !target.alpha(3, 6), "非等比缩放独立缓存");
+}
+
 /** 验证字体度量接口，以及关闭 hinting 后的线性度量和亚像素相位。 */
 void test_font_metrics() {
   Font font = font::default_font();
@@ -1004,6 +1038,7 @@ constexpr std::array kTestCases {
   TestCase { "quads_after_mesh", test_quads_after_mesh },
   TestCase { "nested_alpha_layer", test_nested_alpha_layer },
   TestCase { "svg_rendering", test_svg_rendering },
+  TestCase { "svg_transform_cache", test_svg_transform_cache },
   TestCase { "font_metrics", test_font_metrics },
   TestCase { "linear_gradient", test_linear_gradient },
   TestCase { "image_tint", test_image_tint },
