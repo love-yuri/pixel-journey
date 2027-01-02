@@ -21,7 +21,8 @@ declare module 'yuri-ui/vue' {
   export type GlobalComponents = {
     [K in keyof YuriComponents]: DefineComponent<
       TemplateProps<YuriComponents[K]['$props']>,
-      InstanceType<YuriComponents[K]>['$emit']
+      InstanceType<YuriComponents[K]>['$emit'],
+      InstanceType<YuriComponents[K]>['$slots']
     >;
   };
 

@@ -8,6 +8,82 @@
     "html": {
       "tags": [
         {
+          "name": "Popup",
+          "description": "锚定父容器的浮层，按 Esc 或点击外部时关闭",
+          "attributes": [
+            {
+              "name": "v-model",
+              "required": true,
+              "description": "浮层开关，需要可写布尔 ref"
+            },
+            {
+              "name": "placement",
+              "description": "",
+              "value": {
+                "type": "enum",
+                "values": [
+                  {
+                    "name": "top"
+                  },
+                  {
+                    "name": "bottom"
+                  },
+                  {
+                    "name": "left"
+                  },
+                  {
+                    "name": "right"
+                  }
+                ]
+              }
+            },
+            {
+              "name": ":placement",
+              "description": "动态绑定 placement"
+            },
+            {
+              "name": "gap",
+              "description": "",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":gap",
+              "description": "动态绑定 gap"
+            }
+          ]
+        },
+        {
+          "name": "MenuItem",
+          "description": "容器 #contextmenu 插槽的菜单项或分隔线",
+          "attributes": [
+            {
+              "name": "@click",
+              "description": "模板事件 @click，回调签名为 `() => void`。",
+              "value": {
+                "kind": "expression",
+                "type": "() => void",
+                "required": true
+              }
+            }
+          ],
+          "js": {
+            "events": [
+              {
+                "name": "click",
+                "type": "() => void",
+                "description": "模板事件 @click，回调签名为 `() => void`。"
+              }
+            ]
+          }
+        },
+        {
+          "name": "MenuSeparator",
+          "description": "容器 #contextmenu 插槽的菜单项或分隔线",
+          "attributes": []
+        },
+        {
           "name": "VBox",
           "description": "container 原生控件",
           "attributes": [
@@ -36,6 +112,17 @@
             {
               "name": ":padding",
               "description": "动态绑定 padding"
+            },
+            {
+              "name": "title",
+              "description": "通用布局属性",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": ":title",
+              "description": "动态绑定 title"
             },
             {
               "name": "width",
@@ -135,8 +222,32 @@
             {
               "name": ":visible",
               "description": "动态绑定 visible"
+            },
+            {
+              "name": "@click",
+              "description": "模板事件 @click，回调签名为 `() => void`。",
+              "value": {
+                "kind": "expression",
+                "type": "() => void",
+                "required": true
+              }
             }
-          ]
+          ],
+          "vue-slots": [
+            {
+              "name": "contextmenu",
+              "description": "右键时打开的原生菜单，支持 MenuItem 和 MenuSeparator"
+            }
+          ],
+          "js": {
+            "events": [
+              {
+                "name": "click",
+                "type": "() => void",
+                "description": "模板事件 @click，回调签名为 `() => void`。"
+              }
+            ]
+          }
         },
         {
           "name": "HBox",
@@ -169,6 +280,17 @@
               "description": "动态绑定 padding"
             },
             {
+              "name": "title",
+              "description": "通用布局属性",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": ":title",
+              "description": "动态绑定 title"
+            },
+            {
               "name": "width",
               "description": "通用布局属性",
               "value": {
@@ -266,8 +388,32 @@
             {
               "name": ":visible",
               "description": "动态绑定 visible"
+            },
+            {
+              "name": "@click",
+              "description": "模板事件 @click，回调签名为 `() => void`。",
+              "value": {
+                "kind": "expression",
+                "type": "() => void",
+                "required": true
+              }
             }
-          ]
+          ],
+          "vue-slots": [
+            {
+              "name": "contextmenu",
+              "description": "右键时打开的原生菜单，支持 MenuItem 和 MenuSeparator"
+            }
+          ],
+          "js": {
+            "events": [
+              {
+                "name": "click",
+                "type": "() => void",
+                "description": "模板事件 @click，回调签名为 `() => void`。"
+              }
+            ]
+          }
         },
         {
           "name": "ScrollArea",
@@ -311,6 +457,17 @@
               "description": "动态绑定 padding"
             },
             {
+              "name": "title",
+              "description": "通用布局属性",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": ":title",
+              "description": "动态绑定 title"
+            },
+            {
               "name": "width",
               "description": "通用布局属性",
               "value": {
@@ -408,8 +565,335 @@
             {
               "name": ":visible",
               "description": "动态绑定 visible"
+            },
+            {
+              "name": "@click",
+              "description": "模板事件 @click，回调签名为 `() => void`。",
+              "value": {
+                "kind": "expression",
+                "type": "() => void",
+                "required": true
+              }
             }
-          ]
+          ],
+          "vue-slots": [
+            {
+              "name": "contextmenu",
+              "description": "右键时打开的原生菜单，支持 MenuItem 和 MenuSeparator"
+            }
+          ],
+          "js": {
+            "events": [
+              {
+                "name": "click",
+                "type": "() => void",
+                "description": "模板事件 @click，回调签名为 `() => void`。"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Layers",
+          "description": "container 原生控件",
+          "attributes": [
+            {
+              "name": "class",
+              "description": "静态或 Tailwind 工具类，可配合 :class 动态切换"
+            },
+            {
+              "name": "title",
+              "description": "通用布局属性",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": ":title",
+              "description": "动态绑定 title"
+            },
+            {
+              "name": "width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":width",
+              "description": "动态绑定 width"
+            },
+            {
+              "name": "height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":height",
+              "description": "动态绑定 height"
+            },
+            {
+              "name": "min-width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":min-width",
+              "description": "动态绑定 min-width"
+            },
+            {
+              "name": "max-width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":max-width",
+              "description": "动态绑定 max-width"
+            },
+            {
+              "name": "min-height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":min-height",
+              "description": "动态绑定 min-height"
+            },
+            {
+              "name": "max-height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":max-height",
+              "description": "动态绑定 max-height"
+            },
+            {
+              "name": "flex",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":flex",
+              "description": "动态绑定 flex"
+            },
+            {
+              "name": "enabled",
+              "description": "通用布局属性",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": ":enabled",
+              "description": "动态绑定 enabled"
+            },
+            {
+              "name": "visible",
+              "description": "通用布局属性",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": ":visible",
+              "description": "动态绑定 visible"
+            },
+            {
+              "name": "@click",
+              "description": "模板事件 @click，回调签名为 `() => void`。",
+              "value": {
+                "kind": "expression",
+                "type": "() => void",
+                "required": true
+              }
+            }
+          ],
+          "vue-slots": [
+            {
+              "name": "contextmenu",
+              "description": "右键时打开的原生菜单，支持 MenuItem 和 MenuSeparator"
+            }
+          ],
+          "js": {
+            "events": [
+              {
+                "name": "click",
+                "type": "() => void",
+                "description": "模板事件 @click，回调签名为 `() => void`。"
+              }
+            ]
+          }
+        },
+        {
+          "name": "LazyColumn",
+          "description": "lazy 原生控件",
+          "attributes": [
+            {
+              "name": "class",
+              "description": "静态或 Tailwind 工具类，可配合 :class 动态切换"
+            },
+            {
+              "name": "item-height",
+              "description": "控件属性 item_height",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": "overscan",
+              "description": "控件属性 overscan",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": "prefetch",
+              "description": "控件属性 prefetch",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": "title",
+              "description": "通用布局属性",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": ":title",
+              "description": "动态绑定 title"
+            },
+            {
+              "name": "width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":width",
+              "description": "动态绑定 width"
+            },
+            {
+              "name": "height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":height",
+              "description": "动态绑定 height"
+            },
+            {
+              "name": "min-width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":min-width",
+              "description": "动态绑定 min-width"
+            },
+            {
+              "name": "max-width",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":max-width",
+              "description": "动态绑定 max-width"
+            },
+            {
+              "name": "min-height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":min-height",
+              "description": "动态绑定 min-height"
+            },
+            {
+              "name": "max-height",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":max-height",
+              "description": "动态绑定 max-height"
+            },
+            {
+              "name": "flex",
+              "description": "通用布局属性",
+              "value": {
+                "type": "number"
+              }
+            },
+            {
+              "name": ":flex",
+              "description": "动态绑定 flex"
+            },
+            {
+              "name": "enabled",
+              "description": "通用布局属性",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": ":enabled",
+              "description": "动态绑定 enabled"
+            },
+            {
+              "name": "visible",
+              "description": "通用布局属性",
+              "value": {
+                "type": "boolean"
+              }
+            },
+            {
+              "name": ":visible",
+              "description": "动态绑定 visible"
+            },
+            {
+              "name": "@reach-end",
+              "description": "模板事件 @reach-end，回调签名为 `() => void`。",
+              "value": {
+                "kind": "expression",
+                "type": "() => void",
+                "required": true
+              }
+            }
+          ],
+          "js": {
+            "events": [
+              {
+                "name": "reach-end",
+                "type": "() => void",
+                "description": "模板事件 @reach-end，回调签名为 `() => void`。"
+              }
+            ]
+          }
         },
         {
           "name": "Label",
@@ -494,6 +978,17 @@
             {
               "name": ":role",
               "description": "动态绑定 role"
+            },
+            {
+              "name": "title",
+              "description": "通用布局属性",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": ":title",
+              "description": "动态绑定 title"
             },
             {
               "name": "width",
@@ -689,6 +1184,17 @@
               "description": "动态绑定 visible"
             },
             {
+              "name": "title",
+              "description": "通用布局属性",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": ":title",
+              "description": "动态绑定 title"
+            },
+            {
               "name": "width",
               "description": "通用布局属性",
               "value": {
@@ -827,6 +1333,17 @@
               "description": "动态绑定 value"
             },
             {
+              "name": "title",
+              "description": "通用布局属性",
+              "value": {
+                "type": "string"
+              }
+            },
+            {
+              "name": ":title",
+              "description": "动态绑定 title"
+            },
+            {
               "name": "width",
               "description": "通用布局属性",
               "value": {
@@ -956,6 +1473,12 @@
             {
               "name": ":class",
               "description": "动态 class 对象"
+            }
+          ],
+          "vue-slots": [
+            {
+              "name": "contextmenu",
+              "description": "右键时打开的原生菜单，支持 MenuItem 和 MenuSeparator"
             }
           ]
         },

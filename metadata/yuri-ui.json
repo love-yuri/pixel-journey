@@ -18,6 +18,41 @@
   },
   "components": [
     {
+      "tag": "Popup",
+      "kind": "popup",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::dsl::Popup",
+      "factory": "yuri::ui::dsl::Popup",
+      "children": "elements",
+      "model": { "prop": "open", "event": "dismissed" },
+      "properties": {
+        "open": { "type": "boolean", "bindable": true },
+        "placement": { "type": "enum", "values": ["top", "bottom", "left", "right"] },
+        "gap": { "type": "number" }
+      },
+      "signals": {}
+    },
+    {
+      "tag": "MenuItem",
+      "kind": "menu-item",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::dsl::MenuItem",
+      "factory": "yuri::ui::dsl::MenuItem",
+      "children": "text",
+      "properties": {},
+      "signals": { "click": { "args": [] } }
+    },
+    {
+      "tag": "MenuSeparator",
+      "kind": "menu-separator",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::dsl::MenuItem",
+      "factory": "yuri::ui::dsl::MenuSeparator",
+      "children": "none",
+      "properties": {},
+      "signals": {}
+    },
+    {
       "tag": "VBox",
       "kind": "container",
       "direction": "column",
@@ -30,7 +65,7 @@
         "spacing": { "type": "number", "setter": "spacing", "bindable": true },
         "padding": { "type": "number", "setter": "padding", "bindable": true }
       },
-      "signals": {}
+      "signals": { "click": { "args": [] } }
     },
     {
       "tag": "HBox",
@@ -45,7 +80,7 @@
         "spacing": { "type": "number", "setter": "spacing", "bindable": true },
         "padding": { "type": "number", "setter": "padding", "bindable": true }
       },
-      "signals": {}
+      "signals": { "click": { "args": [] } }
     },
     {
       "tag": "ScrollArea",
@@ -61,7 +96,35 @@
         "spacing": { "type": "number", "setter": "spacing", "bindable": true },
         "padding": { "type": "number", "setter": "padding", "bindable": true }
       },
-      "signals": {}
+      "signals": { "click": { "args": [] } }
+    },
+    {
+      "tag": "Layers",
+      "kind": "container",
+      "direction": "layers",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::Widget",
+      "factory": "yuri::ui::dsl::Layers",
+      "createMethod": "dsl::Layers()",
+      "children": "many",
+      "properties": {},
+      "signals": { "click": { "args": [] } }
+    },
+    {
+      "tag": "LazyColumn",
+      "kind": "lazy",
+      "direction": "column",
+      "cppModule": "yuri.ui.dsl",
+      "cppType": "yuri::ui::components::ScrollArea",
+      "factory": "yuri::ui::dsl::LazyColumn",
+      "createMethod": "dsl::LazyColumn(source)",
+      "children": "many",
+      "properties": {
+        "item-height": { "type": "number", "setter": "item_height", "bindable": false },
+        "overscan": { "type": "number", "setter": "overscan", "bindable": false, "optional": true },
+        "prefetch": { "type": "number", "setter": "prefetch", "bindable": false, "optional": true }
+      },
+      "signals": { "reach-end": { "args": [] } }
     },
     {
       "tag": "Label",
@@ -129,6 +192,7 @@
     "h6": { "role": "text", "labelRole": "Heading6" }
   },
   "commonProperties": {
+    "title": { "type": "string", "bindable": true },
     "width": { "type": "number", "bindable": true },
     "height": { "type": "number", "bindable": true },
     "min-width": { "type": "number", "bindable": true },
@@ -184,6 +248,7 @@
       "flex-direction": { "type": "keyword", "key": "direction", "values": ["row", "column"], "layout": true },
       "flex-wrap": { "type": "keyword", "key": "flexWrap", "values": ["nowrap", "wrap"], "layout": true },
       "align-items": { "type": "keyword", "key": "alignItems", "values": ["stretch", "flex-start", "center", "flex-end"], "layout": true },
+      "text-align": { "type": "keyword", "key": "textAlign", "values": ["left", "center", "right"], "layout": false },
       "justify-content": { "type": "keyword", "key": "justifyContent", "values": ["flex-start", "center", "flex-end", "space-between"], "layout": true },
       "flex": { "type": "flex", "key": "flex", "layout": true },
       "transform": { "type": "transform", "key": "transform", "layout": false },
@@ -201,7 +266,7 @@
     "tailwind": {
       "rootFontSize": 16,
       "spacingUnit": 4,
-      "utilities": ["flex", "flex-col", "flex-row", "flex-1", "items-center", "items-start", "items-end", "justify-center", "gap-*", "p-*", "px-*", "py-*", "w-*", "h-*", "rounded-*", "rounded-xl", "text-*", "bg-*", "overflow-*", "overflow-x-*", "overflow-y-*"]
+      "utilities": ["pointer-events-none", "pointer-events-auto", "flex", "flex-col", "flex-row", "flex-1", "items-center", "items-start", "items-end", "justify-center", "gap-*", "p-*", "px-*", "py-*", "w-*", "h-*", "rounded-*", "rounded-xl", "text-*", "bg-*", "overflow-*", "overflow-x-*", "overflow-y-*"]
     }
   }
 }

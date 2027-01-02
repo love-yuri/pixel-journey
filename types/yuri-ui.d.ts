@@ -18,15 +18,25 @@ export declare function ref<T>(): Ref<T | undefined>;
 /** 把 props 转成保持连接的只读 ref。 */
 export declare function toRefs<T extends object>(props: T): { [K in keyof T]: ReadonlyRef<T[K]> };
 
+export interface DefaultSlots {
+  default?: () => any;
+}
+
+export interface ContainerSlots extends DefaultSlots {
+  /** 右键时按需构建原生菜单，可包含 MenuItem 和 MenuSeparator。 */
+  contextmenu?: () => any;
+}
+
 /** Vue 模板中识别组件所需的构造签名。 */
-export type DefineComponent<Props = Record<string, unknown>, Emit = {}> = {
-  new (...args: any[]): { $props: Props; $emit: Emit };
+export type DefineComponent<Props = Record<string, unknown>, Emit = {}, Slots = DefaultSlots> = {
+  new (...args: any[]): { $props: Props; $emit: Emit; $slots: Slots };
   $props: Props;
 };
 
 /** 全部原生节点共享的通用布局属性。 */
 export interface CommonProps {
   class?: string;
+  "title"?: string;
   "width"?: number;
   "height"?: number;
   "min-width"?: number;
@@ -38,20 +48,81 @@ export interface CommonProps {
   "visible"?: boolean;
 }
 
+/** 锚点容器的弹窗，v-model 控制打开与关闭。 */
+export interface PopupProps {
+  "placement"?: 'top' | 'bottom' | 'left' | 'right';
+  "gap"?: number;
+  "modelValue": boolean;
+  "onUpdate:modelValue"?: (value: boolean) => void;
+}
+
+/** 仅用于容器的 #contextmenu 插槽。 */
+export interface MenuItemProps {
+  /** 模板事件 @click 的处理函数。 */
+  "onClick": () => void;
+}
+
+export interface MenuItemEmits {
+  (event: "click"): void;
+}
+
+/** 仅用于容器的 #contextmenu 插槽。 */
+export interface MenuSeparatorProps {
+}
+
 export interface VBoxProps extends CommonProps {
   "spacing"?: number;
   "padding"?: number;
+  /** 模板事件 @click 的处理函数。 */
+  "onClick"?: () => void;
+}
+
+export interface VBoxEmits {
+  (event: "click"): void;
 }
 
 export interface HBoxProps extends CommonProps {
   "spacing"?: number;
   "padding"?: number;
+  /** 模板事件 @click 的处理函数。 */
+  "onClick"?: () => void;
+}
+
+export interface HBoxEmits {
+  (event: "click"): void;
 }
 
 export interface ScrollAreaProps extends CommonProps {
   "reset-key"?: string;
   "spacing"?: number;
   "padding"?: number;
+  /** 模板事件 @click 的处理函数。 */
+  "onClick"?: () => void;
+}
+
+export interface ScrollAreaEmits {
+  (event: "click"): void;
+}
+
+export interface LayersProps extends CommonProps {
+  /** 模板事件 @click 的处理函数。 */
+  "onClick"?: () => void;
+}
+
+export interface LayersEmits {
+  (event: "click"): void;
+}
+
+export interface LazyColumnProps extends CommonProps {
+  "item-height"?: number;
+  "overscan"?: number;
+  "prefetch"?: number;
+  /** 模板事件 @reach-end 的处理函数。 */
+  "onReach-end"?: () => void;
+}
+
+export interface LazyColumnEmits {
+  (event: "reach-end"): void;
 }
 
 export interface LabelProps extends CommonProps {
@@ -85,9 +156,14 @@ export interface SliderEmits {
   (event: "update:modelValue", arg0: number): void;
 }
 
-export declare const VBox: DefineComponent<VBoxProps>;
-export declare const HBox: DefineComponent<HBoxProps>;
-export declare const ScrollArea: DefineComponent<ScrollAreaProps>;
+export declare const Popup: DefineComponent<PopupProps>;
+export declare const MenuItem: DefineComponent<MenuItemProps, MenuItemEmits>;
+export declare const MenuSeparator: DefineComponent<MenuSeparatorProps>;
+export declare const VBox: DefineComponent<VBoxProps, VBoxEmits, ContainerSlots>;
+export declare const HBox: DefineComponent<HBoxProps, HBoxEmits, ContainerSlots>;
+export declare const ScrollArea: DefineComponent<ScrollAreaProps, ScrollAreaEmits, ContainerSlots>;
+export declare const Layers: DefineComponent<LayersProps, LayersEmits, ContainerSlots>;
+export declare const LazyColumn: DefineComponent<LazyColumnProps, LazyColumnEmits>;
 export declare const Label: DefineComponent<LabelProps>;
 export declare const Button: DefineComponent<ButtonProps, ButtonEmits>;
 export declare const Slider: DefineComponent<SliderProps, SliderEmits>;
@@ -117,13 +193,18 @@ export interface H6Props extends LabelProps {
 }
 
 export interface YuriComponents {
-  VBox: DefineComponent<VBoxProps>;
-  HBox: DefineComponent<HBoxProps>;
-  ScrollArea: DefineComponent<ScrollAreaProps>;
+  Popup: DefineComponent<PopupProps>;
+  MenuItem: DefineComponent<MenuItemProps, MenuItemEmits>;
+  MenuSeparator: DefineComponent<MenuSeparatorProps>;
+  VBox: DefineComponent<VBoxProps, VBoxEmits, ContainerSlots>;
+  HBox: DefineComponent<HBoxProps, HBoxEmits, ContainerSlots>;
+  ScrollArea: DefineComponent<ScrollAreaProps, ScrollAreaEmits, ContainerSlots>;
+  Layers: DefineComponent<LayersProps, LayersEmits, ContainerSlots>;
+  LazyColumn: DefineComponent<LazyColumnProps, LazyColumnEmits>;
   Label: DefineComponent<LabelProps>;
   Button: DefineComponent<ButtonProps, ButtonEmits>;
   Slider: DefineComponent<SliderProps, SliderEmits>;
-  div: DefineComponent<DivProps>;
+  div: DefineComponent<DivProps, {}, ContainerSlots>;
   span: DefineComponent<SpanProps>;
   button: DefineComponent<ButtonProps, ButtonEmits>;
   h1: DefineComponent<H1Props>;
