@@ -365,6 +365,7 @@ private:
   std::uint32_t width_ = 0;                    // 内容区宽度（逻辑像素）
   std::uint32_t height_ = 0;                   // 内容区高度（逻辑像素）
   float scale_ = 1.f;                          // 内容缩放
+  bool escape_consumed_ = false;               // 关闭弹层的 Esc 不再触发窗口的松键快捷键
   bool focused_ = false;                       // 是否拥有输入焦点
   bool pointer_captured_ = false;              // 是否已向平台同步指针捕获
   Scope events_;                               // 事件连接作用域，最后析构
@@ -421,8 +422,14 @@ inline void WindowBase::handle_event(const WindowEvent &event) {
         reset_mouse_state();
         settle_mouse();
       } else if constexpr (std::is_same_v<Event, KeyPress>) {
+        if (current.key == Key::Escape && current.repeat && escape_consumed_) {
+          return;
+        }
         on_key_press(current.key, current.modifiers);
       } else if constexpr (std::is_same_v<Event, KeyRelease>) {
+        if (current.key == Key::Escape && std::exchange(escape_consumed_, false)) {
+          return;
+        }
         on_key_release(current.key, current.modifiers);
       } else if constexpr (std::is_same_v<Event, TextInput>) {
         on_text_input(current.text);
@@ -462,7 +469,9 @@ void WindowBase::on_pointer_button(
 ) {
   cursor_position_ = Point::make(x, y);
   if (pressed) {
-    if (!router_.has_grab() && overlays_.outside_press(x, y, *root_)) {
+    if (
+      !router_.has_grab() && overlays_.outside_press(x, y, *root_, button == MouseButton::Right)
+    ) {
       router_.hover(x, y);
     } else {
       router_.press(x, y, button);
@@ -480,7 +489,9 @@ void WindowBase::on_pointer_axis(
   const float delta_y
 ) {
   cursor_position_ = Point::make(x, y);
-  router_.wheel(x, y, delta_x, delta_y);
+  if (!overlays_.menu_wheel(x, y)) {
+    router_.wheel(x, y, delta_x, delta_y);
+  }
   settle_mouse();
 }
 
@@ -493,7 +504,7 @@ void WindowBase::on_key_press(const platform::Key key, const platform::Modifiers
   if (key == platform::Key::Escape) {
     router_.cancel_capture();
     settle_mouse();
-    overlays_.dismiss_transient(false);
+    escape_consumed_ = overlays_.dismiss_transient(false);
   }
   static_cast<void>(modifiers);
 }
@@ -524,6 +535,7 @@ void WindowBase::on_scale_changed(const float scale) {
 void WindowBase::on_focus_changed(const bool focused) {
   focused_ = focused;
   if (!focused) {
+    escape_consumed_ = false;
     reset_mouse_state();
     settle_mouse();
     overlays_.dismiss_transient(true);

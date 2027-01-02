@@ -2006,6 +2006,7 @@ public:
         (void)build_slider(node, env, wrapper, path, group, true);
       } else {
         (void)build_container(node, env, wrapper, path, group, true);
+        bind_context_menu(node, env, *wrapper);
       }
       return wrapper;
     }
@@ -2019,7 +2020,9 @@ public:
     if (kind == "slider") {
       return build_slider(node, env, parent, path, group, false);
     }
-    return build_container(node, env, parent, path, group, false);
+    auto *const host = build_container(node, env, parent, path, group, false);
+    bind_context_menu(node, env, *host);
+    return host;
   }
 
   /**
@@ -2044,6 +2047,35 @@ private:
 
   std::string child_path(const std::string &parent, const Json &node) const {
     return std::format("{}/{}", parent, node.get_number("id", 0));
+  }
+
+  /** 与编译产物使用相同的延迟菜单，打开时读取最新的行环境。 */
+  void bind_context_menu(const Json &node, const std::shared_ptr<Env> &env, Widget &anchor) {
+    const auto *menu = node.find("contextMenu");
+    if (!menu) {
+      return;
+    }
+    ui::dsl::LazyMenu {
+      [ctx = &ctx_, env, entries = *menu] {
+        std::vector<ui::dsl::MenuItem> items;
+        items.reserve(entries.size());
+        for (const auto &entry : entries.array()) {
+          if (entry.get_bool("separator", false)) {
+            items.push_back(ui::dsl::MenuSeparator());
+            continue;
+          }
+          const auto *expr = entry.find("expr");
+          auto text =
+            expr ? stringify(eval_expr(*expr, env, *ctx)) : entry.get_string("staticText");
+          items.push_back(
+            ui::dsl::MenuItem(std::move(text)).on_click([ctx, env, click = entry.at("click")] {
+              eval_expr(click, env, *ctx);
+            })
+          );
+        }
+        return ui::dsl::Menu(std::move(items));
+      }
+    }.install(anchor);
   }
 
   /** 绑定节点属性刷新效果。 */

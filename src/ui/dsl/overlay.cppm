@@ -152,40 +152,79 @@ public:
    */
   template <typename... Items>
     requires(std::same_as<std::remove_cvref_t<Items>, MenuItem> && ...)
-  explicit Menu(Items &&...items) : items_ { std::forward<Items>(items)... } {
+  explicit Menu(Items &&...items) {
+    entries_.reserve(sizeof...(Items));
+    (append(std::forward<Items>(items)), ...);
   }
 
-  /**
-   * 在锚点上安装右键入口。
-   * @param anchor 锚点控件
-   */
+  /** 从运行时菜单项创建菜单。 */
+  explicit Menu(std::vector<MenuItem> items) {
+    entries_.reserve(items.size());
+    for (auto &item : items) {
+      append(std::move(item));
+    }
+  }
+
+  /** 仅首次打开时将固定菜单复制到窗口。 */
   void install(Widget &anchor) const {
+    // 路由在分发前会复制触发器，固定菜单只需复制共享句柄。
     anchor.triggers().context_menu =
-      [&anchor, items = std::make_shared<std::vector<MenuItem>>(items_)] {
+      [&anchor, entries = std::make_shared<const decltype(entries_)>(entries_)] {
         auto *host = anchor.attached_window();
-        if (!host) return;
+        if (!host) {
+          return;
+        }
         auto *menu =
           static_cast<components::ContextMenu *>(host->overlay_for(anchor, OverlayLayer::Menu));
         if (!menu) {
-          std::vector<components::ContextMenuItem> entries;
-          for (const auto &item : *items) {
-            if (item.title)
-              entries.emplace_back(*item.title);
-            else
-              entries.emplace_back();
-          }
-          menu = new components::ContextMenu(std::move(entries), &anchor, true);
-          menu->connect(menu->item_clicked, [items](const std::size_t index) {
-            const auto &fn = (*items)[index].callback;
-            if (fn) fn();
-          });
+          menu = new components::ContextMenu(*entries, &anchor, true);
         }
         menu->popup_at_cursor();
       };
   }
 
+  /** 按当前状态更新菜单，保留锚点对应的浮层。 */
+  void popup(Widget &anchor) && {
+    auto *host = anchor.attached_window();
+    if (!host) {
+      return;
+    }
+    auto *menu =
+      static_cast<components::ContextMenu *>(host->overlay_for(anchor, OverlayLayer::Menu));
+    if (menu) {
+      menu->set_items(std::move(entries_));
+    } else {
+      menu = new components::ContextMenu(std::move(entries_), &anchor, true);
+    }
+    menu->popup_at_cursor();
+  }
+
 private:
-  std::vector<MenuItem> items_; // 菜单项
+  /** 将 DSL 项目转换为拥有回调的菜单项。 */
+  void append(MenuItem item) {
+    if (item.title) {
+      entries_.emplace_back(std::move(*item.title), std::move(item.callback));
+    } else {
+      entries_.emplace_back();
+    }
+  }
+
+  std::vector<components::ContextMenuItem> entries_; // 菜单项
+};
+
+/** 每次右键按下时才读取菜单内容，列表行只需保存工厂。 */
+template <typename Factory>
+struct LazyMenu {
+  Factory build; // 读取行属性，返回当次菜单
+
+  /** 将工厂附加到已有控件，不增加布局节点。 */
+  void install(Widget &anchor) const {
+    anchor.triggers().context_menu = [&anchor, make = build] {
+      if (anchor.attached_window()) {
+        make().popup(anchor);
+      }
+    };
+  }
 };
 
 } // namespace yuri::ui::dsl

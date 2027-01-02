@@ -52,13 +52,16 @@ private:
   void position(Widget &overlay, const Widget &root);
 
   /** 处理外部按下，返回是否拦截输入。 */
-  bool outside_press(float x, float y, const Widget &root);
+  bool outside_press(float x, float y, const Widget &root, bool context_request);
 
   /** 隐藏一个浮层并通知拥有者。 */
   void dismiss(Widget *overlay) const;
 
-  /** 处理 Esc 或失焦导致的关闭。 */
-  void dismiss_transient(bool focus_lost);
+  /** 处理 Esc 或失焦导致的关闭，返回是否消费了 Esc。 */
+  bool dismiss_transient(bool focus_lost);
+
+  /** 菜单内拦截滚轮，菜单外滚动时先收起菜单。 */
+  bool menu_wheel(float x, float y);
 
   /** 获取锚点在宿主中的可见边界，隐藏时返回空。 */
   [[nodiscard]] static std::optional<graphics::Rect>
@@ -186,45 +189,94 @@ void OverlayManager::position(Widget &overlay, const Widget &root) {
 }
 
 void OverlayManager::dismiss(Widget *overlay) const {
-  if (!overlay->visible()) return;
+  if (!overlay->visible()) {
+    return;
+  }
   const auto callback = options_.at(overlay).on_dismiss;
   overlay->set_visible(false);
-  if (callback) callback();
+  if (callback) {
+    callback();
+  }
 }
 
-bool OverlayManager::outside_press(const float x, const float y, const Widget &root) {
+bool OverlayManager::outside_press(
+  const float x,
+  const float y,
+  const Widget &root,
+  const bool context_request
+) {
   for (auto *entry : std::views::reverse(order_)) {
-    if (!entry->visible()) continue;
+    if (!entry->visible()) {
+      continue;
+    }
     const auto &opts = options_.at(entry);
-    if (entry->accepts_hit(x, y)) return false;
+    if (entry->accepts_hit(x, y)) {
+      return false;
+    }
     if (opts.dismiss_on_outside_press) {
       if (opts.anchor && opts.placement != Placement::Manual && !opts.modal) {
         auto bounds = anchor_bounds(*opts.anchor, root);
-        if (bounds && bounds->contains(x, y)) return false;
+        if (bounds && bounds->contains(x, y)) {
+          return false;
+        }
       }
-      const bool consume = opts.consume_outside_press || opts.modal;
+      // 在另一行右击时，允许同一次按下继续寻找新的菜单锚点。
+      const bool switch_menu = context_request && opts.layer == OverlayLayer::Menu;
+      const bool consume = opts.modal || (opts.consume_outside_press && !switch_menu);
       dismiss(entry);
       return consume;
     }
-    if (opts.modal) return true;
+    if (opts.modal) {
+      return true;
+    }
   }
   return false;
 }
 
-void OverlayManager::dismiss_transient(const bool focus_lost) {
+bool OverlayManager::menu_wheel(const float x, const float y) {
+  for (auto *entry : std::views::reverse(order_)) {
+    const auto &opts = options_.at(entry);
+    if (opts.layer < OverlayLayer::Menu) {
+      break;
+    }
+    if (!entry->visible()) {
+      continue;
+    }
+    if (opts.modal) {
+      break;
+    }
+    if (opts.layer != OverlayLayer::Menu) {
+      continue;
+    }
+    if (entry->accepts_hit(x, y)) {
+      return true;
+    }
+    dismiss(entry);
+    break;
+  }
+  return false;
+}
+
+bool OverlayManager::dismiss_transient(const bool focus_lost) {
   // 回调可能改变栈，使用副本并在每次访问前检查归属。
   const auto snapshot = order_;
   for (auto *entry : std::views::reverse(snapshot)) {
-    if (!options_.contains(entry) || !entry->visible()) continue;
+    if (!options_.contains(entry) || !entry->visible()) {
+      continue;
+    }
     const auto &opts = options_.at(entry);
     if (focus_lost) {
-      if (opts.dismiss_on_focus_lost) dismiss(entry);
+      if (opts.dismiss_on_focus_lost) {
+        dismiss(entry);
+      }
     } else if (opts.dismiss_on_escape) {
       dismiss(entry);
+      return true;
+    } else if (opts.modal) {
       break;
-    } else if (opts.modal)
-      break;
+    }
   }
+  return false;
 }
 
 } // namespace yuri::ui

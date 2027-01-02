@@ -4380,6 +4380,65 @@ void test_dsl_overlays() {
   dispatcher.process_pending();
 }
 
+/** 菜单与布局分离，打开时才生成条目并读取这一次的回调。 */
+void test_lazy_context_menu() {
+  std::vector<Event> events;
+  InputHost root("root", events);
+  auto &host = root.host();
+  host.on_resize(400, 250);
+  root.set_geometry(0, 0, 400, 250);
+  int builds = 0;
+  int selected = 0;
+  auto *anchor = dsl::mount_into(root, dsl::HBox().context_menu(dsl::LazyMenu { [&] {
+    const int version = ++builds;
+    return dsl::Menu(
+      dsl::MenuItem("下一首播放").on_click([&, version] {
+        selected = version;
+      }),
+      dsl::MenuSeparator(),
+      dsl::MenuItem(version < 3 ? "添加到喜欢" : "移出喜欢").on_click([&, version] {
+        selected = -version;
+      })
+    );
+  } }));
+  anchor->set_geometry(0, 0, 400, 250);
+  const auto open = [&] {
+    host.on_pointer_button(MouseButton::Right, true, 391, 245);
+    host.on_pointer_button(MouseButton::Right, false, 391, 245);
+    return host.overlay_for(*anchor, OverlayLayer::Menu);
+  };
+  const auto choose = [&](Widget &menu, float offset) {
+    host.on_pointer_button(MouseButton::Left, true, menu.x() + 20, menu.y() + offset);
+    host.on_pointer_button(MouseButton::Left, false, menu.x() + 20, menu.y() + offset);
+  };
+  require(!builds && host.overlays().empty(), "挂载时不分配菜单");
+  auto *menu = open();
+  require(menu && menu->visible() && builds == 1 && !selected, "无左键回调的普通容器可以打开菜单");
+  require(
+    menu->x() + menu->width() <= 392 && menu->y() + menu->height() <= 246, "右下角菜单向左上翻转"
+  );
+  host.on_pointer_axis(menu->x() + 20, menu->y() + 24, 0, -2);
+  require(menu->visible(), "菜单内滚动保持菜单打开");
+  host.on_focus_changed(false);
+  require(!menu->visible() && !selected, "失焦只关闭菜单");
+  host.on_focus_changed(true);
+  require(open() == menu && builds == 2, "重复打开时复用浮层");
+  choose(*menu, 24);
+  require(!menu->visible() && selected == 2, "即使标题未变也执行本次的回调");
+  require(open() == menu && builds == 3, "标题变化时更新同一浮层");
+  choose(*menu, 65);
+  require(!menu->visible() && selected == -3, "分隔线后的操作使用当前行状态");
+  for (int i = 0; i < 64; ++i) {
+    open();
+    host.handle_event(platform::KeyPress { platform::Key::Escape });
+    host.handle_event(platform::KeyRelease { platform::Key::Escape });
+  }
+  require(host.overlays().size() == 1 && !menu->visible() && selected == -3, "反复开关不堆积菜单");
+  delete anchor;
+  require(host.overlays().empty(), "锚点回收时释放菜单");
+  dispatcher.process_pending();
+}
+
 /** 读取 StyleBox 渲染出的首个图元颜色。 */
 std::uint32_t style_first_color(ui::style::StyleBox &box) {
   graphics::Canvas canvas;
@@ -4552,6 +4611,7 @@ constexpr std::array kTestCases {
   TestCase { "lazy_column_prefetch", "虚拟列表分页预取", test_lazy_column_prefetch },
   TestCase { "lazy_column_continuous", "虚拟列表连续滚动", test_lazy_column_continuous },
   TestCase { "dsl_overlays", "声明式浮层", test_dsl_overlays },
+  TestCase { "lazy_context_menu", "延迟右键菜单", test_lazy_context_menu },
   TestCase { "live_path_invalidation", "分发中摘除和显式捕获取消", test_live_path_invalidation },
   TestCase { "stationary_overlay_hit", "静止指针与穿透", test_stationary_overlay_hit },
   TestCase { "context_menu_windows", "多窗口菜单互斥和外部关闭", test_context_menu_windows },
