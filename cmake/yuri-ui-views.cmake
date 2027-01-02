@@ -2,10 +2,12 @@
 #
 # 用法：
 #   yuri_add_views(<target>
+#     MAIN
 #     FILES app.vue
 #   )
 #
 # 可选：
+#   MAIN                将显式传入的 app.vue 生成的 main.cpp 作为目标入口
 #   ROOT <dir>          组件模块名和输出相对路径的根目录，默认为当前源码目录
 #   OUTPUT_DIRECTORY <dir>  生成源码目录，默认为项目根目录的 generated/cppm
 #   METADATA <file>     Vue 控件、SDK 和样式元数据
@@ -13,7 +15,7 @@
 #   SHORTHAND           兼容旧版脚本的 void 函数声明写法
 
 function(yuri_add_views target)
-  set(options SHORTHAND)
+  set(options SHORTHAND MAIN)
   set(oneValueArgs OUTPUT_DIRECTORY ROOT METADATA YUC)
   set(multiValueArgs FILES)
   cmake_parse_arguments(ARG "${options}" "${oneValueArgs}" "${multiValueArgs}" ${ARGN})
@@ -113,6 +115,19 @@ function(yuri_add_views target)
     list(APPEND all_outputs "${out_dir}/${relative}")
   endforeach()
 
+  # 入口参与依赖追踪，但不能加入 CXX_MODULES 文件集。测试目标可以使用自己的 main。
+  string(JSON main_file ERROR_VARIABLE no_main GET "${manifest}" main)
+  set(main_output)
+  if(NOT no_main)
+    set(main_output "${out_dir}/main.cpp")
+  elseif(ARG_MAIN)
+    message(FATAL_ERROR "MAIN 需要在 FILES 中指定 app.vue，并使用支持生成 main.cpp 的 yuc")
+  endif()
+  if(ARG_MAIN)
+    target_sources(${target} PRIVATE "${main_output}")
+    set_property(TARGET ${target} PROPERTY YUC_GENERATED_MAIN "${main_output}")
+  endif()
+
   set(type_files)
   # 同一个项目的多个视图目标共享 C++ 声明，Ninja 只允许一个规则拥有该输出。
   get_property(registered_types GLOBAL PROPERTY YUC_REGISTERED_TYPES)
@@ -130,7 +145,7 @@ function(yuri_add_views target)
   endif()
   add_custom_command(
     OUTPUT "${plan}"
-    BYPRODUCTS ${all_outputs} ${type_files}
+    BYPRODUCTS ${all_outputs} ${main_output} ${type_files}
     COMMAND ${generate}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     DEPENDS "${script}" "${metadata_file}" "${yuc_command}"
