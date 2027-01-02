@@ -42,6 +42,15 @@ public:
    */
   void set_style(const Style &style);
 
+  /** 仅修改普通态的视觉属性，保留正在运行的关键帧，从当前显示值开始过渡。 */
+  void set_normal_background(graphics::Color value);
+  void set_normal_radius(float value);
+  void set_normal_transform(const Transform &value);
+  void set_normal_opacity(float value);
+  void set_normal_brightness(float value);
+  /** 内边距只影响测量，不重启动画。 */
+  void set_content_padding(const layout::Insets &value);
+
   /** 获取当前样式。 */
   [[nodiscard]] const Style &style() const noexcept;
 
@@ -109,23 +118,23 @@ std::optional<DebugState> style_debug_state() {
 
 /** 统一原生样式宿主的内部状态。 */
 struct StyleBox::Impl {
-  StyleBox *owner = nullptr;                     // 所属控件
-  std::shared_ptr<const Style> style;            // 当前样式
-  bool hovered = false;                          // 指针悬停
-  bool pressed = false;                          // 左键按下
-  bool reduced_motion = false;                   // 系统减少动态效果
-  VisualState host_displayed {};                 // 当前显示的宿主视觉状态
-  VisualState before_displayed {};               // 当前显示的 ::before 状态
-  VisualState after_displayed {};                // 当前显示的 ::after 状态
-  VisualState pending_host {};                   // 状态变化前显示的宿主状态
-  VisualState pending_before {};                 // 状态变化前显示的 ::before
-  VisualState pending_after {};                  // 状态变化前显示的 ::after
+  StyleBox *owner = nullptr;       // 所属控件
+  std::unique_ptr<Style> style;    // 当前样式
+  bool hovered = false;            // 指针悬停
+  bool pressed = false;            // 左键按下
+  bool reduced_motion = false;     // 系统减少动态效果
+  VisualState host_displayed {};   // 当前显示的宿主视觉状态
+  VisualState before_displayed {}; // 当前显示的 ::before 状态
+  VisualState after_displayed {};  // 当前显示的 ::after 状态
+  VisualState pending_host {};     // 状态变化前显示的宿主状态
+  VisualState pending_before {};   // 状态变化前显示的 ::before
+  VisualState pending_after {};    // 状态变化前显示的 ::after
 
   struct TransitionRun {
-    bool active = false;               // 是否正在过渡
-    std::uint64_t start_us = 0;        // 过渡起始时间
-    std::uint64_t now_us = 0;          // 当前采样时间
-    float max_total_ms = 0.0f;         // 最长属性总时长
+    bool active = false;        // 是否正在过渡
+    std::uint64_t start_us = 0; // 过渡起始时间
+    std::uint64_t now_us = 0;   // 当前采样时间
+    float max_total_ms = 0.0f;  // 最长属性总时长
     VisualState host_from {};
     VisualState host_to {};
     VisualState before_from {};
@@ -440,6 +449,23 @@ struct StyleBox::Impl {
     owner->request_repaint();
   }
 
+  /** 首次绑定发生在布局之前，直接写入初值，避免从错误的初始状态滑入。 */
+  template <typename Update>
+  void change_normal(Update update) {
+    const bool live = owner->width() > 0 && owner->height() > 0 && owner->attached_window();
+    if (live) {
+      before_flags_change();
+    }
+    update(style->normal());
+    if (live) {
+      reduced_motion = prefers_reduced_motion();
+      after_flags_change();
+    } else {
+      evaluate(profiling::frame_clock.now);
+      owner->request_repaint();
+    }
+  }
+
   /** 重置所有显示状态并启动关键帧驱动。 */
   void reset_visual() {
     stop_all();
@@ -549,10 +575,9 @@ Size StyleBoxLayout::measure(const Widget &parent) const {
   return size;
 }
 
-
 StyleBox::StyleBox(Widget *parent) : MouseWidget(parent), impl_(std::make_unique<Impl>()) {
   impl_->owner = this;
-  impl_->style = std::make_shared<Style>();
+  impl_->style = std::make_unique<Style>();
   set_layout(new StyleBoxLayout());
 }
 
@@ -564,13 +589,64 @@ StyleBox::~StyleBox() {
 
 void StyleBox::set_style(const Style &style) {
   impl_->stop_all();
-  impl_->style = std::make_shared<Style>(style);
+  impl_->style = std::make_unique<Style>(style);
   if (impl_->style->cursor_value) {
     set_cursor(impl_->style->cursor_value);
   } else {
     set_cursor(std::nullopt);
   }
   impl_->reset_visual();
+  mark_layout_dirty();
+  request_repaint();
+}
+
+void StyleBox::set_normal_background(graphics::Color value) {
+  if (impl_->style->base.bg == value && !impl_->style->base.bg_gradient) {
+    return;
+  }
+  impl_->change_normal([value](StateStyle &state) {
+    state.background(value);
+  });
+}
+
+void StyleBox::set_normal_radius(float value) {
+  if (impl_->style->base.radius_px == value) {
+    return;
+  }
+  impl_->change_normal([value](StateStyle &state) {
+    state.radius(value);
+  });
+}
+
+void StyleBox::set_normal_transform(const Transform &value) {
+  if (impl_->style->base.tf == value) {
+    return;
+  }
+  impl_->change_normal([&](StateStyle &state) {
+    state.transform(value);
+  });
+}
+
+void StyleBox::set_normal_opacity(float value) {
+  if (impl_->style->base.alpha == value) {
+    return;
+  }
+  impl_->change_normal([value](StateStyle &state) {
+    state.opacity(value);
+  });
+}
+
+void StyleBox::set_normal_brightness(float value) {
+  if (impl_->style->base.bright == value) {
+    return;
+  }
+  impl_->change_normal([value](StateStyle &state) {
+    state.brightness(value);
+  });
+}
+
+void StyleBox::set_content_padding(const layout::Insets &value) {
+  impl_->style->padding(value);
   mark_layout_dirty();
   request_repaint();
 }

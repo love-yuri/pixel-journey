@@ -94,6 +94,7 @@ struct Metrics {
 struct Theme {
   ColorTokens colors {}; // 颜色令牌
   Metrics metrics {};    // 度量令牌
+  bool dark = false;     // 对应 CSS prefers-color-scheme 和 Tailwind dark: 变体
 };
 
 /**
@@ -134,6 +135,7 @@ namespace yuri::ui::theme {
 
 Theme dark_theme() {
   Theme result;
+  result.dark = true;
   result.colors.page = 0xff0d131e;
   result.colors.card = 0xff182131;
   result.colors.inset = 0xff111a27;

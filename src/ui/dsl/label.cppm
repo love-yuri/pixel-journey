@@ -29,7 +29,11 @@ public:
    */
   template <Observable Source>
   TextNode &&color(const Source &source) && {
-    bind_property<Label, &Label::set_color>(source);
+    if constexpr (std::same_as<typename Source::ValueType, std::optional<graphics::Color>>) {
+      bind_property<Label, &Label::set_color_override>(source);
+    } else {
+      bind_property<Label, &Label::set_color>(source);
+    }
     return std::move(*this);
   }
 
@@ -39,7 +43,11 @@ public:
    */
   template <Observable Source>
   TextNode &&size(const Source &source) && {
-    bind_property<Label, &Label::set_font_size>(source);
+    if constexpr (std::same_as<typename Source::ValueType, std::optional<float>>) {
+      bind_property<Label, &Label::set_size_override>(source);
+    } else {
+      bind_property<Label, &Label::set_font_size>(source);
+    }
     return std::move(*this);
   }
 

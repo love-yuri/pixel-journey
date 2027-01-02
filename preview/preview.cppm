@@ -818,6 +818,9 @@ Value eval_expr(const Json &expr, const std::shared_ptr<Env> &env, PreviewContex
     }
     return Value::null();
   }
+  if (k == "darkScheme") {
+    return Value::from_bool(yuri::ui::theme::theme().dark);
+  }
   if (k == "appState") {
     return ctx.app_cell(expr.get_string("module"), expr.get_string("name"))->get();
   }

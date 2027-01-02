@@ -8,12 +8,30 @@ import std;
 import yuri.core;
 import yuri.graphics.types;
 import yuri.ui.core;
+import yuri.ui.theme;
 import yuri.ui.components;
 import yuri.ui.layout;
 import yuri.ui.dsl;
 import yuri.ui.style;
 
 export namespace yuri::ui::views {
+
+/** 跟随应用实际主题。更改同一明暗模式中的某个令牌时无需重算配色分支。 */
+inline Expression<bool> dark_scheme() {
+  return { [] {
+            return theme::theme().dark;
+          },
+           { { &theme::theme(), [](std::function<void()> update) {
+                return theme::theme_changed().connect(
+                  [last = theme::theme().dark,
+                   update = std::move(update)](const theme::Theme &current) mutable {
+                    if (std::exchange(last, current.dark) != current.dark) {
+                      update();
+                    }
+                  }
+                );
+              } } } };
+}
 
 /** 保存固定值，生成没有依赖的表达式。 */
 template <typename T>
@@ -295,9 +313,9 @@ struct ButtonAppearance {
 /** 将外观覆盖应用到按钮的四态样式。 */
 inline void
 apply_button_appearance(components::Button &button, const ButtonAppearance &appearance) {
-  auto styles = button.style();
-  appearance.apply_to(styles);
-  button.set_style(styles);
+  button.set_style_override([appearance](components::ButtonStyles &styles, const auto &) {
+    appearance.apply_to(styles);
+  });
 }
 
 /**

@@ -3521,6 +3521,27 @@ static_assert(!std::invocable<dsl::BorderNode, dsl::TextNode, dsl::TextNode>);
 static_assert(!std::invocable<dsl::BorderNode, std::vector<dsl::Create>>);
 
 /** 多源表达式、静态覆盖、临时表达式的生命周期。 */
+void test_dark_scheme() {
+  const auto saved = theme::theme();
+  theme::set_theme(theme::light_theme());
+  int changes = 0;
+  bool dark = false;
+  auto observer = views::dark_scheme().bind([&](bool value) {
+    dark = value;
+    ++changes;
+  });
+  require(!dark && changes == 1, "默认浅色模式");
+  theme::set_theme(theme::dark_theme());
+  require(dark && changes == 2, "跟随应用主题");
+  auto adjusted = theme::dark_theme();
+  adjusted.colors.page = 0xff223344;
+  theme::set_theme(adjusted);
+  require(changes == 2, "重复配色不会重复触发主题变体");
+  theme::set_theme(theme::light_theme());
+  require(!dark && changes == 3, "回到浅色");
+  theme::set_theme(saved);
+}
+
 void test_dsl_expressions() {
   Property<bool> logged_in, loading;
   Property<int> count;
@@ -4307,6 +4328,7 @@ public:
 constexpr std::array kTestCases {
   TestCase { "view_box", "嵌套缩放与浮层坐标", test_view_box },
   TestCase { "dsl_touch_controls", "设计坐标与触摸组件", test_dsl_touch_controls },
+  TestCase { "dark_scheme", "明暗主题变体", test_dark_scheme },
   TestCase { "dsl_expressions", "属性表达式", test_dsl_expressions },
   TestCase { "dsl_member_slots", "组件成员槽", test_dsl_member_slots },
   TestCase { "dsl_branches", "条件分支", test_dsl_branches },

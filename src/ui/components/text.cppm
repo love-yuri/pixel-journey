@@ -65,10 +65,16 @@ public:
   void set_context_alignment(Alignment alignment);
 
   /**
-   * 设置字号，并使期望尺寸失效；样式来源切换为 Custom。
+   * 覆盖字号并使期望尺寸失效，保留角色的主题颜色。
    * @param size 字号
    */
   void set_font_size(float size);
+
+  /** 动态 CSS 规则离开后恢复当前主题的字号。 */
+  void set_size_override(std::optional<float> size);
+
+  /** 动态 CSS 规则离开后恢复当前角色的主题颜色。 */
+  void set_color_override(std::optional<Color> color);
 
   /**
    * 同时设置字体面和字号。
@@ -138,11 +144,13 @@ protected:
   [[nodiscard]] Size measure_content() const override;
 
 private:
-  RenderText render_text_;                 // 字体节点
-  LabelRole role_ = LabelRole::Body;       // 文字角色
-  std::optional<Font> custom_font_;        // 显式设置的字体
-  std::optional<bool> bold_override_;      // 显式粗体覆盖
-  std::optional<float> letter_spacing_;    // 显式字符间距
+  RenderText render_text_;              // 字体节点
+  LabelRole role_ = LabelRole::Body;    // 文字角色
+  std::optional<Font> custom_font_;     // 显式设置的字体
+  std::optional<Color> color_override_; // CSS 局部颜色，不冻结主题
+  std::optional<float> size_override_;  // 覆盖字号时保留角色的主题颜色
+  std::optional<bool> bold_override_;   // 显式粗体覆盖
+  std::optional<float> letter_spacing_; // 显式字符间距
 };
 
 Label::Label(const std::string_view text, Widget *parent) : Widget(parent), render_text_(text) {
@@ -170,9 +178,25 @@ void Label::set_font(const Font &font) {
 }
 
 void Label::set_font_size(const float size) {
-  mark_custom();
-  render_text_.set_font_size(size);
+  set_size_override(size);
+}
+
+void Label::set_size_override(const std::optional<float> size) {
+  if (size == size_override_) {
+    return;
+  }
+  size_override_ = size;
+  render_text_.set_font_size(size.value_or(style_.font_size));
   mark_layout_dirty();
+}
+
+void Label::set_color_override(const std::optional<Color> color) {
+  if (color == color_override_) {
+    return;
+  }
+  color_override_ = color;
+  render_text_.set_color(color.value_or(style_.color));
+  request_repaint();
 }
 
 void Label::set_color(const Color color) {
@@ -238,15 +262,17 @@ void Label::on_style_changed() {
     base = &font::bold_font();
   }
   Font resolved = *base;
-  resolved.set_size(style_.font_size);
+  resolved.set_size(size_override_.value_or(style_.font_size));
   resolved.set_letter_spacing(letter_spacing_.value_or(0.0f));
   render_text_.set_font(resolved);
-  render_text_.set_color(style_.color);
+  render_text_.set_color(color_override_.value_or(style_.color));
   mark_layout_dirty();
 }
 
 void Label::set_text(const std::string_view text) {
-  if (render_text_.text() == text) return;
+  if (render_text_.text() == text) {
+    return;
+  }
   render_text_.set_text(text);
   mark_layout_dirty();
 }

@@ -85,6 +85,7 @@ Avatar::Avatar(const float diameter, const float ring_width, Widget *parent) :
   fallback_->set_font_size(diameter * 0.4f);
   image_->set_radius(inner_radius);
   image_->set_visible(false);
+  restyle();
 }
 
 void Avatar::set_image(ImagePtr image) const {
